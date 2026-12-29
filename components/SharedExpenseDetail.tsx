@@ -21,6 +21,7 @@ import {
   type SplitChange,
   type SplitMethod,
 } from "@/lib/sharedExpenses";
+import { formatAmount } from "@/lib/money";
 import type { SharedExpense, TripMembers } from "@/lib/types";
 import AttributionFields from "@/components/AttributionFields";
 import { ExpenseHeading, FieldList } from "@/components/ExpenseSummary";
@@ -139,7 +140,10 @@ function ExpenseView({
 
   return (
     <div className="page">
-      <ExpenseHeading currency={expense.currency} amount={expense.amount} />
+      <ExpenseHeading
+        currency={expense.currency}
+        amount={formatAmount(expense.amount, expense.currency)}
+      />
       <FieldList
         fields={[
           { label: "Category", value: expense.category },
@@ -159,11 +163,18 @@ function ExpenseView({
           {expense.shares.map((share) => (
             <li key={share.participantId ?? "creator"} className="row">
               <span className="min-w-0 break-words">{share.name}</span>
-              <span className="shrink-0 font-mono">{share.amount.toFixed(2)}</span>
+              <span className="shrink-0 font-mono">
+                {formatAmount(share.amount, expense.currency)}
+              </span>
             </li>
           ))}
         </ul>
       </div>
+      {expense.editedByName !== undefined && (
+        <p className="text-sm text-(--muted)">
+          Last edited by {expense.editedByName}.
+        </p>
+      )}
       {notice && (
         <p role="alert" className="notice notice-danger">
           {notice}
@@ -215,7 +226,7 @@ function seedSplit(expense: SharedExpense, members: TripMembers) {
     exactAmounts: Object.fromEntries(
       current.map((s) => [
         s.participantId ?? TRIP_CREATOR_ID,
-        s.amount.toFixed(2),
+        formatAmount(s.amount, expense.currency),
       ])
     ),
   };
@@ -230,6 +241,7 @@ function checkEditor({
   selectedIds,
   splitMethod,
   exactAmounts,
+  currency,
 }: {
   payerNeedsReselection: boolean;
   payerId: string;
@@ -238,6 +250,7 @@ function checkEditor({
   selectedIds: string[];
   splitMethod: SplitMethod;
   exactAmounts: Record<string, string>;
+  currency: string;
 }):
   | { error: string; split: null }
   | { error: undefined; split: SplitChange } {
@@ -268,7 +281,13 @@ function checkEditor({
           participantId,
           amount,
         })),
-        ...toSharesPayload(selectedIds, splitMethod, remainder, exactAmounts),
+        ...toSharesPayload(
+          selectedIds,
+          splitMethod,
+          remainder,
+          exactAmounts,
+          currency
+        ),
       ],
     },
   };
@@ -322,6 +341,7 @@ function useSplitEditor(
       selectedIds,
       splitMethod,
       exactAmounts,
+      currency: expense.currency,
     });
     setSplitError(result.error);
     return result.split;
@@ -330,6 +350,7 @@ function useSplitEditor(
   return {
     fields: {
       options,
+      currency: expense.currency,
       totalAmount: remainder,
       fixedShares: departed,
       payerId,

@@ -7,6 +7,7 @@ import type { JSX } from "react";
 import type { AttributionOption, SplitMethod } from "@/lib/sharedExpenses";
 import { calculateEvenSplit } from "@/lib/sharedExpenses";
 import Field from "@/components/Field";
+import { formatAmount } from "@/lib/money";
 
 const SPLIT_METHODS: { value: SplitMethod; label: string }[] = [
   { value: "even", label: "Even" },
@@ -24,6 +25,8 @@ const SHARE_ROW =
 // amount.
 export default function AttributionFields(props: {
   options: AttributionOption[];
+  // The expense's currency: how amounts are divided and written.
+  currency: string;
   totalAmount: number;
   payerId: string;
   onPayerChange: (id: string) => void;
@@ -38,7 +41,9 @@ export default function AttributionFields(props: {
   fixedShares?: { name: string; amount: number }[];
 }): JSX.Element {
   const evenAmounts =
-    props.splitMethod === "even" ? calculateEvenSplit(props.totalAmount, props.selectedIds) : {};
+    props.splitMethod === "even"
+      ? calculateEvenSplit(props.totalAmount, props.selectedIds, props.currency)
+      : {};
 
   function toggle(id: string, checked: boolean) {
     props.onSelectedIdsChange(
@@ -97,7 +102,7 @@ export default function AttributionFields(props: {
                 {option.name}
               </label>
               {checked && props.splitMethod === "even" && (
-                <span className="shrink-0 font-mono">{evenAmounts[option.id].toFixed(2)}</span>
+                <span className="shrink-0 font-mono">{formatAmount(evenAmounts[option.id], props.currency)}</span>
               )}
               {checked && props.splitMethod === "exact" && (
                 <input
@@ -120,7 +125,7 @@ export default function AttributionFields(props: {
         {props.fixedShares?.map((share, index) => (
           <div key={index} className={`${SHARE_ROW} text-(--muted)`}>
             <span className="min-w-0 break-words">{share.name}</span>
-            <span className="shrink-0 font-mono">{share.amount.toFixed(2)}</span>
+            <span className="shrink-0 font-mono">{formatAmount(share.amount, props.currency)}</span>
           </div>
         ))}
       </div>

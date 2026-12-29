@@ -3,6 +3,7 @@ import type { Prisma, Trip } from "@prisma/client";
 import { compareBalanceLines, getTripBalances } from "@/lib/balances";
 import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
 import { getCurrenciesNeedingRates } from "@/lib/currency";
+import { findExpenses } from "@/lib/expenseRecord";
 import { loadTripPeople } from "@/lib/tripPeople";
 import type { TripBalancesResult, TripRates } from "@/lib/types";
 
@@ -39,10 +40,7 @@ export async function loadTripRates(
   client: Prisma.TransactionClient,
   trip: Trip
 ): Promise<TripRates> {
-  const expenses = await client.expense.findMany({
-    where: { tripId: trip.id },
-    select: { currency: true },
-  });
+  const expenses = await findExpenses(client, trip.id);
   const saved = await client.exchangeRate.findMany({
     where: { tripId: trip.id },
   });
@@ -68,14 +66,7 @@ export async function loadTripBalances(
   client: Prisma.TransactionClient,
   trip: Trip
 ): Promise<TripBalancesResult> {
-  // `orderBy` on shares is required, not cosmetic: getTripBalances assigns
-  // any rounding remainder to whichever share is last in the array it gets,
-  // and Postgres guarantees no row order without an explicit ORDER BY.
-  const expenses = await client.expense.findMany({
-    where: { tripId: trip.id },
-    include: { shares: { orderBy: { id: "asc" } } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
+  const expenses = await findExpenses(client, trip.id);
 
   const rates = await client.exchangeRate.findMany({
     where: { tripId: trip.id },

@@ -1,5 +1,6 @@
 import type { ExpenseShare, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { findExpense, toSharedExpense } from "@/lib/expenseRecord";
 import { readBody } from "@/lib/requestBody";
 import {
   checkSplitChange,
@@ -10,51 +11,7 @@ import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 import { isDepartedShare } from "@/lib/tripLedger";
 import { withTripLock } from "@/lib/tripLock";
-import {
-  loadTripPeople,
-  withCurrentNames,
-  type TripPeople,
-} from "@/lib/tripPeople";
-
-function serialize(expense: {
-  id: string;
-  tripId: string;
-  amount: number;
-  currency: string;
-  category: string;
-  date: Date;
-  paymentMethod: string;
-  location: string;
-  description: string | null;
-  payerParticipantId: string | null;
-  payerParticipantIdSnapshot: string | null;
-  payerName: string;
-  shares: {
-    participantId: string | null;
-    participantIdSnapshot: string | null;
-    name: string;
-    amount: number;
-  }[];
-}) {
-  return {
-    id: expense.id,
-    tripId: expense.tripId,
-    amount: expense.amount,
-    currency: expense.currency,
-    category: expense.category,
-    date: expense.date.toISOString().slice(0, 10),
-    paymentMethod: expense.paymentMethod,
-    location: expense.location,
-    ...(expense.description !== null ? { description: expense.description } : {}),
-    payerParticipantId: expense.payerParticipantIdSnapshot,
-    payerName: expense.payerName,
-    shares: expense.shares.map((s) => ({
-      participantId: s.participantIdSnapshot,
-      name: s.name,
-      amount: s.amount,
-    })),
-  };
-}
+import { loadTripPeople, type TripPeople } from "@/lib/tripPeople";
 
 export async function GET(
   request: Request,
@@ -66,19 +23,13 @@ export async function GET(
     const access = await requireTripMember(db, request, id);
     if (!access.ok) return access.response;
 
-    const expense = await db.expense.findUnique({
-      where: { id: expenseId },
-      include: { shares: true },
-    });
-
-    if (!expense || expense.tripId !== id) {
-      return Response.json({ error: "Expense not found." }, { status: 404 });
-    }
+    const found = await findExpense(db, id, expenseId);
+    if (found.status !== "live") return refuse("expense-not-found");
 
     const people = await loadTripPeople(db, id);
 
     return Response.json(
-      { expense: serialize(withCurrentNames(people, expense)) },
+      { expense: toSharedExpense(found.expense, people) },
       { status: 200 }
     );
   } catch (error) {
@@ -170,7 +121,7 @@ async function writeSplit(
       payerName: people.nameOf(payerParticipantId),
       shares: { create: shareRows },
     },
-    include: { shares: true },
+    include: { shares: { orderBy: { id: "asc" } } },
   });
 }
 
@@ -188,14 +139,10 @@ export async function PATCH(
       const access = await requireTripMember(tx, request, id);
       if (!access.ok) return access.response;
 
-      const existing = await tx.expense.findUnique({
-        where: { id: expenseId },
-        include: { shares: true },
-      });
-
-      if (!existing || existing.tripId !== id) {
-        return Response.json({ error: "Expense not found." }, { status: 404 });
-      }
+      const found = await findExpense(tx, id, expenseId);
+      if (found.status === "unknown") return refuse("expense-not-found");
+      if (found.status === "deleted") return refuse("expense-deleted");
+      const existing = found.expense;
 
       const split = parseSplit(body);
       if (split === null) return invalidExpense();
@@ -233,7 +180,7 @@ export async function PATCH(
       const updated = await writeSplit(tx, existing, split, people);
 
       return Response.json(
-        { expense: serialize(withCurrentNames(people, updated)) },
+        { expense: toSharedExpense(updated, people) },
         { status: 200 }
       );
     });

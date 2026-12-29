@@ -15,6 +15,7 @@ import {
 import type { TripViewer } from "@/lib/membership";
 import type { TripResult } from "@/lib/tripApi";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
+import { formatMoney } from "@/lib/money";
 import { createPaymentRetry } from "@/lib/paymentRetry";
 import { TRIP_SCREENS } from "@/lib/tripScreens";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
@@ -112,7 +113,7 @@ export default function TripBalances({
               <span className="min-w-0 text-sm break-words text-(--muted)">
                 {`${line.fromName} owes ${line.toName} `}
                 <span className="block font-mono text-lg font-semibold text-(--foreground)">
-                  {`${tripCurrency} ${line.amount.toFixed(2)}`}
+                  {formatMoney(line.amount, tripCurrency)}
                 </span>
               </span>
               <button

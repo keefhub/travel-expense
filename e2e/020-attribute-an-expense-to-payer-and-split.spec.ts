@@ -355,7 +355,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     const rows = splitList(page).getByRole("listitem");
     await expect(rows).toHaveCount(3);
     for (let i = 0; i < 3; i += 1) {
-      await expect(rows.nth(i)).toContainText("10.00");
+      await expect(rows.nth(i)).toContainText(/(?<![\d.])10$/);
     }
   });
 
@@ -396,11 +396,11 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
 
     const rows = splitList(page).getByRole("listitem");
     await expect(rows).toHaveCount(2);
-    await expect(rows.filter({ hasText: "Trip creator" })).toContainText("20.00");
-    await expect(rows.filter({ hasText: "Alex" })).toContainText("10.00");
+    await expect(rows.filter({ hasText: "Trip creator" })).toContainText(/(?<![\d.])20$/);
+    await expect(rows.filter({ hasText: "Alex" })).toContainText(/(?<![\d.])10$/);
   });
 
-  test("SGD 10.00 split 3 ways rounds to 2dp and sums exactly", async ({ page, request }) => {
+  test("JPY 10 split 3 ways rounds to whole yen and sums exactly", async ({ page, request }) => {
     const link = await createRealTripLink(request);
     await joinViaApi(request, link.shareToken, "Alex");
     await joinViaApi(request, link.shareToken, "Blair");
@@ -420,7 +420,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
 
     const amounts = await rows.locator("span:last-child").allTextContents();
     for (const amount of amounts) {
-      expect(amount).toMatch(/^\d+\.\d{2}$/);
+      expect(amount).toMatch(/^\d+$/);
     }
     const sum = amounts.map(Number).reduce((total, amount) => total + amount, 0);
     expect(sum).toBe(10);
@@ -480,7 +480,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     // The stale exact entry is gone: the row shows the recomputed even amount,
     // and there is no share input left to hold "12.00".
     await expect(form.getByLabel("Trip creator share")).toHaveCount(0);
-    await expect(splitAmongRow(form, "Trip creator").getByText("30.00")).toBeVisible();
+    await expect(splitAmongRow(form, "Trip creator").getByText("30", { exact: true })).toBeVisible();
   });
 
   test("switching even to exact clears the computed shares", async ({ page, request }) => {
@@ -566,7 +566,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     const rows = splitList(page).getByRole("listitem");
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Blair");
-    await expect(rows.first()).toContainText("30.00");
+    await expect(rows.first()).toContainText(/(?<![\d.])30$/);
   });
 
   test("a solo trip's expense form has no payer or split fields", async ({ page }) => {
@@ -657,7 +657,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     const rows = splitList(page).getByRole("listitem");
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Trip creator");
-    await expect(rows.first()).toContainText("50.00");
+    await expect(rows.first()).toContainText(/(?<![\d.])50$/);
   });
 
   test("a departed member is not offered as a selectable option while editing", async ({

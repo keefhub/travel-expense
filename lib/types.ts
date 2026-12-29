@@ -88,6 +88,9 @@ export interface SharedExpense {
   payerParticipantId: string | null; // null = the trip creator
   payerName: string; // snapshot, same rationale as SharedExpenseShare.name
   shares: SharedExpenseShare[];
+  version: number;
+  evenSplit: boolean;
+  editedByName?: string; // left out when never edited
 }
 
 export interface SharedExchangeRate {

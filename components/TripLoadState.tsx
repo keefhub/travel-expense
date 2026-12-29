@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { SharedTripState } from "@/hooks/useSharedTrip";
-import { leftMessage } from "@/lib/tripErrors";
+import { TRIP_ERRORS, leftMessage } from "@/lib/tripErrors";
 import { PageSkeleton } from "@/components/Skeleton";
 
 const NOT_LOADED = "This trip could not be loaded.";
@@ -21,13 +21,19 @@ export default function TripLoadState({
   if (state.status === "ready") return null;
 
   if (state.status === "failed") {
+    // An expense that is not there is not a trip that failed to load.
+    const refusal =
+      state.kind === "expense-not-found" || state.kind === "expense-deleted"
+        ? TRIP_ERRORS[state.kind].message
+        : null;
     return (
       <div className="page">
         <h1 className="page-title">{heading}</h1>
         <p role="alert" className="notice notice-danger">
-          {state.kind === "no-reply"
-            ? `${NOT_LOADED} Could not reach the server. Check your internet connection and try again.`
-            : `${NOT_LOADED} The server had a problem. Try again.`}
+          {refusal ??
+            (state.kind === "no-reply"
+              ? `${NOT_LOADED} Could not reach the server. Check your internet connection and try again.`
+              : `${NOT_LOADED} The server had a problem. Try again.`)}
         </p>
         <button
           type="button"

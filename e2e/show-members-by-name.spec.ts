@@ -705,7 +705,7 @@ async function expectExpenseNames(
   await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
   await expect(rows(page).filter({ hasText: /^Payer/ })).toHaveText(`Payer${payer}`);
   for (const name of shareNames) {
-    await expect(rows(page).filter({ hasText: new RegExp(`^${name}500\\.00$`) })).toHaveCount(1);
+    await expect(rows(page).filter({ hasText: new RegExp(`^${name}500$`) })).toHaveCount(1);
   }
 }
 
@@ -713,7 +713,7 @@ async function expectOneBalance(
   page: Page,
   trip: CreatedSharedTrip,
   owes: string,
-  amount: string
+  amount: RegExp
 ): Promise<void> {
   await page.goto(`/trips/${trip.shareToken}/balances`);
   await expect(rows(page)).toHaveCount(1);
@@ -752,7 +752,7 @@ test("E2E-17: a member changes their name and sees it everywhere", async ({
   await expect(changeName(page)).toBeFocused();
 
   await expectExpenseNames(page, trip, id, "Benji", ["Amira", "Benji"]);
-  await expectOneBalance(page, trip, "Amira owes Benji", "JPY 500.00");
+  await expectOneBalance(page, trip, "Amira owes Benji", /JPY 500(?![\d.])/);
   await page.goto(`/trips/${trip.shareToken}`);
   await expect(page.getByText("Joined as Benji.")).toBeVisible();
   expect(await storedNames(page)).toEqual(["Benji"]);
@@ -909,7 +909,7 @@ test("E2E-23: the creator of an older trip takes a name", async ({ page, request
   await expect(rowOf(page, "Amira").getByText("Trip creator", { exact: true })).toBeVisible();
 
   await expectExpenseNames(page, trip, id, "Amira", ["Alex", "Amira"]);
-  await expectOneBalance(page, trip, "Alex owes Amira", "JPY 300.00");
+  await expectOneBalance(page, trip, "Alex owes Amira", /JPY 300(?![\d.])/);
   await expect(page.getByText("Trip creator")).toHaveCount(0);
 });
 

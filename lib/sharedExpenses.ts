@@ -3,6 +3,7 @@ import type {
   SharedExpenseShare,
   TripMembers,
 } from "@/lib/types";
+import { isWholeUnitCurrency } from "@/lib/money";
 import { UNNAMED_CREATOR } from "@/lib/names";
 import {
   REPLY_TIMEOUT_MS,
@@ -100,22 +101,36 @@ export function checkSplitChange(
   return known ? { ok: true } : refused;
 }
 
+// Integer units divided evenly, one extra each to the last ones.
+function spreadUnits(total: number, count: number): number[] {
+  const base = Math.floor(total / count);
+  const extra = total - base * count;
+  return Array.from({ length: count }, (_, index) =>
+    index < count - extra ? base : base + 1
+  );
+}
+
+// In whole units for a whole-unit currency (a fraction of the total goes to the
+// last one), else in cents.
 export function calculateEvenSplit(
   totalAmount: number,
-  selectedIds: string[]
+  selectedIds: string[],
+  currency: string
 ): Record<string, number> {
   if (selectedIds.length === 0) return {};
   const totalCents = Math.round(totalAmount * 100);
-  const n = selectedIds.length;
-  const baseCents = Math.floor(totalCents / n);
-  const remainderCents = totalCents - baseCents * n;
-  const result: Record<string, number> = {};
-  selectedIds.forEach((id, index) => {
-    const cents =
-      index === selectedIds.length - 1 ? baseCents + remainderCents : baseCents;
-    result[id] = cents / 100;
-  });
-  return result;
+  const unitCents = isWholeUnitCurrency(currency) ? 100 : 1;
+  const units = spreadUnits(
+    Math.floor(totalCents / unitCents),
+    selectedIds.length
+  );
+  const fractionCents = totalCents % unitCents;
+  return Object.fromEntries(
+    selectedIds.map((id, index) => {
+      const rest = index === selectedIds.length - 1 ? fractionCents : 0;
+      return [id, (units[index] * unitCents + rest) / 100];
+    })
+  );
 }
 
 export interface ExactSplitValidation {
@@ -184,11 +199,12 @@ export function toSharesPayload(
   selectedIds: string[],
   splitMethod: SplitMethod,
   totalAmount: number,
-  exactAmounts: Record<string, string>
+  exactAmounts: Record<string, string>,
+  currency: string
 ): ShareInput[] {
   const amounts =
     splitMethod === "even"
-      ? calculateEvenSplit(totalAmount, selectedIds)
+      ? calculateEvenSplit(totalAmount, selectedIds, currency)
       : Object.fromEntries(
           selectedIds.map((id) => [id, Number(exactAmounts[id].trim())])
         );
@@ -241,6 +257,19 @@ export async function getSharedExpense(
     auth,
     timeoutMs: REPLY_TIMEOUT_MS,
   });
+}
+
+// Newest date first, then newest entry first.
+export async function listSharedExpenses(
+  tripId: string,
+  auth: ParticipantAuth
+): Promise<TripResult<SharedExpense[]>> {
+  const result = await tripRequest<{ expenses: SharedExpense[] }>(
+    `/api/trips/${tripId}/expenses`,
+    { auth, timeoutMs: REPLY_TIMEOUT_MS }
+  );
+  if (!result.ok) return result;
+  return { ok: true, data: result.data.expenses };
 }
 
 export async function updateSharedExpenseAttribution(

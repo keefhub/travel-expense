@@ -1,10 +1,41 @@
 import { db } from "@/lib/db";
+import { findExpenses, toSharedExpense } from "@/lib/expenseRecord";
 import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
 import { readAmount, readBody, readDate, readText } from "@/lib/requestBody";
 import type { ShareInput } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
-import { loadTripPeople, withCurrentNames } from "@/lib/tripPeople";
+import { loadTripPeople } from "@/lib/tripPeople";
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+): Promise<Response> {
+  try {
+    const { id } = await params;
+
+    const access = await requireTripMember(db, request, id);
+    if (!access.ok) return access.response;
+
+    const rows = await findExpenses(db, id);
+    const people = await loadTripPeople(db, id);
+
+    // Newest date first. The sort is stable, so reversing first leaves the
+    // newest entry first within a day.
+    const expenses = rows
+      .reverse()
+      .sort((a, b) => b.date.getTime() - a.date.getTime())
+      .map((row) => toSharedExpense(row, people));
+
+    return Response.json({ expenses }, { status: 200 });
+  } catch (error) {
+    console.error("GET /api/trips/[id]/expenses failed:", error);
+    return Response.json(
+      { error: "Could not load the expenses." },
+      { status: 500 }
+    );
+  }
+}
 
 export async function POST(
   request: Request,
@@ -152,31 +183,8 @@ export async function POST(
       include: { shares: true },
     });
 
-    const shown = withCurrentNames(people, expense);
-
     return Response.json(
-      {
-        expense: {
-          id: shown.id,
-          tripId: shown.tripId,
-          amount: shown.amount,
-          currency: shown.currency,
-          category: shown.category,
-          date: shown.date.toISOString().slice(0, 10),
-          paymentMethod: shown.paymentMethod,
-          location: shown.location,
-          ...(shown.description !== null
-            ? { description: shown.description }
-            : {}),
-          payerParticipantId: shown.payerParticipantIdSnapshot,
-          payerName: shown.payerName,
-          shares: shown.shares.map((s) => ({
-            participantId: s.participantIdSnapshot,
-            name: s.name,
-            amount: s.amount,
-          })),
-        },
-      },
+      { expense: toSharedExpense(expense, people) },
       { status: 201 }
     );
   } catch (error) {

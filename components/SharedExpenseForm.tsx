@@ -156,7 +156,8 @@ function ExpenseEntry({
         selectedIds,
         splitMethod,
         totalAmount,
-        exactAmounts
+        exactAmounts,
+        values.currency
       ),
     };
 
@@ -195,6 +196,7 @@ function ExpenseEntry({
 
       <AttributionFields
         options={options}
+        currency={values.currency}
         totalAmount={Number(values.amount.trim()) || 0}
         payerId={payerId}
         onPayerChange={setPayerId}

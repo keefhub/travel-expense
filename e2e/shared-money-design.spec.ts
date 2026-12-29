@@ -213,7 +213,7 @@ test("DESIGN-B7: In `app/` and `lib/`, `.expense.findMany(` is called only in `l
     /\.\s*expense\s*\??\.\s*findMany\s*\(/.test(code(file)),
   );
 
-  expect(users).toContain("lib/tripLedger.ts");
+  expect(users).toContain("lib/expenseRecord.ts");
   expect(users.filter((file) => !allowed.includes(file))).toEqual([]);
 });
 

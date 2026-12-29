@@ -795,7 +795,7 @@ test("E2E-30: a member's rate completes the balances", async ({ page, browser, r
   await page.goto(balances);
   await mei.goto(balances);
   for (const device of [page, mei]) {
-    await expect(owes(device)).toContainText("JPY 2250.00");
+    await expect(owes(device)).toContainText(/JPY 2250(?![\d.])/);
   }
   await mei.goto(`/trips/${trip.shareToken}/rates`);
   await expect(rateField(mei)).toHaveValue("150");
@@ -992,7 +992,7 @@ test("E2E-38: records from before the change read the same", async ({ page, requ
   await expect(page.getByText("Set by")).toHaveCount(0);
 
   await page.goto(`/trips/${trip.shareToken}/balances`);
-  await expect(owes(page)).toContainText("JPY 2250.00");
+  await expect(owes(page)).toContainText(/JPY 2250(?![\d.])/);
 });
 
 test("E2E-39: the rates and edit screens work on a phone by keyboard", async ({

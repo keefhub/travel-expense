@@ -62,6 +62,11 @@ model Expense {
   payer              Participant?   @relation("ExpensePayer", fields: [payerParticipantId], references: [id], onDelete: SetNull)
   payerName          String
   shares             ExpenseShare[]
+  editedBy           String?        // who last edited it; null = never
+  deletedBy          String?        // who deleted it; set = deleted
+  version            Int            @default(0) // raised by each edit
+  wholeUnits         Boolean        @default(false) // netted in whole units of the trip currency
+  evenSplit          Boolean        @default(false) // the current shares were divided evenly
   createdAt          DateTime @default(now())
   @@index([tripId])
 }

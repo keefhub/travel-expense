@@ -3,6 +3,7 @@ import type { JSX } from "react";
 
 import type { BalanceLine } from "@/lib/types";
 import { validateSettlementAmount } from "@/lib/balances";
+import { formatAmount, formatMoney } from "@/lib/money";
 import Dialog from "@/components/Dialog";
 import Field from "@/components/Field";
 
@@ -19,7 +20,7 @@ export default function ConfirmSettleBalance({
   onConfirm: (amount: number) => void;
   onCancel: () => void;
 }): JSX.Element {
-  const [amountInput, setAmountInput] = useState(line.amount.toFixed(2));
+  const [amountInput, setAmountInput] = useState(() => formatAmount(line.amount, tripCurrency));
   const [error, setError] = useState<string | null>(null);
 
   function handleSettle() {
@@ -35,7 +36,7 @@ export default function ConfirmSettleBalance({
     <Dialog title="Settle a balance" onClose={onCancel}>
       <p>
         {`${line.fromName} owes ${line.toName} `}
-        <span className="font-mono font-medium">{`${tripCurrency} ${line.amount.toFixed(2)}`}</span>
+        <span className="font-mono font-medium">{formatMoney(line.amount, tripCurrency)}</span>
       </p>
       <Field id="settleAmount" label="Amount to settle" error={error}>
         {(control) => (

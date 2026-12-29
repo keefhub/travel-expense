@@ -1008,7 +1008,7 @@ test("E2E-37: a trip shared before keeps its link, members and balances", async 
   await barLink(page, "Settings").click();
   await mainLink(page, "View balances").click();
   await expect(page).toHaveURL(`/trips/${trip.shareToken}/balances`);
-  await expect(rows.filter({ hasText: "Mei owes Trip creator" })).toContainText("JPY 500.00");
+  await expect(rows.filter({ hasText: "Mei owes Trip creator" })).toContainText(/JPY 500(?![\d.])/);
 });
 
 test("E2E-38: a refused creation says so, keeps the input and can be sent again", async ({

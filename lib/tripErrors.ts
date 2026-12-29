@@ -12,7 +12,9 @@ export type TripErrorCode =
   | "expense-amount-too-large"
   | "trip-currency-fixed"
   | "trip-currency-changed"
-  | "rate-needs-confirmation";
+  | "rate-needs-confirmation"
+  | "expense-not-found"
+  | "expense-deleted";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -84,6 +86,18 @@ export const TRIP_ERRORS: Record<
       "A payment has been settled on this trip. Confirm the new rate to save it.",
     message:
       "A payment has been settled on this trip. Confirm the new rate to save it.",
+    leaves: null,
+  },
+  "expense-not-found": {
+    status: 404,
+    error: "Expense not found.",
+    message: "Expense not found.",
+    leaves: null,
+  },
+  "expense-deleted": {
+    status: 404,
+    error: "This expense has been deleted.",
+    message: "This expense has been deleted.",
     leaves: null,
   },
 };

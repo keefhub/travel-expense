@@ -363,7 +363,7 @@ test("E2E-06: a member keeps the trip and every screen after the creator makes a
   await page.getByRole("button", { name: "Save expense" }).click();
 
   await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible();
-  await expect(page.getByText("JPY 1200.00")).toBeVisible();
+  await expect(page.getByText("JPY 1200", { exact: true })).toBeVisible();
 
   await switchTo(page, "Japan — Joined");
   await page.getByRole("link", { name: "View balances" }).click();
@@ -986,7 +986,7 @@ test("E2E-25: the new-expense and expense screens keep the trip when the server 
   failingExpense = false;
   await retryButton(page).click();
 
-  await expect(page.getByText("JPY 1200.00")).toBeVisible();
+  await expect(page.getByText("JPY 1200", { exact: true })).toBeVisible();
   expect(await storedJoined(page)).toHaveLength(1);
 });
 
@@ -1076,7 +1076,7 @@ async function openSettle(page: Page, request: APIRequestContext) {
 
   await page.goto(`/trips/${trip.shareToken}/balances`);
   await page.getByRole("button", { name: "Settle", exact: true }).click();
-  await expect(page.getByRole("dialog").getByLabel("Amount to settle")).toHaveValue("500.00");
+  await expect(page.getByRole("dialog").getByLabel("Amount to settle")).toHaveValue("500");
 
   return { trip, alex };
 }
