@@ -50,6 +50,14 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T04:02:26.089Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 16/5813/254974/44312 | 39.8s |
 | 2026-12-29T04:02:26.304Z | commit | 4 | - | 1 | committed | - | - | - |
 | 2026-12-29T04:02:57.854Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T04:04:01.090Z | dispatch | - | feature-review | 2 | fail | claude-sonnet-5-6 | 10/9527/265872/126908 | 62.2s |
+| 2026-12-29T04:04:01.091Z | completion | 4 | - | - | review-fix | - | - | - |
+| 2026-12-29T04:05:47.398Z | dispatch | 4 | fix | 2 | done | claude-sonnet-5-6 | 8/5500/151308/42485 | 105.5s |
+| 2026-12-29T04:06:56.619Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T04:07:49.126Z | dispatch | 4 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/7458/252770/58761 | 51.6s |
+| 2026-12-29T04:07:49.287Z | commit | 4 | - | 2 | committed | - | - | - |
+| 2026-12-29T04:09:42.719Z | dispatch | - | feature-review | 3 | pass | claude-sonnet-5-6 | 14/11757/558614/137175 | 81.7s |
+| 2026-12-29T04:09:42.727Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -93,12 +101,23 @@ Stops: completion-fix-failed, thermos-fix-refused
 ### Step 4
 
 - Deviation (implement a1): The Step lists e2e/safety-batch-thermos-b1.spec.ts as a file to add, but it was already in the working tree when this work started, so I ran it without editing it.
+- Decision (fix a2): [auto] generateShareLink posts the stored trip and falls back to its argument only when none is stored, so its signature and ShareTripLink are unchanged.
+- Decision (fix a2): [auto] A late regeneration reply that finds another trip's link leaves it in place and returns it, so the screen shows the current link, as D14 does for sharing.
+- Decision (fix a2): [auto] A late regeneration reply that finds no stored link saves nothing and returns the unreachable sentence.
+- Deviation (fix a2): Step 4 says the body of regenerateShareLink is unchanged, but the third review finding (Invariant 1) required changing it, so I did.
+- Deviation (fix a2): I added four tests to e2e/safety-batch-thermos-b1.spec.ts as the findings asked, so Step 4's Verify command now reports 9 passed instead of 5. I did not change any existing test's title or assertion.
 
 ## Totals
 
-- Events: 44
-- Wall time: 2h 37m 32s (first to last event)
+- Events: 52
+- Wall time: 2h 44m 16s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 394 | 219533 | 10975264 | 1588347 |
+| claude-sonnet-5-6 | 440 | 253775 | 12203828 | 1953676 |
+
+## Completion
+
+### Completion of warn-before-affecting-friends
+
+The slice was re-verified after thermos fix B1 (step 4).
