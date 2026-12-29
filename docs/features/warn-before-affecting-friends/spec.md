@@ -223,3 +223,36 @@ Storage is seeded once per context; a reload or a later `goto` does not seed it 
   - `npx playwright test e2e/016-generate-shareable-trip-link.spec.ts --workers=1` → all passed
 - **Stop-if:** an existing spec other than 016 creates a link by clicking "Invite friends".
 - **Notes:** In 016's spec only the tests "generates a link the first time", "friendly error when generation fails offline" and "double-clicking generate" gain the `Share trip` confirm (the double click moves to that button); no assertion changes. In its new-trip test, correct the comment that says the delete is not awaited; that test is otherwise unchanged. Feature 016 gets an `## Amendments` line for the confirm step. `REFERENCE.md`: the two new files, and the changed lines for `lib/trip.ts`, `lib/sharedTrip.ts`, `resetAppData`, the two confirm panels, `TripSetupForm` and Reset, and the lines for `lib/tripApi.ts`, `components/ShareTripLink.tsx`, `app/settings/page.tsx` and `app/trip/new/page.tsx`.
+
+### Step 4 — thermos fix (B1): A share reply for a replaced or removed trip saves no link
+
+- **Tests:** none
+- **Depends on:** Step 3
+- **Files:**
+  - change `lib/sharedTrip.ts`
+  - change `REFERENCE.md`
+  - add `e2e/safety-batch-thermos-b1.spec.ts`
+- **Risk:** high — a late reply must not attach one trip's creator link to another trip, which friends would then be sent to.
+- **Verify:**
+  - `npm run typecheck` → passes
+  - `npm run lint:new` → passes
+  - `npx playwright test e2e/safety-batch-thermos-b1.spec.ts --workers=1` → 5 passed
+  - `npx playwright test e2e/warn-before-affecting-friends.spec.ts e2e/016-generate-shareable-trip-link.spec.ts --workers=1` → all passed
+- **Stop-if:** `generateShareLink` has a caller other than `components/ShareTripLink.tsx`, or an existing test needs a change to pass.
+- **Notes:** The new file is self-contained. Each test seeds the stored trip once, holds `POST /api/trips` after "Invite friends" and "Share trip", changes storage, then lets the request reach the server. The three "replaced" tests change one field each (country and its currency; start date; end date).
+- **Done when:**
+  - `generateShareLink` in `lib/sharedTrip.ts`, after the reply and after the stored-link check, reads the stored trip with `getTrip` from `lib/storage.ts` and saves the new link only when that trip exists and its `destinationCountry`, `startDate` and `endDate` all equal those of the posted trip.
+  - Otherwise it saves nothing and returns `{ ok: false, error: UNREACHABLE_MESSAGE }`, the answer of a share that did not finish.
+  - A link stored while the request waited is still returned and left unchanged, whatever the stored trip is.
+  - `budget` is not compared: a trip whose budget alone changed while the request waited gets the link saved.
+  - The signature of `generateShareLink`, the body of `regenerateShareLink` and `components/ShareTripLink.tsx` are unchanged.
+  - The `sharedTrip.ts` entry in `REFERENCE.md` says that a new link is saved only if the stored trip still has the posted destination and dates.
+  - `e2e/safety-batch-thermos-b1.spec.ts` has three tests, one per field, in which the stored trip is replaced during the held request, and each expects no stored link and the unreachable sentence in an alert.
+  - It has a test in which the stored trip is removed during the held request, and it expects no stored link.
+  - It has a test titled `[guard]` in which only the budget changes during the held request, and it expects the link stored and its `/join/` address shown.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-29 | Step 4 added: thermos fix B1 (no earlier rule, test row, decision or Step changed) |
