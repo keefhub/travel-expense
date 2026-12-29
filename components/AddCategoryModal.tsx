@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { addCategory } from "@/lib/categories";
+import Dialog from "@/components/Dialog";
+import Field from "@/components/Field";
 
 export default function AddCategoryModal({
   onAdded,
@@ -30,27 +32,20 @@ export default function AddCategoryModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    >
-      <form
-        onSubmit={handleSubmit}
-        className="flex w-full max-w-sm flex-col gap-4 rounded-lg bg-(--background) p-4"
-      >
-        <h2 className="text-xl font-semibold">Add category</h2>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="newCategoryName">Category name</label>
-          <input
-            id="newCategoryName"
-            type="text"
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          {error && <p role="alert">{error}</p>}
-        </div>
+    <Dialog title="Add category" onClose={onCancel}>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <Field id="newCategoryName" label="Category name" error={error}>
+          {(control) => (
+            <input
+              {...control}
+              type="text"
+              autoComplete="off"
+              data-initial-focus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          )}
+        </Field>
         <div className="flex flex-col gap-2">
           <button type="submit" className="btn-primary">
             Add
@@ -60,6 +55,6 @@ export default function AddCategoryModal({
           </button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 }

@@ -7,6 +7,7 @@ import {
   renameCategory,
   deleteCategory,
 } from "@/lib/categories";
+import Field from "@/components/Field";
 
 export default function CategoryManager() {
   const [categories, setCategories] = useState(() => getAllCategories());
@@ -68,30 +69,37 @@ export default function CategoryManager() {
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-semibold">Categories</h1>
-      {deleteError && <p role="alert">{deleteError}</p>}
-      <ul className="flex flex-col divide-y divide-(--border)">
+    <div className="page">
+      <h1 className="page-title">Categories</h1>
+      {deleteError && (
+        <p role="alert" className="notice notice-danger">
+          {deleteError}
+        </p>
+      )}
+      <ul className="list-card">
         {categories.map((category) => {
           const isDefault = isDefaultCategoryName(category.name);
           const isEditing = editingName === category.name;
 
           if (isEditing) {
             return (
-              <li key={category.name} className="py-2">
+              <li key={category.name} className="p-4">
                 <form
                   onSubmit={(e) => handleRenameSubmit(e, category.name)}
-                  className="flex flex-col gap-1"
+                  className="flex flex-col gap-3"
                 >
-                  <label htmlFor={`rename-${category.name}`}>Category name</label>
-                  <input
-                    id={`rename-${category.name}`}
-                    type="text"
-                    autoFocus
-                    value={renameValue}
-                    onChange={(e) => setRenameValue(e.target.value)}
-                  />
-                  {renameError && <p role="alert">{renameError}</p>}
+                  <Field id={`rename-${category.name}`} label="Category name" error={renameError}>
+                    {(control) => (
+                      <input
+                        {...control}
+                        type="text"
+                        autoComplete="off"
+                        autoFocus
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                      />
+                    )}
+                  </Field>
                   <div className="flex gap-2">
                     <button type="submit" className="btn-primary">
                       Save
@@ -106,13 +114,10 @@ export default function CategoryManager() {
           }
 
           return (
-            <li
-              key={category.name}
-              className="flex items-center justify-between gap-2 py-2"
-            >
-              <span>{category.name}</span>
+            <li key={category.name} className="row py-1">
+              <span className="min-w-0 break-words">{category.name}</span>
               {!isDefault && (
-                <div className="flex gap-2">
+                <div className="-mr-2 flex shrink-0">
                   <button
                     type="button"
                     onClick={() => startRename(category.name)}
@@ -134,7 +139,7 @@ export default function CategoryManager() {
         })}
       </ul>
       {customCategoryCount === 0 && (
-        <p className="text-sm text-(--muted)">
+        <p className="empty-state">
           No custom categories yet. Add one from the record-expense page.
         </p>
       )}

@@ -2,7 +2,9 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
+import Field from "@/components/Field";
 import JoinedTripSummary from "@/components/JoinedTripSummary";
+import { PageSkeleton } from "@/components/Skeleton";
 import TripLoadState from "@/components/TripLoadState";
 import type { JoinedTrip, SharedTripSummary } from "@/lib/types";
 import { getJoinedTrips, getSharedTripLink } from "@/lib/storage";
@@ -96,14 +98,16 @@ export default function JoinTrip({ token }: { token: string }) {
   }
 
   if (view.status === "loading") {
-    return null;
+    return <PageSkeleton />;
   }
 
   if (view.status === "invalid") {
     return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">Join a trip</h1>
-        <p role="alert">{TRIP_ERRORS["link-invalid"].message}</p>
+      <div className="page">
+        <h1 className="page-title">Join a trip</h1>
+        <p role="alert" className="notice notice-danger">
+          {TRIP_ERRORS["link-invalid"].message}
+        </p>
       </div>
     );
   }
@@ -121,25 +125,30 @@ export default function JoinTrip({ token }: { token: string }) {
   if (view.status === "ready") {
     const { trip } = view;
     return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">Join a trip</h1>
+      <div className="page">
+        <h1 className="page-title">Join a trip</h1>
         <p>
           You are joining a trip to {trip.destinationCountry}, {trip.startDate}{" "}
           to {trip.endDate}.
         </p>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="participantName">Your name</label>
-            <input
-              id="participantName"
-              type="text"
-              maxLength={50}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
-          {nameError && <p role="alert">{nameError}</p>}
-          {submitError && <p role="alert">{submitError}</p>}
+        <form onSubmit={handleSubmit} className="card flex flex-col gap-4">
+          <Field id="participantName" label="Your name" error={nameError}>
+            {(control) => (
+              <input
+                {...control}
+                type="text"
+                autoComplete="given-name"
+                maxLength={50}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+          {submitError && (
+            <p role="alert" className="notice notice-danger">
+              {submitError}
+            </p>
+          )}
           <button
             type="submit"
             className="btn-primary"

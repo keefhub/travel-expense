@@ -18,16 +18,15 @@ import {
   createSharedExpense,
   type SplitMethod,
 } from "@/lib/sharedExpenses";
-import { getSupportedCurrencies } from "@/lib/countries";
 import { getAllCategories } from "@/lib/categories";
 import { localToday } from "@/lib/localDate";
 import {
   getInitialExpenseFormValues,
   validateExpenseForm,
-  PAYMENT_METHODS,
   type ExpenseFormValues,
 } from "@/lib/expenses";
 import AttributionFields from "@/components/AttributionFields";
+import ExpenseFields from "@/components/ExpenseFields";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
@@ -188,105 +187,15 @@ function ExpenseEntry({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-semibold">Record an expense</h1>
+    <form onSubmit={handleSubmit} className="page">
+      <h1 className="page-title">Record an expense</h1>
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="amount">Amount</label>
-        <input
-          id="amount"
-          type="text"
-          inputMode="decimal"
-          value={values.amount}
-          onChange={(e) => setValues({ ...values, amount: e.target.value })}
-        />
-        {errors.amount && <p role="alert">{errors.amount}</p>}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="currency">Currency</label>
-        <select
-          id="currency"
-          value={values.currency}
-          onChange={(e) => setValues({ ...values, currency: e.target.value })}
-        >
-          <option value="">Select a currency</option>
-          {getSupportedCurrencies().map((currency) => (
-            <option key={currency} value={currency}>
-              {currency}
-            </option>
-          ))}
-        </select>
-        {errors.currency && <p role="alert">{errors.currency}</p>}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="category">Category</label>
-        <select
-          id="category"
-          value={values.category}
-          onChange={(e) => setValues({ ...values, category: e.target.value })}
-        >
-          <option value="">Select a category</option>
-          {getAllCategories().map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        {errors.category && <p role="alert">{errors.category}</p>}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="date">Date</label>
-        <input
-          id="date"
-          type="date"
-          value={values.date}
-          onChange={(e) => setValues({ ...values, date: e.target.value })}
-        />
-        {errors.date && <p role="alert">{errors.date}</p>}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="paymentMethod">Payment method</label>
-        <select
-          id="paymentMethod"
-          value={values.paymentMethod}
-          onChange={(e) =>
-            setValues({ ...values, paymentMethod: e.target.value })
-          }
-        >
-          <option value="">Select a payment method</option>
-          {PAYMENT_METHODS.map((method) => (
-            <option key={method} value={method}>
-              {method}
-            </option>
-          ))}
-        </select>
-        {errors.paymentMethod && <p role="alert">{errors.paymentMethod}</p>}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="location">Location</label>
-        <input
-          id="location"
-          type="text"
-          value={values.location}
-          onChange={(e) => setValues({ ...values, location: e.target.value })}
-        />
-        {errors.location && <p role="alert">{errors.location}</p>}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="description">Description (optional)</label>
-        <input
-          id="description"
-          type="text"
-          value={values.description}
-          onChange={(e) => setValues({ ...values, description: e.target.value })}
-        />
-      </div>
+      <ExpenseFields
+        values={values}
+        onChange={setValues}
+        errors={errors}
+        categoryNames={getAllCategories().map((c) => c.name)}
+      />
 
       <AttributionFields
         options={options}
@@ -302,7 +211,11 @@ function ExpenseEntry({
         error={splitError}
       />
 
-      {saveError && <p role="alert">{saveError}</p>}
+      {saveError && (
+        <p role="alert" className="notice notice-danger">
+          {saveError}
+        </p>
+      )}
 
       <button type="submit" className="btn-primary" disabled={pending}>
         Save expense

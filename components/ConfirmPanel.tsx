@@ -26,12 +26,21 @@ export default function ConfirmPanel({
   const isScreen = headingLevel === 1;
 
   return (
-    <div className={isScreen ? "flex flex-col gap-4 p-4" : "flex flex-col gap-4"}>
-      <Heading className={isScreen ? "text-xl font-semibold" : "font-semibold"}>{title}</Heading>
-      <div role="alert" className="flex flex-col gap-2">
+    <div className={isScreen ? "page" : "flex flex-col gap-4"}>
+      <Heading className={isScreen ? "page-title" : "font-semibold"}>{title}</Heading>
+      <div
+        role="alert"
+        className={`notice flex flex-col gap-2 text-[0.9375rem] font-normal text-(--foreground) ${
+          tone === "danger" ? "notice-danger" : "notice-neutral"
+        }`}
+      >
         {children}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="notice notice-danger">
+          {error}
+        </p>
+      )}
       <div className="flex flex-col gap-2">
         <button
           type="button"

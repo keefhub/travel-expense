@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import type { Trip } from "@/lib/types";
-import { SUPPORTED_COUNTRIES, getCurrencyForCountry } from "@/lib/countries";
+import { getCurrencyForCountry } from "@/lib/countries";
 import { getTrip, saveTrip, type SaveResult } from "@/lib/storage";
 import {
   submitTripSetup,
@@ -15,6 +15,7 @@ import {
 } from "@/lib/trip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import DateField from "@/components/DateField";
+import { BudgetField, CountryField } from "@/components/TripFields";
 
 export default function TripSetupForm({
   onSaved,
@@ -97,61 +98,45 @@ export default function TripSetupForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-semibold">Set up your trip</h1>
+    <form onSubmit={handleSubmit} className="page">
+      <h1 className="page-title">Set up your trip</h1>
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="destinationCountry">Destination country</label>
-        <select
-          id="destinationCountry"
+      <div className="card flex flex-col gap-4">
+        <CountryField
           value={values.destinationCountry}
-          onChange={(e) =>
-            setValues({ ...values, destinationCountry: e.target.value })
-          }
-        >
-          <option value="">Select a country</option>
-          {SUPPORTED_COUNTRIES.map((c) => (
-            <option key={c.code} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        {errors.destinationCountry && (
-          <p role="alert">{errors.destinationCountry}</p>
-        )}
-      </div>
-
-      <DateField
-        id="startDate"
-        label="Start date"
-        value={values.startDate}
-        onChange={(startDate) => setValues({ ...values, startDate })}
-        error={errors.startDate}
-        hint="Tap the field to pick a date from the calendar."
-      />
-
-      <DateField
-        id="endDate"
-        label="End date"
-        value={values.endDate}
-        onChange={(endDate) => setValues({ ...values, endDate })}
-        error={errors.endDate}
-        hint="Tap the field to pick a date from the calendar."
-      />
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="budget">Budget (optional)</label>
-        <input
-          id="budget"
-          type="text"
-          inputMode="decimal"
-          value={values.budget}
-          onChange={(e) => setValues({ ...values, budget: e.target.value })}
+          onChange={(destinationCountry) => setValues({ ...values, destinationCountry })}
+          error={errors.destinationCountry}
         />
-        {errors.budget && <p role="alert">{errors.budget}</p>}
+        <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-3">
+          <DateField
+            id="startDate"
+            label="Start date"
+            value={values.startDate}
+            onChange={(startDate) => setValues({ ...values, startDate })}
+            error={errors.startDate}
+            hint="Tap the field to pick a date from the calendar."
+          />
+          <DateField
+            id="endDate"
+            label="End date"
+            value={values.endDate}
+            onChange={(endDate) => setValues({ ...values, endDate })}
+            error={errors.endDate}
+            hint="Tap the field to pick a date from the calendar."
+          />
+        </div>
+        <BudgetField
+          value={values.budget}
+          onChange={(budget) => setValues({ ...values, budget })}
+          error={errors.budget}
+        />
       </div>
 
-      {saveError && <p role="alert">{saveError}</p>}
+      {saveError && (
+        <p role="alert" className="notice notice-danger">
+          {saveError}
+        </p>
+      )}
       {tripExists && (
         <button type="button" className="btn-secondary" onClick={handleShowTrip}>
           Show the trip

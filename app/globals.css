@@ -9,25 +9,32 @@
         the media query below and so keeps tracking it while the app is open.
    lib/theme.ts and the pre-paint script in app/layout.tsx only ever set or
    remove `data-theme`; they never resolve the OS preference themselves, so the
-   switch and the rendered colors cannot disagree. */
+   switch and the rendered colors cannot disagree.
+   Measured contrast for every pair is in design.md §2. */
 :root {
   color-scheme: light;
-  --background: light-dark(#ffffff, #0a0a0a);
-  --surface: light-dark(#f4f4f5, #18181b);
-  --foreground: light-dark(#171717, #ededed);
-  --muted: light-dark(#71717a, #a1a1aa);
-  --border: light-dark(#e4e4e7, #27272a);
-  --accent: light-dark(#0d9488, #2dd4bf);
-  /* Text-only variant: --accent fails 4.5:1 as small light-mode text (it's tuned for 3:1
-     large-scale fills/borders instead). Use this for links, active-nav labels, and any other
-     colored running text; keep --accent for backgrounds, borders, and focus rings. */
-  --accent-text: light-dark(#0f766e, #2dd4bf);
-  --accent-foreground: light-dark(#ffffff, #0a0a0a);
-  --danger: light-dark(#dc2626, #f87171);
-  --warning: light-dark(#d97706, #fbbf24);
-  --warning-text: light-dark(#b45309, #fbbf24);
-  --success: light-dark(#16a34a, #4ade80);
-  --success-text: light-dark(#15803d, #4ade80);
+  --background: light-dark(#f2f5f4, #0c1312);
+  --surface: light-dark(#ffffff, #151e1c);
+  --field: light-dark(#f7f9f8, #1b2624);
+  --foreground: light-dark(#14211f, #e7efed);
+  --muted: light-dark(#556560, #9cafaa);
+  --border: light-dark(#dce4e2, #263330);
+  --border-strong: light-dark(#7c8b87, #677a75);
+  --accent: light-dark(#0f766e, #4cc7b7);
+  --accent-text: light-dark(#0f6b64, #5fd0c1);
+  --accent-soft: light-dark(#dcefec, #17332f);
+  --accent-foreground: light-dark(#ffffff, #05201c);
+  --danger: light-dark(#c42b2b, #ff8f8a);
+  --danger-foreground: light-dark(#ffffff, #2a0605);
+  --warning: light-dark(#9a5b00, #f2bd5c);
+  --success: light-dark(#1c7a3e, #6fd394);
+  /* The trip-total panel: the one block of solid colour in the app. */
+  --panel: light-dark(#0c4a45, #123f3a);
+  --panel-foreground: light-dark(#f1faf8, #ecf7f5);
+  --panel-muted: light-dark(#a9cfca, #a3cbc5);
+  --panel-warning: #fcd27a;
+  --scrim: rgb(6 20 18 / 0.55);
+  --shadow-raised: 0 12px 40px light-dark(rgb(12 40 36 / 0.18), rgb(0 0 0 / 0.5));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -43,17 +50,22 @@
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-field: var(--field);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-accent: var(--accent);
   --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
   --color-accent-foreground: var(--accent-foreground);
   --color-danger: var(--danger);
   --color-warning: var(--warning);
-  --color-warning-text: var(--warning-text);
   --color-success: var(--success);
-  --color-success-text: var(--success-text);
+  --color-panel: var(--panel);
+  --color-panel-foreground: var(--panel-foreground);
+  --color-panel-muted: var(--panel-muted);
+  --color-panel-warning: var(--panel-warning);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -63,6 +75,21 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    line-height: 1.5;
+  }
+
+  :is(h1, h2, h3) {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  label,
+  legend {
+    font-size: 0.9375rem;
+    font-weight: 500;
   }
 
   /* `:is(...)`, not `:where(...)`. `:where()` contributes zero specificity, so
@@ -70,16 +97,44 @@
      (`button, input, select, textarea { background-color: transparent;
      border-radius: 0 }`) on source order alone: every field rendered
      transparent with square corners. `:is()` carries the specificity of its
-     most specific argument, which is enough to win. */
-  :is(input, select, textarea) {
-    border: 1px solid var(--border);
-    background-color: var(--surface);
+     most specific argument, which is enough to win.
+     1rem text stops iOS zooming the page when a field takes focus. */
+  :is(input:not([type="radio"], [type="checkbox"]), select, textarea) {
+    width: 100%;
+    min-height: 2.75rem;
+    border: 1px solid var(--border-strong);
+    background-color: var(--field);
     color: var(--foreground);
-    border-radius: 0.5rem;
+    border-radius: 0.625rem;
     padding: 0.5rem 0.75rem;
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  :is(input, select, textarea)[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+
+  :is(input[type="radio"], input[type="checkbox"]) {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
     accent-color: var(--accent);
+  }
+
+  /* The chevron is two gradients, so it follows the palette in both themes. */
+  select {
+    appearance: none;
+    padding-inline-end: 2.25rem;
+    text-overflow: ellipsis;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position:
+      right 1.125rem center,
+      right 0.8125rem center;
+    background-size: 0.3125rem 0.3125rem;
+    background-repeat: no-repeat;
   }
 
   /* Native date fields: the picker indicator is the affordance that opens the
@@ -96,96 +151,275 @@
     outline-offset: 2px;
   }
 
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
   [role="alert"] {
     color: var(--danger);
     font-size: 0.875rem;
+    font-weight: 500;
   }
 }
 
 @layer components {
-  .btn-primary {
-    min-height: 2.75rem;
-    border-radius: 0.5rem;
-    background-color: var(--accent);
-    color: var(--accent-foreground);
-    padding: 0.75rem 1rem;
+  /* ---- Page ---- */
+
+  /* A screen of one column. The dashboard is the only wider screen. */
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    width: 100%;
+    max-width: 36rem;
+    margin-inline: auto;
+    padding: 1.5rem 1rem 2rem;
+  }
+
+  .page-title {
+    font-size: 1.625rem;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -0.022em;
+  }
+
+  .section-title {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.012em;
+  }
+
+  .hint {
+    font-size: 0.8125rem;
+    color: var(--muted);
+  }
+
+  /* ---- Surfaces ---- */
+
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+    background-color: var(--surface);
+    padding: 1rem;
+  }
+
+  /* A card whose children are rows: the rows carry the padding. */
+  .list-card {
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+    background-color: var(--surface);
+    overflow: hidden;
+  }
+
+  .list-card > * + * {
+    border-top: 1px solid var(--border);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 3.25rem;
+    padding: 0.625rem 1rem;
+  }
+
+  /* Rounded to match, so the focus ring is not cut off by the card. */
+  a.row:focus-visible {
+    outline-offset: -3px;
+    border-radius: 0.875rem;
+  }
+
+  .empty-state {
+    border: 1px dashed var(--border-strong);
+    border-radius: 0.875rem;
+    padding: 1.5rem 1rem;
+    text-align: center;
+    font-size: 0.9375rem;
+    color: var(--muted);
+  }
+
+  /* A message about the whole form or screen, not about one field. */
+  .notice {
+    border-radius: 0.625rem;
+    padding: 0.75rem 0.875rem;
     font-size: 0.875rem;
     font-weight: 500;
+    color: var(--notice-color);
+    background-color: color-mix(in srgb, var(--notice-color) 8%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--notice-color) 30%, var(--surface));
+  }
+
+  .notice-danger {
+    --notice-color: var(--danger);
+  }
+
+  .notice-warning {
+    --notice-color: var(--warning);
+  }
+
+  .notice-success {
+    --notice-color: var(--success);
+  }
+
+  .notice-neutral {
+    --notice-color: var(--accent);
+  }
+
+  /* ---- Controls ---- */
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-text {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+    border: 1px solid transparent;
+    border-radius: 0.625rem;
+    padding: 0.625rem 1rem;
+    font-size: 0.9375rem;
+    font-weight: 500;
     line-height: 1.25rem;
+    text-align: center;
     transition: transform 150ms;
   }
 
-  .btn-primary:active {
-    transform: scale(0.98);
+  .btn-primary {
+    min-height: 3rem;
+    font-weight: 600;
+    background-color: var(--accent);
+    color: var(--accent-foreground);
   }
 
   .btn-secondary {
-    min-height: 2.75rem;
-    border-radius: 0.5rem;
-    border: 1px solid var(--border);
-    background-color: transparent;
+    border-color: var(--border-strong);
+    background-color: var(--surface);
     color: var(--foreground);
-    padding: 0.75rem 1rem;
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.25rem;
-    transition: transform 150ms;
-  }
-
-  .btn-secondary:active {
-    transform: scale(0.98);
   }
 
   .btn-danger {
-    min-height: 2.75rem;
-    border-radius: 0.5rem;
+    min-height: 3rem;
+    font-weight: 600;
     background-color: var(--danger);
-    color: var(--accent-foreground);
-    padding: 0.75rem 1rem;
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.25rem;
-    transition: transform 150ms;
+    color: var(--danger-foreground);
   }
 
-  .btn-danger:active {
-    transform: scale(0.98);
-  }
-
-  /* Plain-text secondary action (rename, cancel-inline, delete-inline): no fill or border, just
-     colored text with an underline that appears on hover/focus so the control still reads as
-     interactive without competing visually with .btn-primary/.btn-secondary. */
+  /* A rarely used action (rename, remove, show more): no fill or border. */
   .btn-text {
-    min-height: 2.75rem;
-    padding: 0.5rem 0.5rem;
+    min-width: 2.75rem;
+    padding-inline: 0.625rem;
     font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--foreground);
-    text-underline-offset: 3px;
-    transition: color 150ms;
-  }
-
-  .btn-text:hover,
-  .btn-text:focus-visible {
-    text-decoration: underline;
+    color: var(--accent-text);
   }
 
   .btn-text.danger {
     color: var(--danger);
   }
 
-  .btn-text:disabled {
-    color: var(--muted);
-    cursor: default;
-    text-decoration: none;
+  /* One wash for every control, laid over whatever fill it has. */
+  @media (hover: hover) {
+    :is(.btn-primary, .btn-secondary, .btn-danger, .btn-text, a.row):hover:not(:disabled) {
+      background-image: linear-gradient(
+        color-mix(in srgb, var(--foreground) 7%, transparent),
+        color-mix(in srgb, var(--foreground) 7%, transparent)
+      );
+    }
   }
 
-  /* Inline navigational text link (e.g. "Edit trip", "Back to home"). --accent-text, not --accent:
-     see the note on that token above. */
+  :is(.btn-primary, .btn-secondary, .btn-danger, .btn-text):active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  :is(.btn-primary, .btn-secondary, .btn-danger, .btn-text):disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  /* Inline navigational text link (e.g. "Back to home"). The padding gives it a
+     44px target without moving the text. */
   .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    font-size: 0.9375rem;
+    font-weight: 500;
     color: var(--accent-text);
     text-decoration: underline;
-    text-underline-offset: 3px;
-    transition: color 150ms;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+
+  .link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* A radio or checkbox with its label, as one large target. */
+  .choice {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 2.75rem;
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 400;
+    cursor: pointer;
+  }
+
+  .choice-box {
+    border: 1px solid var(--border-strong);
+    border-radius: 0.625rem;
+    background-color: var(--field);
+    padding-inline: 0.75rem;
+  }
+
+  .choice-box:has(:checked) {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+    font-weight: 500;
+  }
+
+  /* ---- Dialog: a sheet from the bottom on a phone, a window above that ---- */
+
+  .dialog {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: 92dvh;
+    margin: 0;
+    overflow-y: auto;
+    border: 0;
+    border-radius: 1.125rem 1.125rem 0 0;
+    background-color: var(--surface);
+    color: var(--foreground);
+    padding: 1.25rem 1rem calc(1.25rem + env(safe-area-inset-bottom));
+    box-shadow: var(--shadow-raised);
+  }
+
+  .dialog::backdrop {
+    background-color: var(--scrim);
+  }
+
+  @media (min-width: 40rem) {
+    .dialog {
+      inset: 0;
+      width: calc(100% - 2rem);
+      max-width: 24rem;
+      height: fit-content;
+      margin: auto;
+      border-radius: 0.875rem;
+      padding: 1.25rem;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
   }
 }

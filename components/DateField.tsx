@@ -1,5 +1,7 @@
 "use client";
 
+import Field from "@/components/Field";
+
 /**
  * A labelled `type="date"` control.
  *
@@ -27,40 +29,24 @@ export default function DateField({
   hint?: string;
   onUseToday?: () => void;
 }) {
-  const messageId = `${id}-message`;
-
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id}>{label}</label>
-      <div className="flex items-center gap-2">
-        <input
-          id={id}
-          type="date"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          className="min-w-0 flex-1"
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error || hint ? messageId : undefined}
-        />
-        {onUseToday && (
-          <button
-            type="button"
-            onClick={onUseToday}
-            className="btn-secondary shrink-0 px-3"
-          >
-            Today
-          </button>
-        )}
-      </div>
-      {error ? (
-        <p id={messageId} role="alert">
-          {error}
-        </p>
-      ) : hint ? (
-        <p id={messageId} className="text-xs text-(--muted)">
-          {hint}
-        </p>
-      ) : null}
-    </div>
+    <Field id={id} label={label} error={error} hint={hint}>
+      {(control) => (
+        <div className="flex items-center gap-2">
+          <input
+            {...control}
+            type="date"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            className="min-w-0 flex-1"
+          />
+          {onUseToday && (
+            <button type="button" onClick={onUseToday} className="btn-secondary shrink-0 px-3">
+              Today
+            </button>
+          )}
+        </div>
+      )}
+    </Field>
   );
 }

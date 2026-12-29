@@ -31,11 +31,11 @@ none without asking first — that constraint overrides any stack default the so
 
 ### Dial reading (see source skill §1 for the scale)
 
-| Dial               | Value | Why                                                                                                                                                                             |
-| ------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DESIGN_VARIANCE`  | **2** | Symmetric, predictable layout. A budget tracker should feel dependable, not artsy — closer to the skill's "trust-first / public-sector" preset than any marketing preset.       |
-| `MOTION_INTENSITY` | **2** | CSS `:active`/`:focus` transitions only. No scroll-triggered animation, no entrance choreography — there's no animation library in this repo and none should be added for this. |
-| `VISUAL_DENSITY`   | **4** | "Daily App" band: standard mobile spacing, comfortable tap targets, not gallery-airy and not cockpit-dense.                                                                     |
+| Dial               | Value | Why |
+| ------------------ | ----- | --- |
+| `DESIGN_VARIANCE`  | **3** | Predictable layout, with one strong block of colour (the trip total) so the app has a face of its own. |
+| `MOTION_INTENSITY` | **2** | CSS `:active`/`:focus` transitions only. No scroll-triggered animation, no entrance choreography. |
+| `VISUAL_DENSITY`   | **4** | "Daily App" band: standard mobile spacing, comfortable tap targets, not gallery-airy and not cockpit-dense. |
 
 Do not raise these dials for a feature without a reason tied to that feature's own spec.
 
@@ -45,54 +45,36 @@ Tailwind v4 is CSS-first in this repo (no `tailwind.config.js`) — tokens are C
 declared in [app/globals.css](app/globals.css) and mapped in `@theme inline`. Extend that same block;
 don't hardcode hex values in components.
 
-```css
-:root {
-  --background: #ffffff; /* page canvas */
-  --surface: #f4f4f5; /* zinc-100 - cards, input backgrounds */
-  --foreground: #171717; /* primary text */
-  --muted: #71717a; /* zinc-500 — secondary text, helper text */
-  --border: #e4e4e7; /* zinc-200 — hairlines, input borders */
-  --accent: #0d9488; /* teal-600 — primary-button fill, borders, focus rings */
-  --accent-text: #0f766e; /* teal-700 — accent used AS small/body text (links, active nav label) */
-  --accent-foreground: #ffffff;
-  --danger: #dc2626; /* red-600 — errors, over-budget. Passes 4.5:1 as text, so no separate -text token. */
-  --warning: #d97706; /* amber-600 — warning fills/borders */
-  --warning-text: #b45309; /* amber-700 — warning used as text */
-  --success: #16a34a; /* green-600 — success fills/borders */
-  --success-text: #15803d; /* green-700 — success used as text (e.g. "Exchange rate saved.") */
-}
+| Token | Light | Dark | Used for |
+| --- | --- | --- | --- |
+| `--background` | `#f2f5f4` | `#0c1312` | page canvas |
+| `--surface` | `#ffffff` | `#151e1c` | cards, navigation, dialogs |
+| `--field` | `#f7f9f8` | `#1b2624` | inputs |
+| `--foreground` | `#14211f` | `#e7efed` | primary text |
+| `--muted` | `#556560` | `#9cafaa` | secondary text |
+| `--border` | `#dce4e2` | `#263330` | dividers, card edges (decorative) |
+| `--border-strong` | `#7c8b87` | `#677a75` | edges of inputs and outline buttons (3:1) |
+| `--accent` | `#0f766e` | `#4cc7b7` | primary fill, focus ring, chosen marker |
+| `--accent-text` | `#0f6b64` | `#5fd0c1` | accent as text |
+| `--accent-soft` | `#dcefec` | `#17332f` | background of the chosen item |
+| `--accent-foreground` | `#ffffff` | `#05201c` | text on `--accent` |
+| `--danger` / `--danger-foreground` | `#c42b2b` / `#ffffff` | `#ff8f8a` / `#2a0605` | errors, over budget, destructive buttons |
+| `--warning` | `#9a5b00` | `#f2bd5c` | missing rate, date outside the trip |
+| `--success` | `#1c7a3e` | `#6fd394` | saved, copied |
+| `--panel` (`-foreground`, `-muted`, `-warning`) | `#0c4a45` | `#123f3a` | the trip-total panel only |
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --surface: #18181b; /* zinc-900 */
-    --foreground: #ededed;
-    --muted: #a1a1aa; /* zinc-400 */
-    --border: #27272a; /* zinc-800 */
-    --accent: #2dd4bf; /* teal-400 — lighter for dark-bg contrast */
-    --accent-text: #2dd4bf; /* same value: already ≥4.5:1 on a near-black background */
-    --accent-foreground: #0a0a0a;
-    --danger: #f87171;
-    --warning: #fbbf24;
-    --warning-text: #fbbf24;
-    --success: #4ade80;
-    --success-text: #4ade80;
-  }
-}
-```
+Each token is one `light-dark()` pair; `color-scheme` picks the half. The lowest measured contrast is
+4.8:1 for text and 3.2:1 for control edges. `e2e/redesign.spec.ts` checks every pair in both themes.
 
 Rules:
 
 - **One accent color** (teal). It marks primary buttons, the active bottom-nav item, links, and
   focus rings — nothing else competes with it. Do not introduce a second brand color.
-- **`--accent`/`--warning`/`--success` are fill/border tokens; `-text` variants exist because the
-  fills, chosen for 3:1 large-scale contrast, fail 4.5:1 as small body text in light mode.** Any
-  time one of these three colors is applied to `color` on running text (a link, an active nav
-  label, an inline status line like "Exchange rate saved.") use the `-text` variant, not the base
-  token — verified in this pass: base `--accent`/`--success`/`--warning` on `--background` sit at
-  ~3.2–3.8:1 as light-mode text (fails AA), while the `-text` variants sit at ~5.0–5.5:1 (passes).
-  `--danger` already passes 4.5:1 either way, so it has no `-text` counterpart. Use the base token
-  as before for backgrounds, borders, and focus rings — those only need 3:1 (non-text UI contrast).
+- **Every text token passes 4.5:1** on the page, a card and a field, in both themes. The earlier
+  primary button (white on `#0d9488`) measured 3.7:1 and failed; the accent is now deep enough to
+  carry white text. `--warning` and `--success` work as text, so they have no `-text` variant.
+- **The greys carry a trace of the accent hue.** Do not mix in plain zinc or slate greys.
+- **The panel is used once.** `--panel` belongs to the trip total. A second panel would compete with it.
 - **No pure black/white.** Already respected (`#0a0a0a` / `#ffffff`-on-`#171717` text) — keep it that
   way.
 - **No AI-purple/blue-glow gradients, no neon outer glows.** Flat fills and hairline borders only.
@@ -106,6 +88,7 @@ Rules:
   across segments. An arbitrary hue-per-segment rainbow (`hsl(i * 360 / n, ...)`) reads as a second
   and third and fourth brand color and violates the one-accent-color rule above; category names are
   already in the legend text, so color only needs to be distinguishable, not identifying on its own.
+  The ramp starts lighter in the dark theme, and a sliver of card colour separates the segments.
 
 ## 3. Typography
 
@@ -116,60 +99,53 @@ Rules:
 - **Numbers get mono.** Every currency amount, date, and the trip-days count renders in
   `font-mono` (tabular figures, easier to scan and compare at a glance). Body text and labels stay
   `font-sans`.
-- **Scale:** headings `text-xl`/`text-2xl font-semibold`, body `text-sm`/`text-base`, helper/meta
-  text `text-xs text-[var(--muted)]`. No `text-4xl`+ display sizes anywhere — there is no hero, and
-  oversized type on a phone just pushes content below the fold.
+- **Scale:** `.page-title` 26px/650, `.section-title` 17px/600, body 16px, labels 15px/500, `.hint`
+  13px muted. The one large figure of a screen (the trip total, an expense's amount) is `text-4xl`
+  mono with its currency code smaller beside it; nothing else is that size.
+- **Fields are 16px**, so a phone does not zoom the page when one takes focus.
 - **Currency format is fixed by the spec:** always `CODE amount`, e.g. `SGD 12.50` (OVERVIEW.md §2).
   Never a bare symbol, never amount-then-code.
 
 ## 4. Spacing & shape
 
-- **Corner radius lock:** `rounded-lg` (8px) for cards, inputs, and buttons; `rounded-full` only for
-  pills/badges (e.g. a category chip) and the bottom-nav active-state indicator. Nothing else gets a
-  different radius.
-- **Spacing scale:** `gap-2`/`gap-4` inside components, `py-6`/`py-8` between sections, `px-4` page
-  gutters on mobile. Container stays `max-w-2xl mx-auto` (already set in `app/layout.tsx`) — do not
-  widen it just because desktop has room; a wide single column reads better than a stretched form.
-- **Dividers over cards.** Prefer `divide-y border-[var(--border)]` for lists (transaction list,
-  category list) rather than wrapping every row in its own card with a shadow. Reserve a card/surface
-  background for things that need real elevation (the dashboard summary block, a modal-style confirm
-  dialog). The dashboard's total-spending block is the concrete example: `rounded-lg border
-  border-[var(--border)] bg-[var(--surface)] p-4`, not a bare paragraph stack — it is the page's one
-  hero number and reads as such.
-- **Page section rhythm.** A page's own major sections (trip summary → total spending → budget →
-  category chart → recent transactions) stack with a consistent `gap-6` on their shared flex wrapper,
-  not one-off `pt-4`s per block re-derived on each page.
-- **No drop shadows on light backgrounds** beyond a single subtle `shadow-sm`, and only where it
-  communicates real elevation (e.g. a sticky bottom-nav bar). Skip shadows on inline elements.
+- **Corners:** 14px for containers (cards, lists, the panel, dialogs), 10px for controls and notices,
+  `rounded-full` only for the navigation's items and the budget bar.
+- **Spacing scale:** `gap-2`/`gap-4` inside components, 20px between a page's blocks, 16px page
+  gutters.
+- **Width:** every screen is one column of 36rem (`.page`). The dashboard alone widens from `lg`, with
+  the totals beside the transactions. A form never stretches because a desktop has room.
+- **Cards group, rows list.** `.card` holds a group of fields or figures. `.list-card` holds `.row`s
+  divided by hairlines. Never a card inside a card, and never one card per row.
+- **No drop shadows**, except on a dialog, which really is above the page.
 
 ## 5. Icons & imagery
 
 - **No icon library is installed and none should be added without asking the user first**
   (REFERENCE.md §2: "raise adding a dependency with the user first; do not silently add packages").
-  This overrides the source skill's icon-library defaults entirely.
 - Default to **text labels**, exactly as `BottomNav` already does ("Home", "Add Expense",
   "Categories", "Settings") — no icon needed for a 4-item nav.
-- If a future feature genuinely needs a glyph (e.g. a delete/trash action, a chevron), prefer a
-  native HTML control or a single simple inline `<svg>` with one path, matched to the existing
-  stroke-free, flat style. Do not hand-roll a set of decorative icons. If a screen seems to need more
-  than a couple of one-off glyphs, stop and ask the user whether to add a small icon package instead
-  of accumulating hand-drawn SVGs.
+- **The chevron is the only glyph** (`components/Chevron.tsx`): it marks a row that opens a screen, or a
+  button that opens a list. If a screen seems to need more, ask the user whether to add a small icon
+  package instead of accumulating hand-drawn SVGs.
 - **No photography, no illustration, no placeholder images.** There is no marketing surface in this
   app that needs a hero image or stock photo — every screen is data and a form.
 
 ## 6. Components & interaction states
 
-- **Forms** (trip setup, record-expense, exchange rates): label above input, helper text present in
-  markup even when empty, error text below the field, `gap-2` per input block. No placeholder-as-label.
-- **Buttons:** one primary action per screen (`.btn-primary`: `bg-[var(--accent)]
-  text-[var(--accent-foreground)]`), secondary actions as plain text or outline (`.btn-secondary`,
-  `.btn-text`). `active:scale-[0.98]` for tactile feedback on tap. Verify text-on-background contrast
-  before shipping any new button (WCAG AA, 4.5:1) — no white-on-white or borderless ghost buttons on
-  a matching background. **Every clickable action renders through one of `.btn-primary`,
-  `.btn-secondary`, `.btn-danger`, or `.btn-text` (`app/globals.css` `@layer components`) — never a
-  bare unstyled `<button>`.** A bare button silently falls back to the browser's native chrome
-  (different per OS/browser, no focus-ring/tap-scale consistency, breaks the one-accent-color
-  system), which is a defect whenever it slips into a form or list row.
+- **Navigation:** along the bottom on a phone, along the top from `md`. The current item sits on
+  `--accent-soft`; "Add Expense" is filled, because it is what the app is opened for.
+- **Forms:** every control goes in `components/Field.tsx`: label above, one message below (error, else
+  warning, else hint), tied to the control for a screen reader. No placeholder-as-label.
+- **Notices:** a message about the whole form or screen is a `.notice` (`notice-danger`,
+  `notice-warning`, `notice-success`). A field's own error is plain danger text under the field.
+- **Dialogs:** `components/Dialog.tsx` only. A sheet from the bottom on a phone, a window above that.
+  Escape does what "Cancel" does; a press outside does nothing, so typed text is not lost. A
+  destructive dialog starts with focus on "Cancel". A warning that replaces a whole screen is
+  `ConfirmPanel`.
+- **Buttons:** one `.btn-primary` per form or area, `.btn-secondary` for the rest, `.btn-danger` only to
+  confirm something destructive, `.btn-text` for rarely used actions (rename, remove, show more).
+  Every clickable action uses one of them, never a bare `<button>`. All are at least 44px tall, take a
+  light wash on hover and `scale(0.98)` on press.
 - **Links:** inline navigational text (`Edit trip`, `Back to home`) uses the `.link` utility
   (`app/globals.css`): `color: var(--accent-text)`, underline, `text-underline-offset`. Never bare
   `<Link>`/`<a>` text left to inherit the browser's default blue-and-underline, which clashes with
@@ -178,11 +154,10 @@ Rules:
   will render), not a generic spinner, for anything that reads from `localStorage` after mount and
   would otherwise paint blank on a cold server-rendered load. Build it from `components/Skeleton.tsx`
   (a static `bg-[var(--border)]` block) — no pulse/shimmer loop, since §7 bans looping animation.
-  Applied to the home dashboard, the app's entry point and the one place a blank-then-populated flash
-  is most visible; extend the same primitive to another route only if that route shows the same
-  flash in practice, not preemptively.
+  Used by the home dashboard (`DashboardSkeleton`) and by every shared-trip screen while it loads over
+  the network (`PageSkeleton`).
 - **Empty states:** every list (no expenses yet, no custom categories yet) gets a short, plain
-  sentence saying what to do next — not just a blank area.
+  sentence in an `.empty-state` panel saying what to do next — not just a blank area.
 - **Errors:** storage failures surface inline, in plain language, per `lib/storage.ts`'s
   `SaveResult` contract (feature 012) — never a raw exception message.
 - **Focus states:** visible focus ring using `--accent` on every interactive element; this is a
@@ -204,26 +179,19 @@ Rules:
 - No fake-precise numbers in placeholder/example copy; if a number is illustrative, label it as such.
 - Error and empty-state copy says what happened and what to do next, in one short sentence.
 
-## 9. Resolved (previously known gaps)
+## 9. The redesign (2026-12-29)
 
-- `app/globals.css` now declares the full §2 token set and applies `var(--font-geist-sans)` to
-  `body`, so Geist is actually used.
-- `app/layout.tsx` `metadata` now carries the app's real title and description.
-- `BottomNav.tsx` now uses the `--border`/`--surface`/`--accent`/`--muted` tokens and marks the
-  active item with `aria-current="page"` + `--accent` (`--accent-text` for the label color, per §2).
-- **UI/UX polish pass (this pass):** the implementation had drifted from several rules this file
-  already stated. Fixed:
-  - Added `--accent-text`/`--success-text`/`--warning-text` tokens (§2) — the base fills failed
-    4.5:1 as small text in light mode; verified by contrast math, not assumption.
-  - Added `.link` and `.btn-text` utilities (§6) and swapped every bare `<button>`/unstyled `<Link>`
-    in `ExpenseForm`, `CategoryManager`, `AddCategoryModal`, `ResetAppDataConfirm`,
-    `app/settings/page.tsx`, and `app/expenses/[id]/page.tsx` onto the button/link system, so no
-    control falls back to native browser chrome.
-  - `CategoryPieChart` switched from a rainbow `hsl(i*360/n, ...)` ramp to a single-hue
-    (~173°) lightness ramp, per the new §2 chart rule.
-  - `Dashboard.tsx`'s total-spending block now sits in a `--surface` card per §4's elevation rule;
-    page sections use a consistent `gap-6` wrapper instead of ad hoc `pt-4`s.
-  - Added `components/Skeleton.tsx` and used it for the home dashboard's first paint, per §6 Loading.
-  - `app/expenses/[id]/page.tsx` restyled from a flat paragraph stack to labelled rows (muted label,
-    plain-language value), matching the dashboard's row convention, with the amount as the page's
-    one large mono figure.
+Done with the `redesign-existing-projects` skill of agents-assemble, using its `calm-ui-system` rules
+for app screens. What it kept: every route, label, message, field and field order, the teal accent,
+Geist, and the no-dependency rule. What it changed and why:
+
+| Before | After |
+| --- | --- |
+| Everything the same weight on a white page | A tinted canvas, white cards, and one deep teal panel for the trip total |
+| White on teal buttons at 3.7:1, 38px fields, 20 to 24px links | All text at 4.5:1 or more, every control 44px or more |
+| Budget as two lines of text | A bar, with what is left first |
+| Four hand-built overlays with no Escape, focus handling or name | One native dialog |
+| A joined trip as four bare links | "Add expense" leading, then a list |
+| Shared screens blank while loading | A skeleton |
+| Expense and trip forms written out twice | Shared field components |
+| A phone layout with a bottom bar on a desktop | Navigation on top, dashboard in two columns |

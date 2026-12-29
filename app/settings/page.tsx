@@ -119,12 +119,16 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-4">
-      <h1 className="text-xl font-semibold">Settings</h1>
-      <ThemeToggle />
-      <p className="font-mono text-sm text-(--muted)">Trip currency: {trip.currency}</p>
-      <ExchangeRateForm trip={trip} />
+    <div className="page">
+      <h1 className="page-title">Settings</h1>
       <ShareTripLink trip={trip} />
+      <ExchangeRateForm trip={trip} />
+      <div className="card flex flex-col gap-4">
+        <ThemeToggle />
+        <p className="text-sm text-(--muted)">
+          Trip currency: <span className="font-mono text-(--foreground)">{trip.currency}</span>
+        </p>
+      </div>
       <div className="flex flex-col gap-2">
         <button
           type="button"
@@ -141,10 +145,16 @@ export default function SettingsPage() {
         >
           Export expenses
         </button>
-        {exportMessage && <p role="status" className="text-sm text-(--muted)">{exportMessage}</p>}
-      </div>
-      <div>
-        <button type="button" onClick={() => setResetWarning(readResetWarning())} className="btn-text danger">
+        {exportMessage && (
+          <p role="status" className="hint text-center">
+            {exportMessage}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={() => setResetWarning(readResetWarning())}
+          className="btn-text danger"
+        >
           Reset app data
         </button>
       </div>

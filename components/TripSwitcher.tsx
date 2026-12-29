@@ -7,7 +7,9 @@ import { usePathname } from "next/navigation";
 // below is imported from "react" rather than referenced bare.
 import type { JSX } from "react";
 import { getTrip, getSharedTripLink, getJoinedTrips } from "@/lib/storage";
-import { getSwitcherEntries, type TripRole } from "@/lib/tripSwitcher";
+import { getSwitcherEntries, type SwitcherEntry, type TripRole } from "@/lib/tripSwitcher";
+import Chevron from "@/components/Chevron";
+import Dialog from "@/components/Dialog";
 
 const ROLE_LABEL: Record<TripRole, string> = {
   own: "Own trip",
@@ -53,46 +55,52 @@ export default function TripSwitcher(): JSX.Element | null {
   const activeEntry = entries.find((e) => e.href === pathname) ?? entries[0];
 
   return (
-    <header className="flex items-center justify-between border-b border-(--border) bg-(--surface) px-4 py-2">
-      <button
-        type="button"
-        aria-label="Switch trip"
-        onClick={() => setIsOpen(true)}
-        className="btn-text"
-      >
-        {activeEntry.label} — {ROLE_LABEL[activeEntry.role]}
-      </button>
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+    <header className="border-b border-(--border) bg-(--surface)">
+      <div className="mx-auto flex max-w-xl px-2">
+        <button
+          type="button"
+          aria-label="Switch trip"
+          onClick={() => setIsOpen(true)}
+          className="btn-text min-h-12 max-w-full gap-2 text-(--foreground)"
         >
-          <div className="flex w-full max-w-sm flex-col gap-4 rounded-lg bg-(--background) p-4">
-            <h2 className="text-xl font-semibold">Switch trip</h2>
-            <ul className="flex flex-col divide-y divide-(--border)">
-              {entries.map((entry) => (
-                <li key={entry.href}>
-                  <Link
-                    href={entry.href}
-                    onClick={() => setIsOpen(false)}
-                    className="flex py-2"
-                  >
-                    {entry.label} — {ROLE_LABEL[entry.role]}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="btn-secondary"
-            >
-              Close
-            </button>
-          </div>
-        </div>
+          <EntryName entry={activeEntry} />
+          <Chevron down />
+        </button>
+      </div>
+      {isOpen && (
+        <Dialog title="Switch trip" onClose={() => setIsOpen(false)}>
+          <ul className="list-card">
+            {entries.map((entry) => (
+              <li key={entry.href}>
+                <Link
+                  href={entry.href}
+                  onClick={() => setIsOpen(false)}
+                  aria-current={entry === activeEntry ? "true" : undefined}
+                  className={`row ${entry === activeEntry ? "bg-(--accent-soft)" : ""}`}
+                >
+                  <EntryName entry={entry} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setIsOpen(false)} className="btn-secondary">
+            Close
+          </button>
+        </Dialog>
       )}
     </header>
+  );
+}
+
+// The dash is for a screen reader; on screen, weight and colour separate the two.
+function EntryName({ entry }: { entry: SwitcherEntry }) {
+  return (
+    <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
+      <span className="min-w-0 truncate font-semibold">
+        {entry.label}
+        <span className="sr-only"> — </span>
+      </span>
+      <span className="shrink-0 text-sm font-normal text-(--muted)">{ROLE_LABEL[entry.role]}</span>
+    </span>
   );
 }

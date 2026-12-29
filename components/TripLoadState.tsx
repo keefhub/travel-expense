@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { SharedTripState } from "@/hooks/useSharedTrip";
 import { leftMessage } from "@/lib/tripErrors";
+import { PageSkeleton } from "@/components/Skeleton";
 
 const NOT_LOADED = "This trip could not be loaded.";
 
@@ -16,13 +17,14 @@ export default function TripLoadState({
   state: SharedTripState<unknown>;
   onRetry(): void;
 }) {
-  if (state.status === "loading" || state.status === "ready") return null;
+  if (state.status === "loading") return <PageSkeleton />;
+  if (state.status === "ready") return null;
 
   if (state.status === "failed") {
     return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">{heading}</h1>
-        <p role="alert">
+      <div className="page">
+        <h1 className="page-title">{heading}</h1>
+        <p role="alert" className="notice notice-danger">
           {state.kind === "no-reply"
             ? `${NOT_LOADED} Could not reach the server. Check your internet connection and try again.`
             : `${NOT_LOADED} The server had a problem. Try again.`}
@@ -39,9 +41,9 @@ export default function TripLoadState({
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-semibold">{heading}</h1>
-      <p role="alert">{leftMessage(state.reason)}</p>
+    <div className="page">
+      <h1 className="page-title">{heading}</h1>
+      <p role="alert" className="notice notice-danger">{leftMessage(state.reason)}</p>
       <Link href="/" className="link self-start">
         Back to home
       </Link>

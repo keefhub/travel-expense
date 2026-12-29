@@ -6,8 +6,9 @@ import type { CategoryTotal } from "@/lib/currency";
 // so the ramp only needs to be distinguishable, not independently identifying.
 function getCategoryColor(index: number, total: number): string {
   const steps = Math.max(total, 1);
-  const lightness = steps === 1 ? 45 : 30 + (index * 40) / (steps - 1);
-  return `hsl(173, 55%, ${lightness}%)`;
+  const step = steps === 1 ? 0.3 : index / (steps - 1);
+  // Lighter in the dark theme, so the first segment does not sink into the card.
+  return `light-dark(hsl(173 50% ${24 + step * 42}%), hsl(173 42% ${38 + step * 44}%))`;
 }
 
 export default function CategoryPieChart({
@@ -35,27 +36,40 @@ export default function CategoryPieChart({
     return acc;
   }, []);
 
-  const gradient = segments.map((s) => `${s.color} ${s.start}% ${s.end}%`).join(", ");
+  // A sliver of card colour after each segment keeps neighbouring shades apart.
+  const gap = segments.length > 1 ? 0.6 : 0;
+  const gradient = segments
+    .map((s) => {
+      const edge = Math.max(s.end - gap, s.start);
+      return `${s.color} ${s.start}% ${edge}%, var(--surface) ${edge}% ${s.end}%`;
+    })
+    .join(", ");
   const summary = segments.map((s) => `${s.category} ${s.percent.toFixed(0)}%`).join(", ");
 
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex items-center gap-5">
       <div
         role="img"
         aria-label={`Spending by category: ${summary}`}
-        className="h-32 w-32 shrink-0 rounded-full"
+        className="grid h-28 w-28 shrink-0 place-items-center rounded-full"
         style={{ background: `conic-gradient(${gradient})` }}
-      />
-      <ul className="flex flex-col gap-1">
+      >
+        <div className="h-14 w-14 rounded-full bg-(--surface)" />
+      </div>
+      <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
         {segments.map((s) => (
-          <li key={s.category} className="flex items-center gap-2 text-sm">
+          <li key={s.category} className="flex items-baseline gap-2 text-sm">
             <span
               aria-hidden="true"
-              className="h-3 w-3 rounded-full"
+              className="h-2.5 w-2.5 shrink-0 rounded-xs"
               style={{ backgroundColor: s.color }}
             />
-            <span>
-              {s.category}: {s.percent.toFixed(0)}%
+            <span className="flex min-w-0 flex-1 justify-between gap-2">
+              <span className="min-w-0 break-words">
+                {s.category}
+                <span className="sr-only">: </span>
+              </span>
+              <span className="font-mono text-(--muted)">{s.percent.toFixed(0)}%</span>
             </span>
           </li>
         ))}
