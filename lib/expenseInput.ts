@@ -1,8 +1,10 @@
 // Server only: the fields of an expense request body.
 import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
+import { wholeAmountsMessage } from "@/lib/money";
 import { readAmount, readDate, readText } from "@/lib/requestBody";
 import {
   TRIP_CREATOR_ID,
+  checkExpenseMoney,
   hasAtMostCents,
   isPayerAmount,
   sameMoney,
@@ -10,6 +12,7 @@ import {
   type PayerInput,
   type ShareInput,
 } from "@/lib/sharedExpenses";
+import { refuse } from "@/lib/tripErrors";
 
 export interface ExpenseInput {
   amount: number;
@@ -24,14 +27,43 @@ export interface ExpenseInput {
   evenSplit: boolean;
 }
 
+type ParseFailure = "invalid" | "too-large";
+
 export type ParsedExpenseInput =
   | { ok: true; input: ExpenseInput }
-  | { ok: false; reason: "invalid" | "too-large" };
+  | { ok: false; reason: ParseFailure };
+
+type MoneyFailure = Extract<
+  ReturnType<typeof checkExpenseMoney>,
+  { ok: false }
+>["reason"];
 
 const INVALID = { ok: false, reason: "invalid" } as const;
 
 export function invalidExpense(): Response {
   return Response.json({ error: "Invalid expense data." }, { status: 400 });
+}
+
+/** The reply to a body that could not be read into an expense. */
+export function parseRefusal(reason: ParseFailure): Response {
+  return reason === "too-large"
+    ? refuse("expense-amount-too-large")
+    : invalidExpense();
+}
+
+/** The reply to money that does not add up in `currency`. */
+export function moneyRefusal(reason: MoneyFailure, currency: string): Response {
+  switch (reason) {
+    case "whole-amount":
+    case "whole-share":
+    case "whole-paid":
+      return Response.json(
+        { error: wholeAmountsMessage(currency) },
+        { status: 400 }
+      );
+    default:
+      return invalidExpense();
+  }
 }
 
 // A list of people and amounts, each person once. Shares and payers are read

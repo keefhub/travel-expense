@@ -1,17 +1,18 @@
 import { db } from "@/lib/db";
 import {
-  EXPENSE_PEOPLE,
+  createExpense,
   findExpenses,
-  toPayerWrite,
-  toPersonRows,
   toSharedExpense,
 } from "@/lib/expenseRecord";
-import { invalidExpense, parseExpenseInput } from "@/lib/expenseInput";
-import { wholeAmountsMessage } from "@/lib/money";
+import {
+  invalidExpense,
+  moneyRefusal,
+  parseExpenseInput,
+  parseRefusal,
+} from "@/lib/expenseInput";
 import { readBody } from "@/lib/requestBody";
 import { checkExpenseMoney } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
-import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
 import { loadTripPeople } from "@/lib/tripPeople";
 
@@ -60,33 +61,15 @@ export async function POST(
       if (!access.ok) return access.response;
 
       const parsed = parseExpenseInput(body);
-      if (!parsed.ok) {
-        return parsed.reason === "too-large"
-          ? refuse("expense-amount-too-large")
-          : invalidExpense();
-      }
-      const { description, shares, payers, ...fields } = parsed.input;
-      const { amount, currency } = fields;
+      if (!parsed.ok) return parseRefusal(parsed.reason);
+      const { amount, currency, shares, payers } = parsed.input;
 
       const money = checkExpenseMoney(
         { amount, currency, shares, payers },
         null,
         { shares: [], payers: [] }
       );
-      if (!money.ok) {
-        const { reason } = money;
-        if (
-          reason !== "whole-amount" &&
-          reason !== "whole-share" &&
-          reason !== "whole-paid"
-        ) {
-          return invalidExpense();
-        }
-        return Response.json(
-          { error: wholeAmountsMessage(currency) },
-          { status: 400 }
-        );
-      }
+      if (!money.ok) return moneyRefusal(money.reason, currency);
 
       // Referential validation against this trip's participants.
       const people = await loadTripPeople(tx, id);
@@ -94,19 +77,7 @@ export async function POST(
 
       if (!referencedIds.every(people.isCurrent)) return invalidExpense();
 
-      const paid = toPayerWrite(payers, people);
-      const expense = await tx.expense.create({
-        data: {
-          tripId: id,
-          ...fields,
-          ...(description !== "" ? { description } : {}),
-          ...paid.columns,
-          wholeUnits: true,
-          shares: { create: toPersonRows(shares, people) },
-          payers: { create: paid.rows },
-        },
-        include: EXPENSE_PEOPLE,
-      });
+      const expense = await createExpense(tx, id, parsed.input, people);
 
       return Response.json(
         { expense: toSharedExpense(expense, people) },

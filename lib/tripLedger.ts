@@ -7,19 +7,15 @@ import type {
   TripBalancesData,
 } from "@/lib/balances";
 import { getCurrenciesNeedingRates } from "@/lib/currency";
-import { findExpenses, payersOf, type ExpenseRow } from "@/lib/expenseRecord";
+import {
+  findExpenses,
+  isDepartedShare,
+  payersOf,
+  type ExpenseRow,
+} from "@/lib/expenseRecord";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { loadTripPeople, type TripPeople } from "@/lib/tripPeople";
 import type { SharedSettlement, TripRates } from "@/lib/types";
-
-// A share whose person has left the trip: the live link is gone and the
-// snapshot remains. The trip creator's share has neither and is never departed.
-export function isDepartedShare(share: {
-  participantId: string | null;
-  participantIdSnapshot: string | null;
-}): boolean {
-  return share.participantId === null && share.participantIdSnapshot !== null;
-}
 
 export async function hasSettlement(
   client: Prisma.TransactionClient,

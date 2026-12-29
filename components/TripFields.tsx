@@ -1,4 +1,5 @@
 import { SUPPORTED_COUNTRIES } from "@/lib/countries";
+import DateField from "@/components/DateField";
 import Field from "@/components/Field";
 
 /** The destination select, shared by trip setup and trip settings. */
@@ -53,5 +54,41 @@ export function BudgetField({
         />
       )}
     </Field>
+  );
+}
+
+const DATE_HINT = "Tap the field to pick a date from the calendar.";
+
+/** The start and end dates, shared by trip setup and trip settings. */
+export function DateRangeFields({
+  startDate,
+  endDate,
+  errors,
+  onChange,
+}: {
+  startDate: string;
+  endDate: string;
+  errors: { startDate?: string; endDate?: string };
+  onChange: (dates: { startDate: string; endDate: string }) => void;
+}) {
+  return (
+    <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-3">
+      <DateField
+        id="startDate"
+        label="Start date"
+        value={startDate}
+        onChange={(value) => onChange({ startDate: value, endDate })}
+        error={errors.startDate}
+        hint={DATE_HINT}
+      />
+      <DateField
+        id="endDate"
+        label="End date"
+        value={endDate}
+        onChange={(value) => onChange({ startDate, endDate: value })}
+        error={errors.endDate}
+        hint={DATE_HINT}
+      />
+    </div>
   );
 }

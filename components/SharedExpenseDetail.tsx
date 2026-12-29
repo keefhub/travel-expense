@@ -25,6 +25,7 @@ import {
 } from "@/lib/expenseDraft";
 import { getAllCategories } from "@/lib/categories";
 import { formatAmount, formatMoney } from "@/lib/money";
+import { isUnconfirmed } from "@/lib/tripErrors";
 import type {
   SharedExpense,
   SharedExpenseShare,
@@ -155,7 +156,7 @@ function useExpenseDelete({
       showDeleted(message);
       return null;
     }
-    return kind === "no-reply" || kind === "server-error"
+    return isUnconfirmed(result.failure)
       ? `The expense was not deleted. ${message}`
       : message;
   };
@@ -197,7 +198,7 @@ function useExpenseSave({
       }
       return null;
     }
-    return kind === "no-reply" || kind === "server-error"
+    return isUnconfirmed(failure)
       ? `Your change was not saved. ${message}`
       : message;
   }

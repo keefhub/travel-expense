@@ -6,17 +6,20 @@ import type { SetupValues } from "@/lib/trip";
 import { createSharedTrip, type CreateSharedTripResult } from "@/lib/sharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
-import DateField from "@/components/DateField";
 import NameField from "@/components/NameField";
-import { BudgetField, CountryField } from "@/components/TripFields";
+import {
+  BudgetField,
+  CountryField,
+  DateRangeFields,
+} from "@/components/TripFields";
 
-export default function TripSetupForm({
-  onSaved,
-  submit = createSharedTrip,
-}: {
-  onSaved: (access: SharedTripLink) => void;
-  submit?: (values: SetupValues) => Promise<CreateSharedTripResult>;
-}) {
+type SubmitTripSetup = (values: SetupValues) => Promise<CreateSharedTripResult>;
+
+// The typed values, and what the last save said about them.
+function useTripSetup(
+  onSaved: (access: SharedTripLink) => void,
+  submit: SubmitTripSetup
+) {
   const [values, setValues] = useState<SetupValues>({
     creatorName: "",
     destinationCountry: "",
@@ -57,6 +60,19 @@ export default function TripSetupForm({
     });
   }
 
+  return { values, setValues, errors, saveError, pending, handleSubmit };
+}
+
+export default function TripSetupForm({
+  onSaved,
+  submit = createSharedTrip,
+}: {
+  onSaved: (access: SharedTripLink) => void;
+  submit?: SubmitTripSetup;
+}) {
+  const { values, setValues, errors, saveError, pending, handleSubmit } =
+    useTripSetup(onSaved, submit);
+
   return (
     <form onSubmit={handleSubmit} className="page">
       <h1 className="page-title">Set up your trip</h1>
@@ -73,24 +89,12 @@ export default function TripSetupForm({
           onChange={(destinationCountry) => setValues({ ...values, destinationCountry })}
           error={errors.destinationCountry}
         />
-        <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-3">
-          <DateField
-            id="startDate"
-            label="Start date"
-            value={values.startDate}
-            onChange={(startDate) => setValues({ ...values, startDate })}
-            error={errors.startDate}
-            hint="Tap the field to pick a date from the calendar."
-          />
-          <DateField
-            id="endDate"
-            label="End date"
-            value={values.endDate}
-            onChange={(endDate) => setValues({ ...values, endDate })}
-            error={errors.endDate}
-            hint="Tap the field to pick a date from the calendar."
-          />
-        </div>
+        <DateRangeFields
+          startDate={values.startDate}
+          endDate={values.endDate}
+          errors={errors}
+          onChange={(dates) => setValues({ ...values, ...dates })}
+        />
         <BudgetField
           value={values.budget}
           onChange={(budget) => setValues({ ...values, budget })}

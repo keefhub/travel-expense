@@ -12,6 +12,7 @@ import { localToday } from "@/lib/localDate";
 import type { TripViewer } from "@/lib/membership";
 import { formatMoney } from "@/lib/money";
 import type { TripFailure } from "@/lib/tripApi";
+import { isUnconfirmed } from "@/lib/tripErrors";
 import type { SharedSettlement } from "@/lib/types";
 
 const UNCONFIRMED =
@@ -23,9 +24,7 @@ function dateOf(instant: string): string {
 }
 
 function messageOf(failure: TripFailure): string {
-  return failure.kind === "no-reply" || failure.kind === "server-error"
-    ? UNCONFIRMED
-    : failure.message;
+  return isUnconfirmed(failure) ? UNCONFIRMED : failure.message;
 }
 
 function UndoConfirmation({

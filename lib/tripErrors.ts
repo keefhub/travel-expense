@@ -116,14 +116,19 @@ export const TRIP_ERRORS: Record<
   },
 };
 
+// Whether the request may or may not have reached the server's data.
+export function isUnconfirmed(failure: { kind: TripFailureKind }): boolean {
+  return failure.kind === "no-reply" || failure.kind === "server-error";
+}
+
 // How a failed request says this device is out of the trip, or null when it says
 // nothing about that. Takes any failure kind, including no reply at all.
 export function leavesTrip(failure: {
   kind: TripFailureKind;
 }): TripExit | null {
-  const { kind } = failure;
-  if (kind === "no-reply" || kind === "server-error") return null;
-  return TRIP_ERRORS[kind].leaves;
+  if (isUnconfirmed(failure)) return null;
+  // Every other kind is a refusal code.
+  return TRIP_ERRORS[failure.kind as TripErrorCode].leaves;
 }
 
 export function leftMessage(reason: TripExit): string {

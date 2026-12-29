@@ -15,8 +15,11 @@ import {
 } from "@/lib/trip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import ConfirmPanel from "@/components/ConfirmPanel";
-import DateField from "@/components/DateField";
-import { BudgetField, CountryField } from "@/components/TripFields";
+import {
+  BudgetField,
+  CountryField,
+  DateRangeFields,
+} from "@/components/TripFields";
 
 export type TripEditOutcome =
   | { status: "invalid"; errors: TripValidationResult["errors"] }
@@ -106,24 +109,12 @@ function TripDetailsCard({
       <p className="text-sm text-(--muted)">
         Trip currency: <span className="font-mono text-(--foreground)">{currency ?? "-"}</span>
       </p>
-      <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-3">
-        <DateField
-          id="startDate"
-          label="Start date"
-          value={values.startDate}
-          onChange={(startDate) => onChange({ ...values, startDate })}
-          error={errors.startDate}
-          hint="Tap the field to pick a date from the calendar."
-        />
-        <DateField
-          id="endDate"
-          label="End date"
-          value={values.endDate}
-          onChange={(endDate) => onChange({ ...values, endDate })}
-          error={errors.endDate}
-          hint="Tap the field to pick a date from the calendar."
-        />
-      </div>
+      <DateRangeFields
+        startDate={values.startDate}
+        endDate={values.endDate}
+        errors={errors}
+        onChange={(dates) => onChange({ ...values, ...dates })}
+      />
       <p className="font-mono text-sm text-(--muted)">
         {Number.isFinite(durationDays) && durationDays > 0
           ? `${durationDays} ${durationDays === 1 ? "day" : "days"}`

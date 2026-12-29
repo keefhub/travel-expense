@@ -1,4 +1,4 @@
-// Server only: reads stored expenses. A deleted one is kept but never listed.
+// Server only: reads and writes stored expenses. A deleted one is kept but never listed.
 import type {
   Expense,
   ExpensePayer,
@@ -6,7 +6,11 @@ import type {
   Prisma,
 } from "@prisma/client";
 import type { ExpenseInput } from "@/lib/expenseInput";
-import type { PayerInput } from "@/lib/sharedExpenses";
+import {
+  sameMoney,
+  samePayers,
+  type PayerInput,
+} from "@/lib/sharedExpenses";
 import { withCurrentNames, type TripPeople } from "@/lib/tripPeople";
 import type { SharedExpense } from "@/lib/types";
 
@@ -17,7 +21,7 @@ export type ExpenseRow = Expense & {
 
 // Postgres guarantees no order without one, and netting gives a rounding
 // remainder to the last share or payer it is handed.
-export const EXPENSE_PEOPLE = {
+const EXPENSE_PEOPLE = {
   shares: { orderBy: { id: "asc" } },
   payers: { orderBy: { id: "asc" } },
 } as const;
@@ -27,6 +31,15 @@ export type PersonRow = Pick<
   ExpenseShare,
   "participantId" | "participantIdSnapshot" | "name" | "amount"
 >;
+
+// A share whose person has left the trip: the live link is gone and the
+// snapshot remains. The trip creator's share has neither and is never departed.
+export function isDepartedShare(share: {
+  participantId: string | null;
+  participantIdSnapshot: string | null;
+}): boolean {
+  return share.participantId === null && share.participantIdSnapshot !== null;
+}
 
 /** Who paid what: the payer rows, else the one payer of the expense's columns. */
 export function payersOf(row: ExpenseRow): PersonRow[] {
@@ -42,7 +55,7 @@ export function payersOf(row: ExpenseRow): PersonRow[] {
 }
 
 /** Entries as rows to write. Someone who has left has no row to point at. */
-export function toPersonRows(
+function toPersonRows(
   entries: PayerInput[],
   people: TripPeople
 ): PersonRow[] {
@@ -58,7 +71,7 @@ export function toPersonRows(
  * The expense's payer columns and the payer rows to create. `kept` rows are
  * stored already and come first; a single payer has no rows.
  */
-export function toPayerWrite(
+function toPayerWrite(
   added: PayerInput[],
   people: TripPeople,
   kept: PersonRow[] = []
@@ -159,4 +172,123 @@ export function toSharedExpense(
     evenSplit: shown.evenSplit,
     ...(editedByName !== null ? { editedByName } : {}),
   };
+}
+
+/** A new expense with its shares and payers, in one nested write. */
+export function createExpense(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  input: ExpenseInput,
+  people: TripPeople
+): Promise<ExpenseRow> {
+  const { description, shares, payers, ...fields } = input;
+  const paid = toPayerWrite(payers, people);
+  return tx.expense.create({
+    data: {
+      tripId,
+      ...fields,
+      ...(description !== "" ? { description } : {}),
+      ...paid.columns,
+      wholeUnits: true,
+      shares: { create: toPersonRows(shares, people) },
+      payers: { create: paid.rows },
+    },
+    include: EXPENSE_PEOPLE,
+  });
+}
+
+// Departed rows stay as they are stored; every other row is deleted and the
+// entries of `next` for other people are to take their place. Deleted first, so
+// the delete cannot take the new rows with it.
+async function keepDeparted<
+  R extends {
+    id: string;
+    participantId: string | null;
+    participantIdSnapshot: string | null;
+  },
+>(
+  stored: R[],
+  next: PayerInput[],
+  deleteAllBut: (ids: string[]) => Promise<unknown>
+): Promise<{ kept: R[]; added: PayerInput[] }> {
+  const kept = stored.filter(isDepartedShare);
+  const keptIds = new Set(kept.map((row) => row.participantIdSnapshot));
+  await deleteAllBut(kept.map((row) => row.id));
+  const added = next.filter(
+    (s) => s.participantId === null || !keptIds.has(s.participantId)
+  );
+  return { kept, added };
+}
+
+// The payer columns and rows to write for new payers. One payer has no rows.
+async function replacePayers(
+  tx: Prisma.TransactionClient,
+  row: ExpenseRow,
+  payers: PayerInput[],
+  people: TripPeople
+) {
+  const { kept, added } = await keepDeparted(row.payers, payers, (ids) =>
+    tx.expensePayer.deleteMany({
+      where: {
+        expenseId: row.id,
+        id: { notIn: payers.length > 1 ? ids : [] },
+      },
+    })
+  );
+  const { columns, rows } = toPayerWrite(added, people, kept);
+  return { ...columns, payers: { create: rows } };
+}
+
+async function replaceShares(
+  tx: Prisma.TransactionClient,
+  row: ExpenseRow,
+  shares: PayerInput[],
+  people: TripPeople
+) {
+  const { added } = await keepDeparted(row.shares, shares, (ids) =>
+    tx.expenseShare.deleteMany({
+      where: { expenseId: row.id, id: { notIn: ids } },
+    })
+  );
+  return { create: toPersonRows(added, people) };
+}
+
+/** Writes `next` as a new version of the expense. */
+export async function updateExpense(
+  tx: Prisma.TransactionClient,
+  row: ExpenseRow,
+  next: ExpenseInput,
+  people: TripPeople,
+  { sendsShares, editedBy }: { sendsShares: boolean; editedBy: string }
+): Promise<ExpenseRow> {
+  const { shares, description, payers, ...fields } = next;
+  const stored = toExpenseInput(row);
+  // A record involving someone who has left keeps the rule it already had.
+  const departedInvolved =
+    row.shares.some(isDepartedShare) ||
+    stored.payers.some((p) => !people.isCurrent(p.participantId));
+  const moneyChanged = !sameMoney(next, stored);
+  // A sole payer who stays is left as stored: one who has left has no row to
+  // point at.
+  const payersKept =
+    samePayers(payers, stored.payers) ||
+    (payers.length === 1 &&
+      stored.payers.length === 1 &&
+      payers[0].participantId === stored.payers[0].participantId);
+
+  return tx.expense.update({
+    where: { id: row.id },
+    data: {
+      ...fields,
+      ...(payersKept ? {} : await replacePayers(tx, row, payers, people)),
+      description: description === "" ? null : description,
+      wholeUnits: row.wholeUnits || (moneyChanged && !departedInvolved),
+      version: row.version + 1,
+      editedBy,
+      ...(sendsShares
+        ? { shares: await replaceShares(tx, row, shares, people) }
+        : {}),
+    },
+    include: EXPENSE_PEOPLE,
+  });
 }
