@@ -1,7 +1,7 @@
 # Create A Trip As A Shared Trip — Feature Specification
 
 > Story: [story.md](story.md). Impact: [impact.md](impact.md). Design: docs/requirements/shared-money-design.md.
-> Version 3 · 2026-12-29
+> Version 4 · 2026-12-29
 
 ## 1. Scenarios
 
@@ -273,6 +273,9 @@ No migration, dependency or environment variable. No file under `components/` or
 - **Tests:** E2E-28, E2E-29, E2E-30, E2E-31, E2E-32, E2E-33, E2E-34, E2E-35, E2E-36, E2E-37, E2E-38, E2E-39, E2E-40, E2E-41, E2E-42, E2E-43
 - **Depends on:** Step 4
 - **Files:**
+  - change `components/SharedTripHome.tsx`
+  - change `components/ShareTripLink.tsx`
+  - change `lib/membership.ts`
   - change `lib/sharedTrip.ts`
   - change `lib/trip.ts`
   - change `lib/storage.ts`
@@ -286,7 +289,7 @@ No migration, dependency or environment variable. No file under `components/` or
   - change `hooks/useStoredOnce.ts`
   - change `e2e/start-a-shared-trip.spec.ts`
   - change `e2e/016-generate-shareable-trip-link.spec.ts`
-  - change `e2e/warn-before-affecting-friends.spec.ts`
+  - change `e2e/warn-before-affecting-friends.spec.ts` (retitles its E2E-09)
   - change `e2e/safety-batch-acceptance.spec.ts`
   - change `e2e/safety-batch-thermos-b3.spec.ts`
   - change `e2e/safety-batch-thermos-b4.spec.ts`
@@ -304,8 +307,9 @@ No migration, dependency or environment variable. No file under `components/` or
 - **Notes:**
   - Test titles start `E2E-nn:`, any `[guard]` after the colon.
   - Delete `submitTripSetup`, `submitNewTrip`, their messages and result types, `deleteSharedTrip` and `clearSharedTripLink`. The form keeps its `submit` prop, defaulting to `createSharedTrip`, and both pages go to `/trips/<token>` on `saved`.
-  - Older tests are rewritten in place, none removed: each keeps its title id and its condition (server error, abort, no answer, double tap, broken storage, link stored meanwhile) and asserts the new behaviour, that creating deletes nothing and old trip and solo data stay. In `E2E-ACC-03` the trip is deleted by the API; in `E2E-ACC-04` the creator's failures are on `GET /api/trips/[id]`. `E2E-09 [guard]` of `warn-before-affecting-friends` can no longer create offline: it asserts the no-reply sentence and unchanged solo data, without `[guard]`. In the design test, B7 expects no file to name `clearSharedTripLink`.
+  - Older tests are rewritten in place, none removed: each keeps its title id and its condition (server error, abort, no answer, double tap, broken storage, link stored meanwhile) and asserts the new behaviour, that creating deletes nothing and old trip and solo data stay. In `E2E-ACC-03` the trip is deleted by the API; in `E2E-ACC-04` the creator's failures are on `GET /api/trips/[id]`. `E2E-09 [guard]` of `warn-before-affecting-friends` can no longer create offline: it asserts the no-reply sentence and unchanged solo data, without `[guard]`, retitled `E2E-09: without the server no trip is created and the solo data stays` with no assertion changed. That id is this older file's own, not row E2E-09 of Section 4 (written by Step 2), so it stays off the Tests line. In the design test, B7 expects no file to name `clearSharedTripLink`.
   - E2E-46, written in Step 4, is changed in place to its "From Step 5" expectation and keeps its title; it is in this Step's Verify and is not removed or weakened. The change of address now re-renders the bar, so `StoredChangesProvider`, `useAnnounceStoredChange` and `useStoredChanges` are deleted (D20).
+  - One copy of each: the trip-screen rows are a `TripScreenRows` component exported by `components/SharedTripHome.tsx` (no new file) and also used by `ShareTripLink`, each keeping its container and row classes; `lib/trip.ts` exports the form-values-to-`Trip` builder and the stored-summary builder (never the budget), used by the solo submit, `createSharedTrip` and `loadTrip`.
   - `/trip/new` shows the form also on a device whose only entry is the old link to a deleted trip, where `/` leads to "This trip is no longer available.": it never redirects to the home entry.
   - Standing documents: `features/OVERVIEW.md` §1 and §2, `README.md` and `REFERENCE.md` say that new trips are shared and server-backed and add to the device's trips, that solo trips stay local, and that there is an API and a database. `REFERENCE.md` also lists the new modules and the `createdTrips` key and drops the removed ones.
 
@@ -314,3 +318,4 @@ No migration, dependency or environment variable. No file under `components/` or
 | Version | Date | What changed |
 | --- | --- | --- |
 | 3 | 2026-12-29 | After Step 4 was blocked: D20, the temporary shared piece and row E2E-46 for the bottom bar after setup on `/`; Step 4 gains `app/layout.tsx` and the row; Step 5 rewrites that test for the shared setup, removes the signal and keeps `/trip/new` reachable |
+| 4 | 2026-12-29 | Plan correction after the blocked completion fix (Section 8 only): Step 5 lists the files of the shared rows and builders, and names the retitled E2E-09 of `warn-before-affecting-friends` |
