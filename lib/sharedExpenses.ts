@@ -408,6 +408,8 @@ export interface CreateSharedExpensePayload {
   location: string;
   description?: string;
   payerParticipantId: string | null;
+  // When sent, `payerParticipantId` is ignored.
+  payers?: PayerInput[];
   shares: ShareInput[];
   evenSplit?: boolean;
 }

@@ -13,6 +13,7 @@ import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
 import {
   buildAttributionOptions,
   deleteSharedExpense,
+  fixedPayersOf,
   getSharedExpense,
   partitionShares,
   updateSharedExpense,
@@ -437,6 +438,9 @@ function seedEditor({ expense, members }: DetailData) {
     fixedShares: partitionShares(expense.shares, options).departed.map(
       (share) => ({ ...share, currency: expense.currency }),
     ),
+    fixedPayments: fixedPayersOf(expense.payers, (payer) =>
+      partitionShares([payer], options).departed.length > 0,
+    ).map((payer) => ({ ...payer, currency: expense.currency })),
     categoryNames: known.includes(expense.category)
       ? known
       : [...known, expense.category],

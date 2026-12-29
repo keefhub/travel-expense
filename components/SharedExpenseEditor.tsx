@@ -12,10 +12,11 @@ import type {
   SplitMethod,
 } from "@/lib/sharedExpenses";
 import { validateExpenseForm } from "@/lib/expenses";
-import type {
-  DraftCheck,
-  DraftErrors,
-  ExpenseDraft,
+import {
+  applyDraftChange,
+  type DraftCheck,
+  type DraftErrors,
+  type ExpenseDraft,
 } from "@/lib/expenseDraft";
 import AttributionFields from "@/components/AttributionFields";
 import ExpenseFields from "@/components/ExpenseFields";
@@ -32,6 +33,7 @@ type SharedExpenseEditorProps<Payload> = {
   options: AttributionOption[];
   payerOptions: AttributionOption[];
   fixedShares?: FixedShare[];
+  fixedPayments?: FixedShare[];
   trip: { startDate: string; endDate: string };
   categoryNames: string[];
   check(draft: ExpenseDraft): DraftCheck<Payload>;
@@ -63,7 +65,7 @@ function useExpenseDraft<Payload>({
   useUnsavedChangesWarning(JSON.stringify(draft) !== JSON.stringify(start));
 
   const change = (changes: Partial<ExpenseDraft>) =>
-    setDraft((current) => ({ ...current, ...changes }));
+    setDraft((current) => applyDraftChange(current, changes));
 
   function changeSplitMethod(splitMethod: SplitMethod) {
     change({
@@ -102,6 +104,28 @@ function useExpenseDraft<Payload>({
   };
 }
 
+// The draft's payer fields and what changes them.
+function payerFields<Payload>(
+  { options, payerOptions, fixedPayments }: SharedExpenseEditorProps<Payload>,
+  { draft, change, errors }: ReturnType<typeof useExpenseDraft<Payload>>,
+) {
+  return {
+    options,
+    payerOptions,
+    fixedPayments,
+    severalPayers: draft.severalPayers,
+    onSeveralPayersChange: (severalPayers: boolean) => change({ severalPayers }),
+    payerId: draft.payerId,
+    onPayerChange: (payerId: string) => change({ payerId }),
+    paidIds: draft.paidIds,
+    onPaidIdsChange: (paidIds: string[]) => change({ paidIds }),
+    paidAmounts: draft.paidAmounts,
+    onPaidAmountsChange: (paidAmounts: Record<string, string>) =>
+      change({ paidAmounts }),
+    error: errors.payers,
+  };
+}
+
 /** The fields of a shared expense over one draft. */
 export default function SharedExpenseEditor<Payload>(
   props: SharedExpenseEditorProps<Payload>,
@@ -128,13 +152,11 @@ export default function SharedExpenseEditor<Payload>(
       />
 
       <AttributionFields
+        payers={payerFields(props, form)}
         options={props.options}
-        payerOptions={props.payerOptions}
         currency={draft.currency}
         evenAmounts={form.evenAmounts}
         fixedShares={props.fixedShares}
-        payerId={draft.payerId}
-        onPayerChange={(payerId) => change({ payerId })}
         splitMethod={draft.splitMethod}
         onSplitMethodChange={form.changeSplitMethod}
         selectedIds={draft.selectedIds}
