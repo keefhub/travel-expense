@@ -43,6 +43,7 @@ export default function TripSetupForm({
   });
   const [errors, setErrors] = useState<TripValidationResult["errors"]>({});
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [tripExists, setTripExists] = useState(false);
 
   const { pending, run } = useSubmitOnce();
 
@@ -50,6 +51,7 @@ export default function TripSetupForm({
     e.preventDefault();
     run(async () => {
       setSaveError(null);
+      setTripExists(false);
       const result = await submit(values, {
         getSavedTrip: getTrip,
         getCurrencyForCountry,
@@ -70,6 +72,7 @@ export default function TripSetupForm({
         case "trip-exists":
           setErrors({});
           setSaveError(TRIP_ALREADY_SET_UP_MESSAGE);
+          setTripExists(true);
           return "again";
         case "needs-confirmation":
           onNeedsConfirmation?.(result.sharedTripId);
@@ -80,6 +83,17 @@ export default function TripSetupForm({
           return "done";
       }
     });
+  }
+
+  function handleShowTrip() {
+    const savedTrip = getTrip();
+    if (savedTrip) {
+      onSaved(savedTrip);
+      return;
+    }
+    // The other tab's trip is gone again, so this form can create one.
+    setSaveError(null);
+    setTripExists(false);
   }
 
   return (
@@ -138,6 +152,11 @@ export default function TripSetupForm({
       </div>
 
       {saveError && <p role="alert">{saveError}</p>}
+      {tripExists && (
+        <button type="button" className="btn-secondary" onClick={handleShowTrip}>
+          Show the trip
+        </button>
+      )}
 
       <button type="submit" className="btn-primary" disabled={pending}>
         {pending ? "Working..." : "Start tracking"}
