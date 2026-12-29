@@ -129,6 +129,41 @@ export function getTripBalances(
   return { lines, isComplete: true, missingCurrencies: [] };
 }
 
+export type PaymentDecision =
+  | { ok: true; action: "record" | "repeat" }
+  | { ok: false; reason: "key-reused" | "balance-changed" };
+
+// `stored` is the settlement already holding the request's retry key.
+export function decidePayment(
+  payment: BalanceSettlementInput,
+  stored: BalanceSettlementInput | null,
+  balances: TripBalancesResult
+): PaymentDecision {
+  const amountCents = Math.round(payment.amount * 100);
+
+  if (stored !== null) {
+    const same =
+      stored.fromId === payment.fromId &&
+      stored.toId === payment.toId &&
+      Math.round(stored.amount * 100) === amountCents;
+    return same
+      ? { ok: true, action: "repeat" }
+      : { ok: false, reason: "key-reused" };
+  }
+
+  const line = balances.lines.find(
+    (l) =>
+      l.fromId === (payment.fromId ?? TRIP_CREATOR_ID) &&
+      l.toId === (payment.toId ?? TRIP_CREATOR_ID)
+  );
+  const outstandingCents =
+    line === undefined ? 0 : Math.round(line.amount * 100);
+
+  return amountCents > outstandingCents
+    ? { ok: false, reason: "balance-changed" }
+    : { ok: true, action: "record" };
+}
+
 export type TripBalancesData = {
   balances: TripBalancesResult;
   tripCurrency: string;
@@ -173,6 +208,7 @@ export interface SettleBalanceInput {
   fromId: string | null;
   toId: string | null;
   amount: number;
+  retryKey?: string;
 }
 
 export async function settleBalance(

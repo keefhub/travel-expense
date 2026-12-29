@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare (same reason as
 // components/TripSwitcher.tsx).
@@ -14,7 +14,9 @@ import {
 import type { TripViewer } from "@/lib/membership";
 import type { TripResult } from "@/lib/tripApi";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
+import { createPaymentRetry } from "@/lib/paymentRetry";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import ConfirmSettleBalance from "@/components/ConfirmSettleBalance";
 import TripLoadState from "@/components/TripLoadState";
 
@@ -35,7 +37,14 @@ export default function TripBalances({
   );
   const [confirmTarget, setConfirmTarget] = useState<BalanceLine | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const settlingRef = useRef(false);
+  const { pending, run } = useSubmitOnce();
+  const [paymentRetry] = useState(createPaymentRetry);
+  const data = state.status === "ready" ? state.data : null;
+
+  // Fresh balances show what was recorded, so the next payment is a new one.
+  useEffect(() => {
+    if (data !== null) paymentRetry.clear();
+  }, [data, paymentRetry]);
 
   if (state.status !== "ready") {
     return (
@@ -46,19 +55,18 @@ export default function TripBalances({
   const { viewer } = state;
   const { balances, tripCurrency } = state.data;
 
-  async function handleSettleConfirm(amount: number) {
-    if (confirmTarget === null || settlingRef.current) return;
-    settlingRef.current = true;
+  function handleSettleConfirm(amount: number) {
+    if (confirmTarget === null) return;
+    const fromId =
+      confirmTarget.fromId === TRIP_CREATOR_ID ? null : confirmTarget.fromId;
+    const toId =
+      confirmTarget.toId === TRIP_CREATOR_ID ? null : confirmTarget.toId;
 
-    try {
-      const fromId =
-        confirmTarget.fromId === TRIP_CREATOR_ID ? null : confirmTarget.fromId;
-      const toId =
-        confirmTarget.toId === TRIP_CREATOR_ID ? null : confirmTarget.toId;
-
+    run(async (): Promise<"again"> => {
+      const retryKey = paymentRetry.keyFor({ fromId, toId, amount });
       const result = await settleBalance(
         viewer.tripId,
-        { fromId, toId, amount },
+        { fromId, toId, amount, retryKey },
         viewer.auth
       );
       setConfirmTarget(null);
@@ -66,15 +74,15 @@ export default function TripBalances({
       if (!result.ok) {
         if (!reportFailure(result.failure)) {
           setActionError(result.failure.message);
+          if (result.failure.kind === "balance-changed") reload();
         }
-        return;
+        return "again";
       }
 
       setActionError(null);
       setData(result.data);
-    } finally {
-      settlingRef.current = false;
-    }
+      return "again";
+    });
   }
 
   return (
@@ -117,6 +125,7 @@ export default function TripBalances({
         <ConfirmSettleBalance
           line={confirmTarget}
           tripCurrency={tripCurrency}
+          pending={pending}
           onConfirm={handleSettleConfirm}
           onCancel={() => setConfirmTarget(null)}
         />

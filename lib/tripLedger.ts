@@ -1,0 +1,53 @@
+// Server only: a trip's balances, from what is stored.
+import type { Prisma, Trip } from "@prisma/client";
+import { getTripBalances } from "@/lib/balances";
+import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
+import type { TripBalancesResult } from "@/lib/types";
+
+export async function loadTripBalances(
+  client: Prisma.TransactionClient,
+  trip: Trip
+): Promise<TripBalancesResult> {
+  // `orderBy` on shares is required, not cosmetic: getTripBalances assigns
+  // any rounding remainder to whichever share is last in the array it gets,
+  // and Postgres guarantees no row order without an explicit ORDER BY.
+  const expenses = await client.expense.findMany({
+    where: { tripId: trip.id },
+    include: { shares: { orderBy: { id: "asc" } } },
+  });
+
+  const rates = await client.exchangeRate.findMany({
+    where: { tripId: trip.id },
+  });
+
+  const settlements = await client.settlement.findMany({
+    where: { tripId: trip.id },
+  });
+
+  // Read the snapshot columns rather than the live foreign keys: a departed
+  // participant's FK is null but their snapshot survives.
+  const balanceExpenses: BalanceExpenseInput[] = expenses.map((expense) => ({
+    amount: expense.amount,
+    currency: expense.currency,
+    payerId: expense.payerParticipantIdSnapshot,
+    payerName: expense.payerName,
+    shares: expense.shares.map((share) => ({
+      id: share.participantIdSnapshot,
+      name: share.name,
+      amount: share.amount,
+    })),
+  }));
+
+  const balanceSettlements: BalanceSettlementInput[] = settlements.map((s) => ({
+    fromId: s.fromId,
+    toId: s.toId,
+    amount: s.amount,
+  }));
+
+  return getTripBalances(
+    balanceExpenses,
+    trip.currency,
+    rates.map((r) => ({ currency: r.currency, rate: r.rate })),
+    balanceSettlements
+  );
+}

@@ -1,0 +1,454 @@
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+
+const TRIP = {
+  destinationCountry: "Singapore",
+  currency: "SGD",
+  startDate: "2026-01-01",
+  endDate: "2026-01-10",
+};
+
+const BALANCE_CHANGED = "This balance has changed. Nothing was recorded.";
+const INVALID = { error: "Invalid settlement." };
+const SETTLED = "Everyone is settled up.";
+
+interface SharedTrip {
+  id: string;
+  shareToken: string;
+  creatorToken: string;
+}
+
+interface Participant {
+  participantId: string;
+  participantToken: string;
+  name: string;
+}
+
+// D20: Ana and Ben joined, SGD 20.00 paid by Ana and owed by Ben.
+interface Debt {
+  trip: SharedTrip;
+  ana: Participant;
+  ben: Participant;
+}
+
+interface SettlementBody {
+  fromId: string;
+  toId: string;
+  amount: number;
+  retryKey?: string;
+}
+
+const asCreator = (trip: SharedTrip) => ({ "x-creator-token": trip.creatorToken });
+const asParticipant = (participant: Participant) => ({
+  "x-participant-token": participant.participantToken,
+});
+
+async function join(
+  request: APIRequestContext,
+  trip: SharedTrip,
+  name: string
+): Promise<Participant> {
+  const response = await request.post(`/api/join/${trip.shareToken}`, { data: { name } });
+  expect(response.status()).toBe(201);
+  return { ...((await response.json()) as Participant), name };
+}
+
+async function createDebt(request: APIRequestContext): Promise<Debt> {
+  const created = await request.post("/api/trips", { data: TRIP });
+  expect(created.status()).toBe(201);
+  const trip = (await created.json()) as SharedTrip;
+  const ana = await join(request, trip, "Ana");
+  const ben = await join(request, trip, "Ben");
+  const expense = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: 20,
+      currency: TRIP.currency,
+      category: "Food",
+      date: "2026-01-05",
+      paymentMethod: "Cash",
+      location: "Singapore",
+      payerParticipantId: ana.participantId,
+      shares: [{ participantId: ben.participantId, amount: 20 }],
+    },
+  });
+  expect(expense.status()).toBe(201);
+  return { trip, ana, ben };
+}
+
+// Ben paying Ana, as the settlements route takes it.
+function payment(debt: Debt, amount: number, retryKey?: string): SettlementBody {
+  return {
+    fromId: debt.ben.participantId,
+    toId: debt.ana.participantId,
+    amount,
+    ...(retryKey === undefined ? {} : { retryKey }),
+  };
+}
+
+async function settleByApi(
+  request: APIRequestContext,
+  trip: SharedTrip,
+  headers: Record<string, string>,
+  data: SettlementBody
+) {
+  const response = await request.post(`/api/trips/${trip.id}/settlements`, {
+    headers,
+    data,
+  });
+  return { status: response.status(), body: (await response.json()) as unknown };
+}
+
+async function balanceLines(request: APIRequestContext, trip: SharedTrip): Promise<unknown[]> {
+  const response = await request.get(`/api/trips/${trip.id}/balances`, {
+    headers: asCreator(trip),
+  });
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as { balances: { lines: unknown[] } };
+  return body.balances.lines;
+}
+
+// The component's own container, which keeps alerts apart from Next.js's route
+// announcer.
+function balancesScreen(page: Page): Locator {
+  return page.getByRole("heading", { name: "Balances" }).locator("..");
+}
+
+// Seeds a participant's device and opens the balances screen.
+async function openBalances(page: Page, debt: Debt, who: Participant): Promise<void> {
+  await page.addInitScript(
+    (entry) => {
+      window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
+    },
+    {
+      tripId: debt.trip.id,
+      shareToken: debt.trip.shareToken,
+      participantId: who.participantId,
+      participantToken: who.participantToken,
+      participantName: who.name,
+      trip: { id: debt.trip.id, ...TRIP },
+    }
+  );
+  await page.goto(`/trips/${debt.trip.shareToken}/balances`);
+  await expectOwed(page, "20.00");
+}
+
+async function expectOwed(page: Page, amount: string): Promise<void> {
+  const rows = balancesScreen(page).getByRole("listitem");
+  await expect(rows).toHaveCount(1, { timeout: 30_000 });
+  await expect(rows).toContainText(`Ben owes Ana SGD ${amount}`, { timeout: 30_000 });
+}
+
+async function expectSettledUp(page: Page): Promise<void> {
+  const screen = balancesScreen(page);
+  await expect(screen.getByText(SETTLED)).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole("listitem")).toHaveCount(0);
+}
+
+function dialogSettle(page: Page): Locator {
+  return page.getByRole("dialog").getByRole("button", { name: "Settle" });
+}
+
+async function openDialog(page: Page): Promise<void> {
+  await balancesScreen(page)
+    .getByRole("listitem")
+    .getByRole("button", { name: "Settle" })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+}
+
+async function settle(page: Page, amount: string): Promise<void> {
+  await openDialog(page);
+  await page.getByRole("dialog").getByLabel("Amount to settle").fill(amount);
+  await dialogSettle(page).click();
+  await expect(page.getByRole("dialog")).toBeHidden({ timeout: 30_000 });
+}
+
+// Keeps the body of every settlement request the page sends. With `loseFirst`,
+// the first one reaches the server and its reply never reaches the browser.
+async function watchSettlements(
+  page: Page,
+  { loseFirst }: { loseFirst: boolean }
+): Promise<SettlementBody[]> {
+  const sent: SettlementBody[] = [];
+  await page.route("**/api/trips/*/settlements", async (route) => {
+    sent.push(route.request().postDataJSON() as SettlementBody);
+    if (loseFirst && sent.length === 1) {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort();
+      return;
+    }
+    await route.continue();
+  });
+  return sent;
+}
+
+async function settleWithLostReply(page: Page, amount: string): Promise<void> {
+  await settle(page, amount);
+  await expect(balancesScreen(page).getByRole("alert")).toContainText(
+    "Could not reach the server"
+  );
+}
+
+function expectKeys(sent: SettlementBody[]): [string, string] {
+  expect(sent).toHaveLength(2);
+  const [first, second] = sent.map((body) => body.retryKey);
+  expect(first).toEqual(expect.stringMatching(/.+/));
+  expect(second).toEqual(expect.stringMatching(/.+/));
+  return [first as string, second as string];
+}
+
+test.describe.configure({ timeout: 120_000 });
+
+test("E2E-01: two payments of one balance sent together record only one", async ({
+  request,
+}) => {
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const debt = await createDebt(request);
+
+    const results = await Promise.all([
+      settleByApi(request, debt.trip, asParticipant(debt.ana), payment(debt, 20, `ana-${attempt}`)),
+      settleByApi(request, debt.trip, asParticipant(debt.ben), payment(debt, 20, `ben-${attempt}`)),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(results.find((result) => result.status === 409)?.body).toMatchObject({
+      code: "balance-changed",
+      error: BALANCE_CHANGED,
+    });
+    expect(await balanceLines(request, debt.trip)).toEqual([]);
+  }
+});
+
+test("E2E-02: two devices settling together end settled, and only one is told the balance changed", async ({
+  browser,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const [anaPage, benPage] = await Promise.all(contexts.map((context) => context.newPage()));
+  const pages = [anaPage, benPage];
+
+  // Neither request goes on until both have been sent.
+  let arrived = 0;
+  let release: () => void = () => {};
+  const bothSent = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (const page of pages) {
+    await page.route("**/api/trips/*/settlements", async (route) => {
+      arrived += 1;
+      if (arrived === 2) release();
+      await bothSent;
+      await route.continue();
+    });
+  }
+
+  await openBalances(anaPage, debt, debt.ana);
+  await openBalances(benPage, debt, debt.ben);
+  for (const page of pages) {
+    await openDialog(page);
+    await expect(page.getByRole("dialog").getByLabel("Amount to settle")).toHaveValue("20.00");
+  }
+
+  await Promise.all(pages.map((page) => dialogSettle(page).click()));
+
+  for (const page of pages) {
+    await expect(page.getByRole("dialog")).toBeHidden({ timeout: 30_000 });
+    await expectSettledUp(page);
+    await expect(balancesScreen(page).getByText(/owes/)).toHaveCount(0);
+  }
+  const alerts: string[] = [];
+  for (const page of pages) {
+    alerts.push(...(await balancesScreen(page).getByRole("alert").allTextContents()));
+  }
+  expect(alerts).toEqual([BALANCE_CHANGED]);
+
+  await Promise.all(contexts.map((context) => context.close()));
+});
+
+test("E2E-03: settling in full again after a lost reply records it once", async ({
+  page,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  const sent = await watchSettlements(page, { loseFirst: true });
+  await openBalances(page, debt, debt.ben);
+
+  await settleWithLostReply(page, "20");
+  await settle(page, "20");
+
+  await expectSettledUp(page);
+  await expect(balancesScreen(page).getByRole("alert")).toHaveCount(0);
+  expect(await balanceLines(request, debt.trip)).toEqual([]);
+  const [first, second] = expectKeys(sent);
+  expect(second).toBe(first);
+});
+
+test("E2E-04: a part payment sent again after a lost reply is recorded once", async ({
+  page,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  const sent = await watchSettlements(page, { loseFirst: true });
+  await openBalances(page, debt, debt.ben);
+
+  await settleWithLostReply(page, "5");
+  await settle(page, "5");
+
+  await expectOwed(page, "15.00");
+  await page.reload();
+  await expectOwed(page, "15.00");
+  const [first, second] = expectKeys(sent);
+  expect(second).toBe(first);
+});
+
+test("E2E-05: two equal part payments are both recorded", async ({ page, request }) => {
+  const debt = await createDebt(request);
+  const sent = await watchSettlements(page, { loseFirst: false });
+  await openBalances(page, debt, debt.ben);
+
+  await settle(page, "5");
+  await expectOwed(page, "15.00");
+  await settle(page, "5");
+  await expectOwed(page, "10.00");
+
+  await page.reload();
+  await expectOwed(page, "10.00");
+  const [first, second] = expectKeys(sent);
+  expect(second).not.toBe(first);
+});
+
+test("E2E-06: a different amount after a lost reply is a new payment", async ({
+  page,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  const sent = await watchSettlements(page, { loseFirst: true });
+  await openBalances(page, debt, debt.ben);
+
+  await settleWithLostReply(page, "5");
+  await settle(page, "7");
+
+  await expectOwed(page, "8.00");
+  const [first, second] = expectKeys(sent);
+  expect(second).not.toBe(first);
+});
+
+test("E2E-07: the same amount after reloading the page is a new payment", async ({
+  page,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  const sent = await watchSettlements(page, { loseFirst: true });
+  await openBalances(page, debt, debt.ben);
+
+  await settleWithLostReply(page, "5");
+  await page.reload();
+  await expectOwed(page, "15.00");
+  await settle(page, "5");
+
+  await expectOwed(page, "10.00");
+  const [first, second] = expectKeys(sent);
+  expect(second).not.toBe(first);
+});
+
+test("E2E-08: the route repeats a stored key, and refuses it for another amount or an empty one", async ({
+  request,
+}) => {
+  const debt = await createDebt(request);
+  const post = (amount: number, retryKey: string) =>
+    settleByApi(request, debt.trip, asParticipant(debt.ben), payment(debt, amount, retryKey));
+  const settled = { status: 200, body: { balances: { lines: [] } } };
+  const invalid = { status: 400, body: INVALID };
+
+  expect(await post(20, "k1")).toMatchObject(settled);
+  expect(await post(20, "k1")).toMatchObject(settled);
+  expect(await post(5, "k1")).toEqual(invalid);
+  expect(await post(5, "")).toEqual(invalid);
+  expect(await balanceLines(request, debt.trip)).toEqual([]);
+});
+
+test("E2E-09: a changed balance is still announced after the reload fails and is retried", async ({
+  page,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  await openBalances(page, debt, debt.ben);
+  await openDialog(page);
+
+  const other = await settleByApi(request, debt.trip, asParticipant(debt.ana), payment(debt, 5));
+  expect(other.status).toBe(200);
+  let failing = true;
+  await page.route("**/api/trips/*/balances", async (route) => {
+    if (!failing) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({ status: 500, json: { error: "Could not load balances." } });
+  });
+
+  await dialogSettle(page).click();
+
+  const screen = balancesScreen(page);
+  await expect(screen.getByRole("alert")).toHaveText(
+    "This trip could not be loaded. The server had a problem. Try again.",
+    { timeout: 30_000 }
+  );
+  failing = false;
+  await screen.getByRole("button", { name: "Retry" }).click();
+
+  await expectOwed(page, "15.00");
+  await expect(screen.getByRole("alert")).toHaveText(BALANCE_CHANGED);
+});
+
+test("E2E-10 [guard]: a removed person cannot record a payment", async ({ page, request }) => {
+  const debt = await createDebt(request);
+  await openBalances(page, debt, debt.ben);
+  await openDialog(page);
+
+  const removed = await request.delete(
+    `/api/trips/${debt.trip.id}/participants/${debt.ben.participantId}`,
+    { headers: asCreator(debt.trip) }
+  );
+  expect(removed.status()).toBe(200);
+  await dialogSettle(page).click();
+
+  await expect(balancesScreen(page).getByRole("alert")).toHaveText(
+    "You have been removed from this trip.",
+    { timeout: 30_000 }
+  );
+  expect(await balanceLines(request, debt.trip)).toMatchObject([
+    { fromId: debt.ben.participantId, toId: debt.ana.participantId, amount: 20 },
+  ]);
+});
+
+test("E2E-11: two clicks on Settle in one tick send one request, with the button disabled", async ({
+  page,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  let requests = 0;
+  await page.route("**/api/trips/*/settlements", async (route) => {
+    requests += 1;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+  await openBalances(page, debt, debt.ben);
+  await openDialog(page);
+
+  await dialogSettle(page).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+
+  await expect(dialogSettle(page)).toBeDisabled({ timeout: 900 });
+  await expectSettledUp(page);
+  expect(requests).toBe(1);
+});

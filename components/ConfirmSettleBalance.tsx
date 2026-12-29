@@ -7,11 +7,13 @@ import { validateSettlementAmount } from "@/lib/balances";
 export default function ConfirmSettleBalance({
   line,
   tripCurrency,
+  pending,
   onConfirm,
   onCancel,
 }: {
   line: BalanceLine;
   tripCurrency: string;
+  pending: boolean;
   onConfirm: (amount: number) => void;
   onCancel: () => void;
 }): JSX.Element {
@@ -49,7 +51,12 @@ export default function ConfirmSettleBalance({
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="flex gap-2">
-          <button type="button" className="btn-primary" onClick={handleSettle}>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={pending}
+            onClick={handleSettle}
+          >
             Settle
           </button>
           <button type="button" className="btn-secondary" onClick={onCancel}>

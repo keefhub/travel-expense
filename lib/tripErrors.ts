@@ -1,7 +1,11 @@
 // The confirmed refusals of the trip routes. A device may forget a trip only on
 // a reply carrying one of these codes with that code's status.
 
-export type TripErrorCode = "trip-gone" | "not-a-member" | "link-invalid";
+export type TripErrorCode =
+  | "trip-gone"
+  | "not-a-member"
+  | "link-invalid"
+  | "balance-changed";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -33,6 +37,12 @@ export const TRIP_ERRORS: Record<
     status: 404,
     error: "This link isn't valid.",
     message: "This link isn't valid or the trip is no longer available.",
+    leaves: null,
+  },
+  "balance-changed": {
+    status: 409,
+    error: "This balance has changed. Nothing was recorded.",
+    message: "This balance has changed. Nothing was recorded.",
     leaves: null,
   },
 };
