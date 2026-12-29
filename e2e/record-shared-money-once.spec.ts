@@ -488,7 +488,8 @@ async function createUsdSplit(
     },
   });
   expect(expense.status()).toBe(201);
-  return { trip, ana, ben, chen };
+  const body = (await expense.json()) as { expense: { id: string } };
+  return { trip, ana, ben, chen, expenseId: body.expense.id };
 }
 
 async function removeParticipant(
@@ -563,4 +564,438 @@ test("E2E-13: when every share is departed the payer is credited their sum", asy
     "Ben owes Trip creator SGD 4.50",
     "Chen owes Trip creator SGD 4.51",
   ]);
+});
+
+const MEMBERS_CHANGED =
+  "The people on this trip have changed. Nothing was saved. Check the split and save again.";
+const SPLIT_SUM = "The amounts must add up to the total.";
+
+interface ShareBody {
+  participantId: string | null;
+  amount: number;
+}
+
+interface SplitBody {
+  payerParticipantId: string | null;
+  shares: ShareBody[];
+}
+
+interface Group {
+  trip: SharedTrip;
+  ana: Participant;
+  ben: Participant;
+  chen: Participant;
+}
+
+// A new shared trip with Ana, Ben and Chen joined.
+async function createGroup(request: APIRequestContext): Promise<Group> {
+  const created = await request.post("/api/trips", { data: TRIP });
+  expect(created.status()).toBe(201);
+  const trip = (await created.json()) as SharedTrip;
+  const ana = await join(request, trip, "Ana");
+  const ben = await join(request, trip, "Ben");
+  const chen = await join(request, trip, "Chen");
+  return { trip, ana, ben, chen };
+}
+
+async function addExpense(
+  request: APIRequestContext,
+  trip: SharedTrip,
+  split: SplitBody
+): Promise<string> {
+  const response = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: 30,
+      currency: TRIP.currency,
+      category: "Food",
+      date: "2026-01-05",
+      paymentMethod: "Cash",
+      location: "Singapore",
+      ...split,
+    },
+  });
+  expect(response.status()).toBe(201);
+  const body = (await response.json()) as { expense: { id: string } };
+  return body.expense.id;
+}
+
+// S30's split: Ana pays, and Ana, Ben and Chen owe 10.00 each.
+function evenThree({ ana, ben, chen }: Group): SplitBody {
+  return {
+    payerParticipantId: ana.participantId,
+    shares: [ana, ben, chen].map((p) => ({ participantId: p.participantId, amount: 10 })),
+  };
+}
+
+async function patchSplit(
+  request: APIRequestContext,
+  trip: SharedTrip,
+  expenseId: string,
+  split: SplitBody
+) {
+  const response = await request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+    headers: asCreator(trip),
+    data: split,
+  });
+  return { status: response.status(), body: (await response.json()) as unknown };
+}
+
+// The payer and split with the shares in a fixed order.
+function sortedSplit({ payerParticipantId, shares }: SplitBody): SplitBody {
+  return {
+    payerParticipantId,
+    shares: shares
+      .map(({ participantId, amount }) => ({ participantId, amount }))
+      .sort((a, b) => String(a.participantId).localeCompare(String(b.participantId))),
+  };
+}
+
+async function storedSplit(
+  request: APIRequestContext,
+  trip: SharedTrip,
+  expenseId: string
+): Promise<SplitBody> {
+  const response = await request.get(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+    headers: asCreator(trip),
+  });
+  expect(response.status()).toBe(200);
+  const { expense } = (await response.json()) as { expense: SplitBody };
+  return sortedSplit(expense);
+}
+
+// The expense screen's own container: the heading sits in an inner wrapper.
+function expenseDetail(page: Page): Locator {
+  return page.getByRole("heading", { name: "Expense details" }).locator("..").locator("..");
+}
+
+// Seeds a participant's device and opens one expense.
+async function openExpense(
+  page: Page,
+  trip: SharedTrip,
+  who: Participant,
+  expenseId: string
+): Promise<Locator> {
+  await page.addInitScript(
+    (entry) => {
+      window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
+    },
+    {
+      tripId: trip.id,
+      shareToken: trip.shareToken,
+      participantId: who.participantId,
+      participantToken: who.participantToken,
+      participantName: who.name,
+      trip: { id: trip.id, ...TRIP },
+    }
+  );
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  const detail = expenseDetail(page);
+  await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible({
+    timeout: 30_000,
+  });
+  return detail;
+}
+
+// The view split lists exactly these people and amounts, in any order.
+async function expectSplit(page: Page, split: Record<string, string>): Promise<void> {
+  const rows = expenseDetail(page)
+    .getByText("Split", { exact: true })
+    .locator("..")
+    .getByRole("listitem");
+  await expect(rows).toHaveCount(Object.keys(split).length, { timeout: 30_000 });
+  for (const [name, amount] of Object.entries(split)) {
+    await expect(rows.filter({ hasText: name })).toContainText(amount);
+  }
+}
+
+async function expectPayer(page: Page, name: string): Promise<void> {
+  await expect(
+    expenseDetail(page)
+      .getByRole("listitem")
+      .filter({ has: page.getByText("Payer", { exact: true }) })
+  ).toContainText(name);
+}
+
+// A departed person's editor row, in the "Split among" block: name and amount,
+// with nothing to tick or fill.
+async function expectDepartedRow(page: Page, name: string, amount: string): Promise<void> {
+  const block = expenseDetail(page).getByText("Split among", { exact: true }).locator("..");
+  await expect(block).toContainText(new RegExp(`${name}\\s*${amount.replace(".", "\\.")}`));
+  await expect(block.getByRole("checkbox", { name, exact: true })).toHaveCount(0);
+  await expect(block.getByRole("textbox", { name: `${name} share` })).toHaveCount(0);
+}
+
+test("E2E-14: an even re-split keeps the departed person's share", async ({
+  page,
+  request,
+}) => {
+  const group = await createGroup(request);
+  const { trip, ana, chen } = group;
+  const expenseId = await addExpense(request, trip, evenThree(group));
+  await removeParticipant(request, trip, chen);
+
+  const detail = await openExpense(page, trip, ana, expenseId);
+  await detail.getByRole("button", { name: "Edit split" }).click();
+  await expectDepartedRow(page, "Chen", "10.00");
+  await detail.getByRole("radio", { name: "Even" }).check();
+  await detail.getByRole("button", { name: "Save split" }).click();
+
+  const split = { Ana: "10.00", Ben: "10.00", Chen: "10.00" };
+  await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expectSplit(page, split);
+  await page.reload();
+  await expectSplit(page, split);
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expectRows(page, ["Ben owes Ana SGD 10.00", "Chen owes Ana SGD 10.00"]);
+});
+
+test("E2E-15: a re-split divides only what the departed share leaves", async ({
+  page,
+  request,
+}) => {
+  const { trip, ana, chen, expenseId } = await createUsdSplit(
+    request,
+    (payer) => payer.participantId
+  );
+  await removeParticipant(request, trip, chen);
+
+  const detail = await openExpense(page, trip, ana, expenseId);
+  await detail.getByRole("button", { name: "Edit split" }).click();
+  await detail.getByRole("checkbox", { name: "Ben", exact: true }).uncheck();
+  await detail.getByLabel("Ana share").fill("6.66");
+  await detail.getByRole("button", { name: "Save split" }).click();
+
+  await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expectSplit(page, { Ana: "6.66", Chen: "3.34" });
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expectRows(page, ["Chen owes Ana SGD 4.51"]);
+});
+
+test("E2E-16: two split changes sent together leave one of them whole", async ({ request }) => {
+  const group = await createGroup(request);
+  const { trip, ana, ben, chen } = group;
+  const first: SplitBody = {
+    payerParticipantId: ana.participantId,
+    shares: [{ participantId: ana.participantId, amount: 30 }],
+  };
+  const second: SplitBody = {
+    payerParticipantId: ben.participantId,
+    shares: [
+      { participantId: ben.participantId, amount: 15 },
+      { participantId: chen.participantId, amount: 15 },
+    ],
+  };
+  const whole = [sortedSplit(first), sortedSplit(second)];
+
+  for (let attempt = 1; attempt <= 20; attempt += 1) {
+    const expenseId = await addExpense(request, trip, evenThree(group));
+
+    const results = await Promise.all([
+      patchSplit(request, trip, expenseId, first),
+      patchSplit(request, trip, expenseId, second),
+    ]);
+
+    expect(results.map((result) => result.status)).toEqual([200, 200]);
+    expect(whole).toContainEqual(await storedSplit(request, trip, expenseId));
+  }
+});
+
+test("E2E-17: a person who leaves during a split edit is announced and nothing is saved", async ({
+  page,
+  request,
+}) => {
+  const group = await createGroup(request);
+  const { trip, ana, chen } = group;
+  const expenseId = await addExpense(request, trip, evenThree(group));
+  const detail = await openExpense(page, trip, ana, expenseId);
+  await detail.getByRole("button", { name: "Edit split" }).click();
+  await expect(detail.getByLabel("Chen share")).toHaveValue("10.00");
+  await removeParticipant(request, trip, chen);
+
+  await detail.getByLabel("Ana share").fill("5.00");
+  await detail.getByLabel("Chen share").fill("15.00");
+  await detail.getByRole("button", { name: "Save split" }).click();
+
+  await expect(detail.getByRole("alert")).toHaveText(MEMBERS_CHANGED, { timeout: 30_000 });
+  await expect(detail.getByRole("button", { name: "Save split" })).toHaveCount(0);
+  await expectSplit(page, { Ana: "10.00", Ben: "10.00", Chen: "10.00" });
+  await expectPayer(page, "Ana");
+  expect(await storedSplit(request, trip, expenseId)).toEqual(sortedSplit(evenThree(group)));
+
+  await detail.getByRole("button", { name: "Edit split" }).click();
+  await expectDepartedRow(page, "Chen", "10.00");
+});
+
+test("E2E-18: the route refuses a split that changes a departed share or names someone gone", async ({
+  request,
+}) => {
+  const group = await createGroup(request);
+  const { trip, ana, ben, chen } = group;
+  const expenseId = await addExpense(request, trip, evenThree(group));
+  await removeParticipant(request, trip, chen);
+
+  const share = (who: Participant, amount: number) => ({
+    participantId: who.participantId,
+    amount,
+  });
+  const patch = (shares: ShareBody[], payer: Participant = ana) =>
+    patchSplit(request, trip, expenseId, { payerParticipantId: payer.participantId, shares });
+  const changed = { status: 409, body: { code: "members-changed", error: MEMBERS_CHANGED } };
+
+  expect(await patch([share(ana, 15), share(ben, 15)])).toMatchObject(changed);
+  expect(await patch([share(ana, 15), share(ben, 10), share(chen, 5)])).toMatchObject(changed);
+  expect(
+    await patch([share(ana, 10), share(ben, 10), share(chen, 10)], chen)
+  ).toMatchObject(changed);
+  expect(
+    await patch([
+      share(ana, 10),
+      share(ben, 10),
+      share(chen, 10),
+      { participantId: "not-on-this-trip", amount: 0 },
+    ])
+  ).toMatchObject(changed);
+  expect(await patch([share(chen, 10), share(ana, 10), share(ben, 5)])).toEqual({
+    status: 400,
+    body: { error: "Invalid expense data." },
+  });
+
+  expect(await storedSplit(request, trip, expenseId)).toEqual(sortedSplit(evenThree(group)));
+});
+
+test("E2E-19: an expense owed only by a departed person can still change its payer", async ({
+  page,
+  request,
+}) => {
+  const { trip, ana, ben, chen } = await createGroup(request);
+  const expenseId = await addExpense(request, trip, {
+    payerParticipantId: ana.participantId,
+    shares: [{ participantId: chen.participantId, amount: 30 }],
+  });
+  await removeParticipant(request, trip, chen);
+
+  const detail = await openExpense(page, trip, ana, expenseId);
+  await detail.getByRole("button", { name: "Edit split" }).click();
+  await expectDepartedRow(page, "Chen", "30.00");
+  for (const name of ["Trip creator", "Ana", "Ben"]) {
+    await expect(detail.getByRole("checkbox", { name, exact: true })).not.toBeChecked();
+  }
+  await detail.locator("#payer").selectOption(ben.participantId);
+  await detail.getByRole("button", { name: "Save split" }).click();
+
+  await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(detail.getByRole("alert")).toHaveCount(0);
+  await expectPayer(page, "Ben");
+  await expectSplit(page, { Chen: "30.00" });
+});
+
+test("E2E-20: current members' amounts must add up to what the departed share leaves", async ({
+  page,
+  request,
+}) => {
+  const group = await createGroup(request);
+  const { trip, ana, chen } = group;
+  const expenseId = await addExpense(request, trip, evenThree(group));
+  await removeParticipant(request, trip, chen);
+  let patches = 0;
+  await page.route("**/api/trips/*/expenses/*", async (route) => {
+    if (route.request().method() === "PATCH") patches += 1;
+    await route.continue();
+  });
+
+  const detail = await openExpense(page, trip, ana, expenseId);
+  await detail.getByRole("button", { name: "Edit split" }).click();
+  await detail.getByLabel("Ana share").fill("15.00");
+  await detail.getByLabel("Ben share").fill("15.00");
+  await detail.getByRole("button", { name: "Save split" }).click();
+
+  await expect(detail.getByRole("alert")).toHaveText(SPLIT_SUM);
+  expect(patches).toBe(0);
+
+  await detail.getByLabel("Ana share").fill("5.00");
+  await detail.getByLabel("Ben share").fill("15.00");
+  await detail.getByRole("button", { name: "Save split" }).click();
+
+  await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expectSplit(page, { Ana: "5.00", Ben: "15.00", Chen: "10.00" });
+  expect(patches).toBe(1);
+});
+
+test("E2E-21: a failed reload after members changed can be retried", async ({
+  page,
+  request,
+}) => {
+  const group = await createGroup(request);
+  const { trip, ana, chen } = group;
+  const expenseId = await addExpense(request, trip, evenThree(group));
+  let failing = false;
+  await page.route("**/api/trips/*/expenses/*", async (route) => {
+    if (!failing || route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({ status: 500, json: { error: "Could not load the expense." } });
+  });
+
+  const detail = await openExpense(page, trip, ana, expenseId);
+  await detail.getByRole("button", { name: "Edit split" }).click();
+  await expect(detail.getByLabel("Chen share")).toHaveValue("10.00");
+  await removeParticipant(request, trip, chen);
+  await detail.getByLabel("Ana share").fill("5.00");
+  await detail.getByLabel("Chen share").fill("15.00");
+  failing = true;
+  await detail.getByRole("button", { name: "Save split" }).click();
+
+  const failed = page.getByRole("heading", { name: "Expense details" }).locator("..");
+  await expect(failed.getByRole("button", { name: "Retry" })).toBeVisible({ timeout: 30_000 });
+  await expect(failed.getByRole("alert")).toHaveText(
+    "This trip could not be loaded. The server had a problem. Try again."
+  );
+  failing = false;
+  await failed.getByRole("button", { name: "Retry" }).click();
+
+  await expectSplit(page, { Ana: "10.00", Ben: "10.00", Chen: "10.00" });
+  await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible();
+});
+
+test("E2E-22 [guard]: two clicks on Save split in one tick send one request", async ({
+  page,
+  request,
+}) => {
+  const group = await createGroup(request);
+  const { trip, ana } = group;
+  const expenseId = await addExpense(request, trip, evenThree(group));
+  let patches = 0;
+  await page.route("**/api/trips/*/expenses/*", async (route) => {
+    if (route.request().method() === "PATCH") {
+      patches += 1;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    await route.continue();
+  });
+
+  const detail = await openExpense(page, trip, ana, expenseId);
+  await detail.getByRole("button", { name: "Edit split" }).click();
+  await detail.getByRole("radio", { name: "Even" }).check();
+  await detail.getByRole("button", { name: "Save split" }).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+
+  await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expectSplit(page, { Ana: "10.00", Ben: "10.00", Chen: "10.00" });
+  expect(patches).toBe(1);
 });

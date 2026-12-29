@@ -5,7 +5,8 @@ export type TripErrorCode =
   | "trip-gone"
   | "not-a-member"
   | "link-invalid"
-  | "balance-changed";
+  | "balance-changed"
+  | "members-changed";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -43,6 +44,14 @@ export const TRIP_ERRORS: Record<
     status: 409,
     error: "This balance has changed. Nothing was recorded.",
     message: "This balance has changed. Nothing was recorded.",
+    leaves: null,
+  },
+  "members-changed": {
+    status: 409,
+    error:
+      "The people on this trip have changed. Nothing was saved. Check the split and save again.",
+    message:
+      "The people on this trip have changed. Nothing was saved. Check the split and save again.",
     leaves: null,
   },
 };

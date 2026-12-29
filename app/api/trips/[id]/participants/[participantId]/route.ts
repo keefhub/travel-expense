@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requireTripMember } from "@/lib/tripAccess";
+import { withTripLock } from "@/lib/tripLock";
 
 export async function DELETE(
   request: Request,
@@ -8,28 +9,30 @@ export async function DELETE(
   try {
     const { id, participantId } = await params;
 
-    const access = await requireTripMember(db, request, id);
-    if (!access.ok) return access.response;
+    return await withTripLock(db, id, async (tx) => {
+      const access = await requireTripMember(tx, request, id);
+      if (!access.ok) return access.response;
 
-    const target = await db.participant.findUnique({
-      where: { id: participantId },
+      const target = await tx.participant.findUnique({
+        where: { id: participantId },
+      });
+
+      if (!target || target.tripId !== id) {
+        return Response.json({ error: "Participant not found." }, { status: 404 });
+      }
+
+      // A participant may remove only themselves.
+      if (
+        access.member.role === "participant" &&
+        access.member.participantId !== target.id
+      ) {
+        return Response.json({ error: "Not authorized." }, { status: 403 });
+      }
+
+      await tx.participant.delete({ where: { id: participantId } });
+
+      return Response.json({ ok: true }, { status: 200 });
     });
-
-    if (!target || target.tripId !== id) {
-      return Response.json({ error: "Participant not found." }, { status: 404 });
-    }
-
-    // A participant may remove only themselves.
-    if (
-      access.member.role === "participant" &&
-      access.member.participantId !== target.id
-    ) {
-      return Response.json({ error: "Not authorized." }, { status: 403 });
-    }
-
-    await db.participant.delete({ where: { id: participantId } });
-
-    return Response.json({ ok: true }, { status: 200 });
   } catch (error) {
     console.error(
       "DELETE /api/trips/[id]/participants/[participantId] failed:",

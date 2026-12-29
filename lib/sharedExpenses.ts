@@ -31,6 +31,66 @@ export function buildAttributionOptions(
   ];
 }
 
+// A departed share names someone who is no longer an option (the creator, null,
+// always is).
+export function partitionShares(
+  shares: SharedExpenseShare[],
+  options: AttributionOption[]
+): { departed: SharedExpenseShare[]; current: SharedExpenseShare[] } {
+  const ids = new Set(options.map((o) => o.id));
+  const departed: SharedExpenseShare[] = [];
+  const current: SharedExpenseShare[] = [];
+  for (const share of shares) {
+    const isCurrent = ids.has(share.participantId ?? TRIP_CREATOR_ID);
+    (isCurrent ? current : departed).push(share);
+  }
+  return { departed, current };
+}
+
+// What is left of the total for the other shares, computed in cents.
+export function remainingAmount(
+  total: number,
+  fixedShares: { amount: number }[]
+): number {
+  const fixedCents = fixedShares.reduce(
+    (sum, s) => sum + Math.round(s.amount * 100),
+    0
+  );
+  return (Math.round(total * 100) - fixedCents) / 100;
+}
+
+// Whether a new split may replace the stored one: every departed share must be
+// carried unchanged, and everyone else named must still be on the trip.
+export function checkSplitChange(
+  departed: { participantId: string; amount: number }[],
+  change: {
+    payerParticipantId: string | null;
+    shares: { participantId: string | null; amount: number }[];
+  },
+  currentIds: string[]
+): { ok: true } | { ok: false; reason: "members-changed" } {
+  const refused = { ok: false, reason: "members-changed" } as const;
+  const current = new Set(currentIds);
+  const isCurrent = (id: string | null) => id === null || current.has(id);
+  const departedIds = new Set(departed.map((s) => s.participantId));
+
+  const carried = departed.every((stored) =>
+    change.shares.some(
+      (s) =>
+        s.participantId === stored.participantId &&
+        Math.round(s.amount * 100) === Math.round(stored.amount * 100)
+    )
+  );
+  if (!carried || !isCurrent(change.payerParticipantId)) return refused;
+
+  const known = change.shares.every(
+    (s) =>
+      isCurrent(s.participantId) ||
+      (s.participantId !== null && departedIds.has(s.participantId))
+  );
+  return known ? { ok: true } : refused;
+}
+
 export function calculateEvenSplit(
   totalAmount: number,
   selectedIds: string[]
@@ -91,9 +151,11 @@ export function validateAttribution(
   selectedIds: string[],
   splitMethod: SplitMethod,
   totalAmount: number,
-  exactAmounts: Record<string, string>
+  exactAmounts: Record<string, string>,
+  allowEmpty = false
 ): { errors: { split?: string } } {
   if (selectedIds.length === 0) {
+    if (allowEmpty) return { errors: {} };
     return {
       errors: { split: "Select at least one participant for the split." },
     };
