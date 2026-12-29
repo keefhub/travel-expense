@@ -2,7 +2,7 @@
 
 - **Slug:** `shared-money`
 - **Owner:** the repository owner
-- **Status:** draft
+- **Status:** ready
 
 ## 1. Goal
 
