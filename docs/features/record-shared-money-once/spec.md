@@ -282,8 +282,33 @@ reply" means the settlements request reaches the server and its response is then
   - `e2e/safety-batch-thermos-b2.spec.ts` has a test in which Ben, with "Settle" open on "Ben owes Ana SGD 20.00", confirms after 5.00 was settled through the API, while the balances reload is held: the alert "This balance has changed. Nothing was recorded." shows and the row "Settle" is disabled; once released, the row reads "Ben owes Ana SGD 15.00" and "Settle" is enabled.
   - It has a test with SGD 30.00 paid by Ana and shared 10.00 each by Ana, Ben and Chen, Chen then removed and a second departed row of 10.00 for Chen written to the database: a creator `PATCH` with payer Ben and Ana 10, Ben 10, Chen 10 answers 400 `{ "error": "Invalid expense data." }`, and the stored payer and four shares are unchanged.
 
+### Step 5 — thermos fix (Q3): One home for the lock after a refused write
+
+- **Tests:** none
+- **Depends on:** Step 4
+- **Files:**
+  - change `hooks/useSharedTrip.ts`
+  - change `components/TripBalances.tsx`
+  - change `components/SharedExpenseDetail.tsx`
+  - change `REFERENCE.md`
+- **Risk:** high — the lock stops a payment being recorded twice.
+- **Verify:**
+  - `npm run typecheck` → passes
+  - `npm run lint:new` → passes
+  - `npx playwright test e2e/record-shared-money-once.spec.ts e2e/safety-batch-thermos-b2.spec.ts e2e/keep-trip-access.spec.ts e2e/safety-batch-design.spec.ts e2e/safety-batch-acceptance.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/018-switch-between-multiple-trips.spec.ts e2e/019-manage-trip-participants.spec.ts e2e/020-attribute-an-expense-to-payer-and-split.spec.ts e2e/021-view-trip-balances.spec.ts e2e/022-settle-up-a-balance.spec.ts --workers=1` → all passed
+- **Stop-if:** `useSharedTrip` no longer keeps the same `data` object until a read or `setData` answers (the lock compares object references); or an existing test needs a change to pass.
+- **Notes:** This is a move with no change of behaviour: what each screen shows, disables and requests stays exactly the same. The hook already owns `reload()` and `data`, so it is the home; no new file. `reloadStale` marks the `data` of the render that produced it, as both screens do today with the `data` their save closure holds; it does not read the newest state through an updater, a ref or an effect. A failed reload leaves `ready`, and the data a retry loads is a new object, so it is not stale.
+- **Done when:**
+  - `useSharedTrip` in `hooks/useSharedTrip.ts` also returns `reloadStale(): void` and `isStale: boolean`: `reloadStale()` keeps the current ready `data` in React state (`useState`) and calls `reload()`; `isStale` is true only while the state is `ready` and its `data` is that same object.
+  - The comment saying why stale data is locked (nothing is written from what was on screen at a refusal; the reload's answer replaces it) is in `hooks/useSharedTrip.ts`, and neither component repeats that mechanism's explanation.
+  - `components/TripBalances.tsx` has no `staleData` or `setStaleData`; after a `balance-changed` failure it calls `reloadStale()` and does not call `reload()` there; each row "Settle" button has `disabled={isStale}`; `TripLoadState` still gets `onRetry={reload}`, and the effect that calls `paymentRetry.clear()` on new `data` is unchanged.
+  - `components/SharedExpenseDetail.tsx` has no `staleData` or `setStaleData`; `ExpenseView` receives `isStale` and `reloadStale` and no `reload` prop; after a `members-changed` failure it sets the notice, leaves edit mode and calls `reloadStale()`; "Edit split" has `disabled={isStale}`; `TripLoadState` still gets `onRetry={reload}`.
+  - In `REFERENCE.md`, the `useSharedTrip.ts` entry lists `reloadStale` and `isStale` and what they do, and the `TripBalances.tsx` and `SharedExpenseDetail.tsx` entries say their buttons are disabled through the hook's `isStale`.
+
 ## Version history
 
 | Version | Date | Change |
 | --- | --- | --- |
 | 3 | 2026-12-29 | Step 4 added: thermos fix B2 (no earlier rule, test row, decision or Step changed) |
+| 4 | 2026-12-29 | Step 5 added: thermos fix Q3 (no earlier rule, test row, decision or Step changed) |
