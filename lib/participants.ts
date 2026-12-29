@@ -6,8 +6,6 @@ import {
 } from "@/lib/tripApi";
 import type { ParticipantSummary } from "@/lib/types";
 
-export type { ParticipantAuth };
-
 export async function getParticipants(
   tripId: string,
   auth: ParticipantAuth

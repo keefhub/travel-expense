@@ -745,18 +745,19 @@ async function removeFromTrip(
   expect(response.status()).toBe(200);
 }
 
-// An expense of 1200 recorded by the creator. Returns its id.
+// An expense recorded by the creator, 1200 unless said otherwise. Returns its id.
 async function addExpense(
   request: APIRequestContext,
   trip: SharedTrip,
   shares: { participantId: string | null; amount: number }[] = [
     { participantId: null, amount: 1200 },
-  ]
+  ],
+  amount = 1200
 ): Promise<string> {
   const response = await request.post(`/api/trips/${trip.id}/expenses`, {
     headers: asCreator(trip),
     data: {
-      amount: 1200,
+      amount,
       currency: "JPY",
       category: "Food",
       date: "2026-01-02",
@@ -1025,4 +1026,101 @@ test("E2E-27: a creator whose token is refused is never told they were removed",
   await expect(retryButton(page)).toBeVisible();
   await expect(page.getByText(/removed/i)).toHaveCount(0);
   expect(await storedLink(page)).toEqual(link);
+});
+
+test("E2E-28: a removed member opening the balances is told, and the device forgets the trip", async ({
+  page,
+  request,
+}) => {
+  const { trip, alex, entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  await removeFromTrip(request, trip, alex);
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+
+  await expectRemoved(page, "Balances");
+  expect(await storedJoined(page)).toHaveLength(0);
+});
+
+test("E2E-29: the balances screen keeps the trip when the server fails, and Retry loads it", async ({
+  page,
+  request,
+}) => {
+  const { trip, entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  let failing = true;
+  await page.route("**/api/trips/*/balances", (route) =>
+    failing ? route.fulfill({ status: 500, json: { error: "x" } }) : route.continue()
+  );
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+
+  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
+  await expect(retryButton(page)).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  failing = false;
+  await retryButton(page).click();
+
+  await expect(page.getByText("Everyone is settled up.")).toBeVisible();
+});
+
+// T where Alex owes the creator 500, and Alex's device on the balances screen
+// with the settle confirmation open.
+async function openSettle(page: Page, request: APIRequestContext) {
+  const { trip, alex, entry } = await alexTrip(request);
+  await addExpense(
+    request,
+    trip,
+    [
+      { participantId: null, amount: 500 },
+      { participantId: alex.participantId, amount: 500 },
+    ],
+    1000
+  );
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await page.getByRole("button", { name: "Settle", exact: true }).click();
+  await expect(page.getByRole("dialog").getByLabel("Amount to settle")).toHaveValue("500.00");
+
+  return { trip, alex };
+}
+
+const confirmSettle = (page: Page) =>
+  page.getByRole("dialog").getByRole("button", { name: "Settle", exact: true }).click();
+
+test("E2E-30: a member removed while settling is told, and nothing is settled", async ({
+  page,
+  request,
+}) => {
+  const { trip, alex } = await openSettle(page, request);
+  await removeFromTrip(request, trip, alex);
+
+  await confirmSettle(page);
+
+  await expectRemoved(page, "Balances");
+  expect(await storedJoined(page)).toHaveLength(0);
+
+  const balances = await request.get(`/api/trips/${trip.id}/balances`, {
+    headers: asCreator(trip),
+  });
+  expect(balances.status()).toBe(200);
+  expect(await balances.json()).toMatchObject({
+    balances: { lines: [{ fromName: "Alex", amount: 500 }] },
+  });
+});
+
+test("E2E-31: a member of a trip deleted while settling is told, and the device forgets it", async ({
+  page,
+  request,
+}) => {
+  const { trip } = await openSettle(page, request);
+  const deleted = await request.delete(`/api/trips/${trip.id}`, { headers: asCreator(trip) });
+  expect(deleted.status()).toBe(200);
+
+  await confirmSettle(page);
+
+  await expect(alertWith(page, GONE_TEXT)).toHaveText(GONE_TEXT);
+  expect(await storedJoined(page)).toHaveLength(0);
 });

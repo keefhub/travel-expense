@@ -4,7 +4,12 @@ import type {
   TripBalancesResult,
 } from "@/lib/types";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
-import type { ParticipantAuth } from "@/lib/participants";
+import {
+  REPLY_TIMEOUT_MS,
+  tripRequest,
+  type ParticipantAuth,
+  type TripResult,
+} from "@/lib/tripApi";
 
 export interface BalanceExpenseInput {
   amount: number;
@@ -124,45 +129,19 @@ export function getTripBalances(
   return { lines, isComplete: true, missingCurrencies: [] };
 }
 
-export type TripBalancesFetchResult =
-  | { ok: true; balances: TripBalancesResult; tripCurrency: string }
-  | { ok: false; error: string };
-
-const FRIENDLY_ERROR =
-  "Could not reach the server. Check your connection and try again.";
-
-function authHeaders(auth: ParticipantAuth): Record<string, string> {
-  return auth.role === "creator"
-    ? { "x-creator-token": auth.token }
-    : { "x-participant-token": auth.token };
-}
+export type TripBalancesData = {
+  balances: TripBalancesResult;
+  tripCurrency: string;
+};
 
 export async function fetchTripBalances(
   tripId: string,
   auth: ParticipantAuth
-): Promise<TripBalancesFetchResult> {
-  try {
-    const response = await fetch(`/api/trips/${tripId}/balances`, {
-      headers: authHeaders(auth),
-    });
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    const data = (await response.json()) as {
-      balances: TripBalancesResult;
-      tripCurrency: string;
-    };
-
-    return {
-      ok: true,
-      balances: data.balances,
-      tripCurrency: data.tripCurrency,
-    };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<TripBalancesData>> {
+  return tripRequest<TripBalancesData>(`/api/trips/${tripId}/balances`, {
+    auth,
+    timeoutMs: REPLY_TIMEOUT_MS,
+  });
 }
 
 export type SettlementAmountValidation =
@@ -196,37 +175,14 @@ export interface SettleBalanceInput {
   amount: number;
 }
 
-export type SettleBalanceResult =
-  | { ok: true; balances: TripBalancesResult; tripCurrency: string }
-  | { ok: false; error: string };
-
 export async function settleBalance(
   tripId: string,
   input: SettleBalanceInput,
   auth: ParticipantAuth
-): Promise<SettleBalanceResult> {
-  try {
-    const response = await fetch(`/api/trips/${tripId}/settlements`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders(auth) },
-      body: JSON.stringify(input),
-    });
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    const data = (await response.json()) as {
-      balances: TripBalancesResult;
-      tripCurrency: string;
-    };
-
-    return {
-      ok: true,
-      balances: data.balances,
-      tripCurrency: data.tripCurrency,
-    };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<TripBalancesData>> {
+  return tripRequest<TripBalancesData>(`/api/trips/${tripId}/settlements`, {
+    method: "POST",
+    auth,
+    body: input,
+  });
 }
