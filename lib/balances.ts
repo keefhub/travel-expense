@@ -16,7 +16,12 @@ export interface BalanceExpenseInput {
   currency: string;
   payerId: string | null; // null = trip creator, same convention as SharedExpense.payerParticipantId
   payerName: string;
-  shares: { id: string | null; name: string; amount: number }[];
+  shares: {
+    id: string | null;
+    name: string;
+    amount: number;
+    departed?: boolean; // the person has left the trip
+  }[];
 }
 
 export interface BalanceSettlementInput {
@@ -61,27 +66,40 @@ export function getTripBalances(
     const convertedTotalCents = Math.round(expense.amount * rate * 100);
     const originalTotalCents = Math.round(expense.amount * 100);
 
-    const payerId = expense.payerId ?? TRIP_CREATOR_ID;
-    addNet(payerId, expense.payerName, convertedTotalCents);
+    // A departed share converts on its own rounding, so what that person owes
+    // does not depend on the other shares. The last current share takes what
+    // is left of the converted total.
+    const shareCents = expense.shares.map((share) =>
+      originalTotalCents === 0
+        ? 0
+        : Math.round(
+            (Math.round(share.amount * 100) / originalTotalCents) *
+              convertedTotalCents
+          )
+    );
+    const remainderIndex = expense.shares.findLastIndex(
+      (share) => !share.departed
+    );
+    if (remainderIndex !== -1) {
+      const othersCents = shareCents.reduce(
+        (sum, cents, index) => (index === remainderIndex ? sum : sum + cents),
+        0
+      );
+      shareCents[remainderIndex] = convertedTotalCents - othersCents;
+    }
 
-    let assignedCents = 0;
+    // With every share departed, nobody can take a remainder, so the payer is
+    // credited only what those shares add up to.
+    const allDeparted = expense.shares.length > 0 && remainderIndex === -1;
+    const creditCents = allDeparted
+      ? shareCents.reduce((sum, cents) => sum + cents, 0)
+      : convertedTotalCents;
+
+    const payerId = expense.payerId ?? TRIP_CREATOR_ID;
+    addNet(payerId, expense.payerName, creditCents);
+
     expense.shares.forEach((share, index) => {
-      const shareId = share.id ?? TRIP_CREATOR_ID;
-      const isLast = index === expense.shares.length - 1;
-      let shareCents: number;
-      if (isLast) {
-        shareCents = convertedTotalCents - assignedCents;
-      } else {
-        const originalShareCents = Math.round(share.amount * 100);
-        shareCents =
-          originalTotalCents === 0
-            ? 0
-            : Math.round(
-                (originalShareCents / originalTotalCents) * convertedTotalCents
-              );
-        assignedCents += shareCents;
-      }
-      addNet(shareId, share.name, -shareCents);
+      addNet(share.id ?? TRIP_CREATOR_ID, share.name, -shareCents[index]);
     });
   }
 

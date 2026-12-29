@@ -4,6 +4,15 @@ import { getTripBalances } from "@/lib/balances";
 import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
 import type { TripBalancesResult } from "@/lib/types";
 
+// A share whose person has left the trip: the live link is gone and the
+// snapshot remains. The trip creator's share has neither and is never departed.
+export function isDepartedShare(share: {
+  participantId: string | null;
+  participantIdSnapshot: string | null;
+}): boolean {
+  return share.participantId === null && share.participantIdSnapshot !== null;
+}
+
 export async function loadTripBalances(
   client: Prisma.TransactionClient,
   trip: Trip
@@ -35,6 +44,7 @@ export async function loadTripBalances(
       id: share.participantIdSnapshot,
       name: share.name,
       amount: share.amount,
+      departed: isDepartedShare(share),
     })),
   }));
 

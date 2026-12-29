@@ -452,3 +452,115 @@ test("E2E-11: two clicks on Settle in one tick send one request, with the button
   await expectSettledUp(page);
   expect(requests).toBe(1);
 });
+
+// A new shared trip with Ana, Ben and Chen joined, a USD rate of 1.35, and
+// USD 10.00 split between those three in that order. `paidBy` picks the payer.
+async function createUsdSplit(
+  request: APIRequestContext,
+  paidBy: (ana: Participant) => string | null
+) {
+  const created = await request.post("/api/trips", { data: TRIP });
+  expect(created.status()).toBe(201);
+  const trip = (await created.json()) as SharedTrip;
+  const ana = await join(request, trip, "Ana");
+  const ben = await join(request, trip, "Ben");
+  const chen = await join(request, trip, "Chen");
+  const rate = await request.put(`/api/trips/${trip.id}/exchange-rates`, {
+    headers: asCreator(trip),
+    data: { currency: "USD", rate: 1.35 },
+  });
+  expect(rate.status()).toBe(200);
+  const expense = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: 10,
+      currency: "USD",
+      category: "Food",
+      date: "2026-01-05",
+      paymentMethod: "Cash",
+      location: "Singapore",
+      payerParticipantId: paidBy(ana),
+      shares: [
+        { participantId: ana.participantId, amount: 3.33 },
+        { participantId: ben.participantId, amount: 3.33 },
+        { participantId: chen.participantId, amount: 3.34 },
+      ],
+    },
+  });
+  expect(expense.status()).toBe(201);
+  return { trip, ana, ben, chen };
+}
+
+async function removeParticipant(
+  request: APIRequestContext,
+  trip: SharedTrip,
+  participant: Participant
+): Promise<void> {
+  const response = await request.delete(
+    `/api/trips/${trip.id}/participants/${participant.participantId}`,
+    { headers: asCreator(trip) }
+  );
+  expect(response.status()).toBe(200);
+}
+
+// The balances screen shows exactly these rows, in any order.
+async function expectRows(page: Page, lines: string[]): Promise<void> {
+  const rows = balancesScreen(page).getByRole("listitem");
+  await expect(rows).toHaveCount(lines.length, { timeout: 30_000 });
+  for (const line of lines) {
+    await expect(rows.filter({ hasText: line })).toHaveCount(1);
+  }
+}
+
+test("E2E-12: a departed person's converted share is rounded on its own", async ({
+  page,
+  request,
+}) => {
+  const { trip, ana, chen } = await createUsdSplit(request, (payer) => payer.participantId);
+  await removeParticipant(request, trip, chen);
+
+  await page.addInitScript(
+    (entry) => {
+      window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
+    },
+    {
+      tripId: trip.id,
+      shareToken: trip.shareToken,
+      participantId: ana.participantId,
+      participantToken: ana.participantToken,
+      participantName: ana.name,
+      trip: { id: trip.id, ...TRIP },
+    }
+  );
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+
+  await expectRows(page, ["Ben owes Ana SGD 4.49", "Chen owes Ana SGD 4.51"]);
+});
+
+test("E2E-13: when every share is departed the payer is credited their sum", async ({
+  page,
+  request,
+}) => {
+  const { trip, ana, ben, chen } = await createUsdSplit(request, () => null);
+  for (const participant of [ana, ben, chen]) {
+    await removeParticipant(request, trip, participant);
+  }
+
+  await page.addInitScript(
+    ({ local, link }) => {
+      window.localStorage.setItem("travel-expense:trip", JSON.stringify(local));
+      window.localStorage.setItem("travel-expense:shared-trip-link", JSON.stringify(link));
+    },
+    {
+      local: TRIP,
+      link: { tripId: trip.id, shareToken: trip.shareToken, creatorToken: trip.creatorToken },
+    }
+  );
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+
+  await expectRows(page, [
+    "Ana owes Trip creator SGD 4.50",
+    "Ben owes Trip creator SGD 4.50",
+    "Chen owes Trip creator SGD 4.51",
+  ]);
+});
