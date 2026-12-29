@@ -1,7 +1,9 @@
 import type { Trip, SharedTripLink } from "@/lib/types";
 import {
+  SAVE_ERROR_MESSAGE,
   getSharedTripLink,
   getTrip,
+  isStorageAvailable,
   saveSharedTripLink,
 } from "@/lib/storage";
 import {
@@ -33,6 +35,9 @@ export async function generateShareLink(trip: Trip): Promise<ShareLinkResult> {
   const existing = getSharedTripLink();
   if (existing) return { ok: true, link: existing };
 
+  // Another tab may have edited the trip since the caller read it.
+  const posted = getTrip() ?? trip;
+
   const result = await tripRequest<{
     id: string;
     shareToken: string;
@@ -40,11 +45,11 @@ export async function generateShareLink(trip: Trip): Promise<ShareLinkResult> {
   }>("/api/trips", {
     method: "POST",
     body: {
-      destinationCountry: trip.destinationCountry,
-      currency: trip.currency,
-      startDate: trip.startDate,
-      endDate: trip.endDate,
-      budget: trip.budget,
+      destinationCountry: posted.destinationCountry,
+      currency: posted.currency,
+      startDate: posted.startDate,
+      endDate: posted.endDate,
+      budget: posted.budget,
     },
   });
 
@@ -56,13 +61,16 @@ export async function generateShareLink(trip: Trip): Promise<ShareLinkResult> {
     return { ok: false, error: UNREACHABLE_MESSAGE };
   }
 
+  // Broken storage would read as "no trip".
+  if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };
+
   // The trip may have been replaced or removed too: the new link is not its link.
   const current = getTrip();
   if (
     !current ||
-    current.destinationCountry !== trip.destinationCountry ||
-    current.startDate !== trip.startDate ||
-    current.endDate !== trip.endDate
+    current.destinationCountry !== posted.destinationCountry ||
+    current.startDate !== posted.startDate ||
+    current.endDate !== posted.endDate
   ) {
     return { ok: false, error: UNREACHABLE_MESSAGE };
   }
@@ -86,7 +94,15 @@ export async function regenerateShareLink(
     return { ok: false, error: UNREACHABLE_MESSAGE };
   }
 
-  return storeLink({ ...link, shareToken: result.data.shareToken });
+  // Broken storage would read as "no link".
+  if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };
+
+  // The link may have been cleared or replaced while this request was waiting.
+  const stored = getSharedTripLink();
+  if (!stored) return { ok: false, error: UNREACHABLE_MESSAGE };
+  if (stored.tripId !== link.tripId) return { ok: true, link: stored };
+
+  return storeLink({ ...stored, shareToken: result.data.shareToken });
 }
 
 export function deleteSharedTrip(link: SharedTripLink): Promise<TripResult<null>> {

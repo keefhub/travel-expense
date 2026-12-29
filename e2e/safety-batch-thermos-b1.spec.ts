@@ -14,6 +14,10 @@ const TRIP = {
 };
 
 const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
+const NOT_SAVED = "Your data could not be saved. Local storage may be full or unavailable.";
+
+const OLD_LINK = { tripId: "old-trip", shareToken: "old-share", creatorToken: "old-creator" };
+const NEW_LINK = { tripId: "new-trip", shareToken: "new-share", creatorToken: "new-creator" };
 
 // Written once: a later navigation keeps what the app has stored.
 async function seedTripOnce(page: Page) {
@@ -98,4 +102,77 @@ test("[guard] a share reply saves the link when only the budget changed", async 
     shareToken: expect.any(String),
     creatorToken: expect.any(String),
   });
+});
+
+test("a share reply shows the storage sentence when storage broke meanwhile", async ({ page }) => {
+  await shareWhileStorageChanges(page, () =>
+    page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new Error("QuotaExceededError");
+      };
+    })
+  );
+
+  await expect(shareSection(page).getByRole("alert")).toHaveText([NOT_SAVED]);
+  await expect(joinLink(page)).toHaveCount(0);
+  expect(await stored(page, KEYS.link)).toBeNull();
+});
+
+test("a trip edited while the share notice is open is the one shared", async ({ page }) => {
+  await seedTripOnce(page);
+  const posted: unknown[] = [];
+  await page.route("**/api/trips", (route) => {
+    posted.push(route.request().postDataJSON());
+    return route.continue();
+  });
+
+  await page.goto("/settings");
+  await shareSection(page).getByRole("button", { name: "Invite friends" }).click();
+  await replaceTrip(page, { endDate: "2026-01-12" });
+  await shareSection(page).getByRole("button", { name: "Share trip" }).click();
+
+  await expect(joinLink(page)).toContainText("/join/");
+  expect(posted).toEqual([{ ...TRIP, endDate: "2026-01-12" }]);
+});
+
+// Starts a regeneration of OLD_LINK, holds it, runs `change` on storage, then replies with a new token.
+async function regenerateWhileStorageChanges(page: Page, change: () => Promise<void>) {
+  await seedTripOnce(page);
+  const held: Route[] = [];
+  await page.route("**/api/trips/*/regenerate", (route) => {
+    held.push(route);
+  });
+
+  await page.goto("/settings");
+  await page.evaluate(
+    ([key, value]) => window.localStorage.setItem(key, value),
+    [KEYS.link, JSON.stringify(OLD_LINK)] as const
+  );
+  await page.reload();
+  await shareSection(page).getByRole("button", { name: "Generate new link" }).click();
+  await expect.poll(() => held.length).toBe(1);
+
+  await change();
+  await held[0].fulfill({ json: { shareToken: "late-share" } });
+}
+
+test("a late regeneration reply leaves another trip's link alone", async ({ page }) => {
+  await regenerateWhileStorageChanges(page, () =>
+    page.evaluate(
+      ([key, value]) => window.localStorage.setItem(key, value),
+      [KEYS.link, JSON.stringify(NEW_LINK)] as const
+    )
+  );
+
+  await expect(joinLink(page)).toContainText("/join/new-share");
+  expect(await stored(page, KEYS.link)).toEqual(NEW_LINK);
+});
+
+test("a late regeneration reply does not bring back a cleared link", async ({ page }) => {
+  await regenerateWhileStorageChanges(page, () =>
+    page.evaluate((key) => window.localStorage.removeItem(key), KEYS.link)
+  );
+
+  await expect(shareSection(page).getByRole("alert")).toHaveText([UNREACHABLE]);
+  expect(await stored(page, KEYS.link)).toBeNull();
 });
