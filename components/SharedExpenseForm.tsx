@@ -9,11 +9,7 @@ import { useRouter } from "next/navigation";
 import { loadParticipants } from "@/lib/participants";
 import { loadTrip, type TripViewer } from "@/lib/membership";
 import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
-import type {
-  ParticipantSummary,
-  SharedTripDetails,
-  Trip,
-} from "@/lib/types";
+import type { SharedTripDetails, Trip, TripMembers } from "@/lib/types";
 import {
   TRIP_CREATOR_ID,
   buildAttributionOptions,
@@ -38,8 +34,8 @@ import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
 function loadEntry(
   viewer: TripViewer
-): Promise<TripResult<[SharedTripDetails, ParticipantSummary[]]>> {
-  return loadAll<[SharedTripDetails, ParticipantSummary[]]>([
+): Promise<TripResult<[SharedTripDetails, TripMembers]>> {
+  return loadAll<[SharedTripDetails, TripMembers]>([
     loadTrip(viewer),
     loadParticipants(viewer),
   ]);
@@ -53,14 +49,14 @@ export default function SharedExpenseForm({
   const { state, reload, reportFailure } = useSharedTrip(token, loadEntry);
 
   if (state.status === "ready") {
-    const [trip, participants] = state.data;
+    const [trip, members] = state.data;
     return (
       <ExpenseEntry
         key={token}
         token={token}
         viewer={state.viewer}
         trip={trip}
-        participants={participants}
+        members={members}
         reportFailure={reportFailure}
       />
     );
@@ -76,18 +72,18 @@ function ExpenseEntry({
   token,
   viewer,
   trip,
-  participants,
+  members,
   reportFailure,
 }: {
   token: string;
   viewer: TripViewer;
   trip: Pick<Trip, "startDate" | "endDate" | "currency">;
-  participants: ParticipantSummary[];
+  members: TripMembers;
   reportFailure(failure: TripFailure): boolean;
 }): JSX.Element {
   const router = useRouter();
 
-  const [options] = useState(() => buildAttributionOptions(participants));
+  const [options] = useState(() => buildAttributionOptions(members));
   // The snapshot isDirty is measured against. It already holds the trip
   // currency, so an untouched form is not dirty.
   const [initialValues] = useState(() =>

@@ -103,6 +103,25 @@ export async function loadTrip(
   return result;
 }
 
+// The one place that changes a joined entry's name. Nothing is written unless
+// this device holds the membership under another name.
+export function saveMemberName(
+  tripId: string,
+  participantToken: string,
+  name: string
+): void {
+  const joined = getJoinedTrips();
+  const isStale = (entry: JoinedTrip) =>
+    isMembership(entry, tripId, participantToken) &&
+    entry.participantName !== name;
+  if (!joined.some(isStale)) return;
+  saveJoinedTrips(
+    joined.map((entry) =>
+      isStale(entry) ? { ...entry, participantName: name } : entry
+    )
+  );
+}
+
 export function forgetMembership(
   tripId: string,
   participantToken: string

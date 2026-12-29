@@ -21,7 +21,7 @@ import {
   type SplitChange,
   type SplitMethod,
 } from "@/lib/sharedExpenses";
-import type { ParticipantSummary, SharedExpense } from "@/lib/types";
+import type { SharedExpense, TripMembers } from "@/lib/types";
 import AttributionFields from "@/components/AttributionFields";
 import { ExpenseHeading, FieldList } from "@/components/ExpenseSummary";
 import TripLoadState from "@/components/TripLoadState";
@@ -32,7 +32,7 @@ type SharesPayload = ReturnType<typeof toSharesPayload>;
 
 type DetailData = {
   expense: SharedExpense;
-  participants: ParticipantSummary[];
+  members: TripMembers;
 };
 
 // View-only for every field the expense was recorded with; only the payer and
@@ -47,13 +47,13 @@ export default function SharedExpenseDetail({
 }): JSX.Element | null {
   const load = useCallback(
     async (viewer: TripViewer): Promise<TripResult<DetailData>> => {
-      const result = await loadAll<[SharedExpense, ParticipantSummary[]]>([
+      const result = await loadAll<[SharedExpense, TripMembers]>([
         getSharedExpense(viewer.tripId, expenseId, viewer.auth),
         getParticipants(viewer.tripId, viewer.auth),
       ]);
       if (!result.ok) return result;
-      const [expense, participants] = result.data;
-      return { ok: true, data: { expense, participants } };
+      const [expense, members] = result.data;
+      return { ok: true, data: { expense, members } };
     },
     [expenseId]
   );
@@ -94,7 +94,7 @@ function ExpenseView({
   setData(data: DetailData): void;
   reportFailure(failure: TripFailure): boolean;
 }): JSX.Element {
-  const { expense, participants } = data;
+  const { expense, members } = data;
   const [editing, setEditing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // Why the last save was refused; stays until "Save split" is pressed again.
@@ -185,7 +185,7 @@ function ExpenseView({
       {editing && (
         <SplitEditor
           expense={expense}
-          participants={participants}
+          members={members}
           saveError={saveError}
           pending={pending}
           onSavePress={handleSavePress}
@@ -200,8 +200,8 @@ function ExpenseView({
 // What a new editor starts from. A departed person's share is shown but cannot
 // be changed, and they are never offered as payer or member; the others divide
 // what it leaves.
-function seedSplit(expense: SharedExpense, participants: ParticipantSummary[]) {
-  const options: AttributionOption[] = buildAttributionOptions(participants);
+function seedSplit(expense: SharedExpense, members: TripMembers) {
+  const options: AttributionOption[] = buildAttributionOptions(members);
   const { departed, current } = partitionShares(expense.shares, options);
   const loadedPayerId = expense.payerParticipantId ?? TRIP_CREATOR_ID;
   const payerStillCurrent = options.some((o) => o.id === loadedPayerId);
@@ -277,9 +277,9 @@ function checkEditor({
 // The editor's values, and what "Save split" sends.
 function useSplitEditor(
   expense: SharedExpense,
-  participants: ParticipantSummary[]
+  members: TripMembers
 ) {
-  const [initial] = useState(() => seedSplit(expense, participants));
+  const [initial] = useState(() => seedSplit(expense, members));
   const { options, departed, remainder } = initial;
   const [payerId, setPayerId] = useState(initial.payerId);
   // True only when the loaded expense's payer is no longer among the trip's
@@ -350,7 +350,7 @@ function useSplitEditor(
 // and "Cancel" discards what was typed.
 function SplitEditor({
   expense,
-  participants,
+  members,
   saveError,
   pending,
   onSavePress,
@@ -358,14 +358,14 @@ function SplitEditor({
   onCancel,
 }: {
   expense: SharedExpense;
-  participants: ParticipantSummary[];
+  members: TripMembers;
   saveError: string | null;
   pending: boolean;
   onSavePress(): void;
   onSave(payerParticipantId: string | null, shares: SharesPayload): void;
   onCancel(): void;
 }): JSX.Element {
-  const { fields, validatedSplit } = useSplitEditor(expense, participants);
+  const { fields, validatedSplit } = useSplitEditor(expense, members);
 
   function handleSaveAttribution() {
     onSavePress();

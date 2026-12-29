@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
-import Field from "@/components/Field";
+import NameField from "@/components/NameField";
 import SharedTripHome from "@/components/SharedTripHome";
 import { PageSkeleton } from "@/components/Skeleton";
 import TripLoadState from "@/components/TripLoadState";
@@ -144,18 +144,12 @@ export default function JoinTrip({ token }: { token: string }) {
           to {trip.endDate}.
         </p>
         <form onSubmit={handleSubmit} className="card flex flex-col gap-4">
-          <Field id="participantName" label="Your name" error={nameError}>
-            {(control) => (
-              <input
-                {...control}
-                type="text"
-                autoComplete="given-name"
-                maxLength={50}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            )}
-          </Field>
+          <NameField
+            id="participantName"
+            value={name}
+            onChange={setName}
+            error={nameError}
+          />
           {submitError && (
             <p role="alert" className="notice notice-danger">
               {submitError}

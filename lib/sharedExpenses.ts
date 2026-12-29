@@ -1,8 +1,9 @@
 import type {
-  ParticipantSummary,
   SharedExpense,
   SharedExpenseShare,
+  TripMembers,
 } from "@/lib/types";
+import { UNNAMED_CREATOR } from "@/lib/names";
 import {
   REPLY_TIMEOUT_MS,
   tripRequest,
@@ -23,10 +24,10 @@ export interface AttributionOption {
 export type SplitMethod = "even" | "exact";
 
 export function buildAttributionOptions(
-  participants: ParticipantSummary[]
+  { participants, creatorName }: TripMembers
 ): AttributionOption[] {
   return [
-    { id: TRIP_CREATOR_ID, name: "Trip creator" },
+    { id: TRIP_CREATOR_ID, name: creatorName ?? UNNAMED_CREATOR },
     ...participants.map((p) => ({ id: p.id, name: p.name })),
   ];
 }

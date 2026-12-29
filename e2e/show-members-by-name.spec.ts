@@ -1,17 +1,26 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test, expect, type APIRequestContext, type APIResponse } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type Page,
+} from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import { localDatabase } from "./support/database";
 import {
   J,
+  STORAGE_KEYS,
   addExpense,
   asCreator,
   asMember,
   createTrip,
   join,
   removeMember,
+  seedDevice,
   type CreatedSharedTrip,
+  type Participant,
 } from "./support/sharedTrips";
 
 // T is a trip whose creator sent a name; U is J alone, without one.
@@ -651,4 +660,370 @@ test("E2E-16: the creator's record cannot be a payer or a share", async ({ reque
   } finally {
     await db.$disconnect();
   }
+});
+
+// The participants screen.
+
+const CHANGE_FAILED =
+  "Your name could not be changed. Could not reach the server. Check your connection and try again.";
+
+function summaryOf(trip: CreatedSharedTrip) {
+  const { destinationCountry, currency, startDate, endDate } = J;
+  return { id: trip.id, destinationCountry, currency, startDate, endDate };
+}
+
+function creatorDevice(page: Page, trip: CreatedSharedTrip) {
+  const { id: tripId, shareToken, creatorToken } = trip;
+  return seedDevice(page, {
+    createdTrips: [{ tripId, shareToken, creatorToken, trip: summaryOf(trip) }],
+  });
+}
+
+function memberDevice(page: Page, trip: CreatedSharedTrip, member: Participant, name: string) {
+  return seedDevice(page, {
+    joinedTrips: [
+      {
+        tripId: trip.id,
+        shareToken: trip.shareToken,
+        ...member,
+        participantName: name,
+        trip: summaryOf(trip),
+      },
+    ],
+  });
+}
+
+function storedJoined(page: Page): Promise<{ participantName: string }[]> {
+  return page.evaluate(
+    (key) =>
+      JSON.parse(window.localStorage.getItem(key) ?? "[]") as { participantName: string }[],
+    STORAGE_KEYS.joinedTrips
+  );
+}
+
+const storedNames = async (page: Page) =>
+  (await storedJoined(page)).map((entry) => entry.participantName);
+
+const rows = (page: Page) => page.getByRole("main").getByRole("listitem");
+const rowOf = (page: Page, name: string) => rows(page).filter({ hasText: name });
+const changeName = (page: Page) => page.getByRole("button", { name: "Change name" });
+const nameField = (page: Page) => page.getByLabel("Your name");
+const saveName = (page: Page) => page.getByRole("button", { name: "Save name" });
+
+async function openParticipants(page: Page, trip: CreatedSharedTrip): Promise<void> {
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+  await expect(page.getByRole("heading", { name: "Participants" })).toBeVisible();
+}
+
+/** The payer and, per share of 500, the name shown on the expense page. */
+async function expectExpenseNames(
+  page: Page,
+  trip: CreatedSharedTrip,
+  expenseId: string,
+  payer: string,
+  shareNames: string[]
+): Promise<void> {
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await expect(rows(page).filter({ hasText: /^Payer/ })).toHaveText(`Payer${payer}`);
+  for (const name of shareNames) {
+    await expect(rows(page).filter({ hasText: new RegExp(`^${name}500\\.00$`) })).toHaveCount(1);
+  }
+}
+
+async function expectOneBalance(
+  page: Page,
+  trip: CreatedSharedTrip,
+  owes: string,
+  amount: string
+): Promise<void> {
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(owes);
+  await expect(rows(page)).toContainText(amount);
+}
+
+const isPatch = (method: string) => method === "PATCH";
+
+test("E2E-17: a member changes their name and sees it everywhere", async ({
+  page,
+  request,
+  browser,
+}) => {
+  const trip = await createTrip(request, T);
+  const ben = await join(request, trip, "Ben");
+  const { id } = await record(request, trip, 1000, ben.participantId, [
+    { participantId: null, amount: 500 },
+    { participantId: ben.participantId, amount: 500 },
+  ]);
+  await memberDevice(page, trip, ben, "Ben");
+
+  await openParticipants(page, trip);
+  await expect(changeName(page)).toHaveCount(1);
+  await expect(rowOf(page, "Ben").getByRole("button", { name: "Change name" })).toBeVisible();
+  await changeName(page).click();
+  await expect(nameField(page)).toHaveValue("Ben");
+  await expect(nameField(page)).toBeFocused();
+
+  await nameField(page).clear();
+  await nameField(page).fill("  Benji  ");
+  await saveName(page).click();
+
+  await expect(rowOf(page, "Benji")).toHaveCount(1);
+  await expect(nameField(page)).toHaveCount(0);
+  await expect(changeName(page)).toBeFocused();
+
+  await expectExpenseNames(page, trip, id, "Benji", ["Amira", "Benji"]);
+  await expectOneBalance(page, trip, "Amira owes Benji", "JPY 500.00");
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(page.getByText("Joined as Benji.")).toBeVisible();
+  expect(await storedNames(page)).toEqual(["Benji"]);
+
+  const creatorContext = await browser.newContext();
+  try {
+    const creatorPage = await creatorContext.newPage();
+    await creatorDevice(creatorPage, trip);
+    await openParticipants(creatorPage, trip);
+    await expect(rowOf(creatorPage, "Benji")).toHaveCount(1);
+  } finally {
+    await creatorContext.close();
+  }
+});
+
+test("E2E-19: a blank name is not sent", async ({ page, request }) => {
+  const trip = await createTrip(request, T);
+  const ben = await join(request, trip, "Ben");
+  await memberDevice(page, trip, ben, "Ben");
+  const patches: string[] = [];
+  page.on("request", (sent) => {
+    if (isPatch(sent.method())) patches.push(sent.url());
+  });
+
+  await openParticipants(page, trip);
+  await changeName(page).click();
+  for (const blank of ["", "   "]) {
+    await nameField(page).fill(blank);
+    await saveName(page).click();
+    await expect(page.getByText("Enter your name.")).toBeVisible();
+    await expect(nameField(page)).toHaveValue(blank);
+  }
+
+  await expect(rowOf(page, "Ben").getByText("Ben", { exact: true })).toBeVisible();
+  expect((await members(request, trip)).participants).toEqual([
+    { id: ben.participantId, name: "Ben" },
+  ]);
+  expect(patches).toEqual([]);
+});
+
+test("E2E-20: a change that does not arrive keeps the form and can be sent again", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, T);
+  const ben = await join(request, trip, "Ben");
+  await memberDevice(page, trip, ben, "Ben");
+  let blocked = true;
+  await page.route(`**/api/trips/${trip.id}/participants/*`, (route) =>
+    blocked && isPatch(route.request().method()) ? route.abort() : route.continue()
+  );
+
+  await openParticipants(page, trip);
+  await changeName(page).click();
+  await nameField(page).fill("Benji");
+  await saveName(page).click();
+
+  await expect(page.getByRole("alert").filter({ hasText: CHANGE_FAILED })).toBeVisible();
+  await expect(nameField(page)).toHaveValue("Benji");
+  await expect(rowOf(page, "Ben").getByText("Ben", { exact: true })).toBeVisible();
+  expect(await storedNames(page)).toEqual(["Ben"]);
+  expect((await members(request, trip)).participants).toEqual([
+    { id: ben.participantId, name: "Ben" },
+  ]);
+
+  blocked = false;
+  await saveName(page).click();
+  await expect(nameField(page)).toHaveCount(0);
+  await expect(rowOf(page, "Benji").getByText("Benji", { exact: true })).toBeVisible();
+});
+
+test("E2E-21: a member removed while changing their name is told so", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, T);
+  const ben = await join(request, trip, "Ben");
+  await memberDevice(page, trip, ben, "Ben");
+
+  await openParticipants(page, trip);
+  await changeName(page).click();
+  await nameField(page).fill("Benji");
+  await removeMember(request, trip, ben);
+
+  const db = await localDatabase();
+  try {
+    const remembered = [{ participantId: ben.participantId, tripId: trip.id, name: "Ben" }];
+    expect(await formerMemberRows(db, ben.participantId)).toEqual(remembered);
+
+    await saveName(page).click();
+
+    await expect(page.getByText("You have been removed from this trip.")).toBeVisible();
+    await expect(page.getByRole("main").getByText(/\b(Amira|Ben|Benji)\b/)).toHaveCount(0);
+    await expect.poll(() => storedJoined(page)).toEqual([]);
+    expect(await formerMemberRows(db, ben.participantId)).toEqual(remembered);
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("E2E-22: only your own row offers a name change", async ({ page, request, browser }) => {
+  const trip = await createTrip(request, T);
+  const ben = await join(request, trip, "Ben");
+  await join(request, trip, "Chen");
+
+  await creatorDevice(page, trip);
+  await openParticipants(page, trip);
+  await expect(rows(page)).toHaveCount(3);
+  await expect(rowOf(page, "Amira").getByText("Trip creator", { exact: true })).toBeVisible();
+  await expect(page.getByText("Trip creator")).toHaveCount(1);
+  await expect(changeName(page)).toHaveCount(1);
+  await expect(rowOf(page, "Amira").getByRole("button", { name: "Change name" })).toBeVisible();
+  await expect(rowOf(page, "Amira").getByRole("button", { name: "Remove" })).toHaveCount(0);
+
+  const memberContext = await browser.newContext();
+  try {
+    const memberPage = await memberContext.newPage();
+    await memberDevice(memberPage, trip, ben, "Ben");
+    await openParticipants(memberPage, trip);
+    await expect(rows(memberPage)).toHaveCount(3);
+    await expect(
+      rowOf(memberPage, "Amira").getByText("Trip creator", { exact: true })
+    ).toBeVisible();
+    await expect(changeName(memberPage)).toHaveCount(1);
+    await expect(
+      rowOf(memberPage, "Ben").getByRole("button", { name: "Change name" })
+    ).toBeVisible();
+    await expect(rowOf(memberPage, "Amira").getByRole("button")).toHaveCount(0);
+    await expect(rowOf(memberPage, "Chen").getByRole("button")).toHaveCount(0);
+  } finally {
+    await memberContext.close();
+  }
+});
+
+test("E2E-23: the creator of an older trip takes a name", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  const alex = await join(request, trip, "Alex");
+  const { id } = await record(request, trip, 1000, null, [
+    { participantId: null, amount: 500 },
+    { participantId: alex.participantId, amount: 500 },
+  ]);
+  await settle(request, trip, alex.participantId, null, 200);
+  await creatorDevice(page, trip);
+
+  await openParticipants(page, trip);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByText("Trip creator")).toHaveCount(1);
+  await rowOf(page, "Trip creator").getByRole("button", { name: "Change name" }).click();
+  await expect(nameField(page)).toHaveValue("");
+  await nameField(page).fill("Amira");
+  await saveName(page).click();
+
+  await expect(nameField(page)).toHaveCount(0);
+  await expect(rowOf(page, "Amira").getByText("Trip creator", { exact: true })).toBeVisible();
+
+  await expectExpenseNames(page, trip, id, "Amira", ["Alex", "Amira"]);
+  await expectOneBalance(page, trip, "Alex owes Amira", "JPY 300.00");
+  await expect(page.getByText("Trip creator")).toHaveCount(0);
+});
+
+test("E2E-24: a new creator is offered by name as payer and in the split", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, T);
+  await join(request, trip, "Ben");
+  const expenseId = await addExpense(request, trip);
+  await creatorDevice(page, trip);
+
+  const expectPeople = async () => {
+    await expect(page.getByLabel("Payer").getByRole("option")).toHaveText(["Amira", "Ben"]);
+    await expect(page.getByRole("checkbox")).toHaveCount(2);
+    await expect(page.getByRole("checkbox", { name: "Amira" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Ben" })).toBeVisible();
+  };
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+  await expectPeople();
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await page.getByRole("button", { name: "Edit split" }).click();
+  await expectPeople();
+});
+
+test("E2E-25: a long name is changed by keyboard without the screen widening", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await join(request, trip, "Ben");
+  await creatorDevice(page, trip);
+  await page.setViewportSize({ width: 375, height: 760 });
+  const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+  const long = "W".repeat(50);
+
+  await openParticipants(page, trip);
+  await expect(rows(page)).toHaveCount(2);
+  await changeName(page).press("Enter");
+  await expect(nameField(page)).toBeFocused();
+  await page.keyboard.type(long);
+  await expect(nameField(page)).toHaveValue(long);
+  expect(await width()).toBeLessThanOrEqual(375);
+  await page.keyboard.press("Enter");
+
+  await expect(nameField(page)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(long, { exact: true })).toBeVisible();
+  expect(await width()).toBeLessThanOrEqual(375);
+});
+
+test("E2E-26: the participants screen refreshes a member's saved name", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, T);
+  const ben = await join(request, trip, "Ben");
+  await renameOk(request, trip, ben.participantId, asMember(ben), "Benji");
+  await memberDevice(page, trip, ben, "Ben");
+
+  await openParticipants(page, trip);
+
+  await expect(rowOf(page, "Benji")).toHaveCount(1);
+  await expect.poll(() => storedNames(page)).toEqual(["Benji"]);
+});
+
+test("E2E-27: a removal made while a name is being saved is kept", async ({ page, request }) => {
+  const trip = await createTrip(request, T);
+  await join(request, trip, "Chen");
+  await creatorDevice(page, trip);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/api/trips/${trip.id}/participants/*`, async (route) => {
+    if (isPatch(route.request().method())) await held;
+    await route.continue();
+  });
+
+  await openParticipants(page, trip);
+  await changeName(page).click();
+  await nameField(page).fill("Amy");
+  await saveName(page).click();
+  await expect(saveName(page)).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+  await rowOf(page, "Chen").getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(rowOf(page, "Chen")).toHaveCount(0);
+  release();
+
+  await expect(nameField(page)).toHaveCount(0);
+  await expect(rowOf(page, "Amy")).toHaveCount(1);
+  await expect(rowOf(page, "Chen")).toHaveCount(0);
 });
