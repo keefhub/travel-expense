@@ -171,5 +171,4 @@ the same subject above. Shared rules: `node_modules/agents-assemble/docs/workflo
 
 ## Factory gate risk tiers
 
-**High-risk paths** (a Step touching one is `Risk: high`): `prisma/**`, `app/api/**`, `lib/storage.ts`, `lib/db.ts`,
-`lib/trip.ts`, `lib/join.ts`, `lib/sharedTrip.ts`, `lib/balances.ts`, `package.json`, `prisma.config.ts`.
+**High-risk paths** (a Step touching one is `Risk: high`): the list in `.claude/check-task.local.sh`.

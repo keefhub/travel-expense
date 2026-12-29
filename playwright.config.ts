@@ -6,7 +6,8 @@ const jsonReport = process.env.VERIFY_PLAYWRIGHT_JSON;
 
 // With DATABASE_URL on localhost (CI, or a throwaway Postgres), bring its schema up to date and let the Neon
 // driver reach it. Any other database is left alone: migrations there are applied by hand.
-const databaseHost = URL.parse(process.env.DATABASE_URL ?? "")?.hostname;
+const databaseUrl = process.env.DATABASE_URL ?? "";
+const databaseHost = URL.canParse(databaseUrl) ? new URL(databaseUrl).hostname : null;
 const localDatabase = databaseHost === "localhost" || databaseHost === "127.0.0.1";
 const localPostgres = path.resolve(".github/cicd/local-postgres.mjs");
 
