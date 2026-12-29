@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { findExpenses, toSharedExpense } from "@/lib/expenseRecord";
 import { invalidExpense, parseExpenseInput } from "@/lib/expenseInput";
-import { amountProblem } from "@/lib/money";
+import { wholeAmountsMessage } from "@/lib/money";
 import { readBody } from "@/lib/requestBody";
 import { checkExpenseMoney } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
@@ -67,12 +67,8 @@ export async function POST(
         if (money.reason !== "whole-amount" && money.reason !== "whole-share") {
           return invalidExpense();
         }
-        // Either refusal means a fraction of a whole-unit currency.
-        const fraction = [amount, ...shares.map((s) => s.amount)].find(
-          (value) => !Number.isInteger(value)
-        )!;
         return Response.json(
-          { error: amountProblem(fraction, currency) },
+          { error: wholeAmountsMessage(currency) },
           { status: 400 }
         );
       }

@@ -54,6 +54,20 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T19:25:25.795Z | dispatch | 4 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/6636/383695/80005 | 44.5s |
 | 2026-12-29T19:25:25.985Z | commit | 4 | - | 2 | committed | - | - | - |
 | 2026-12-29T19:26:29.640Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T19:29:11.300Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 24/23473/1718779/228455 | 160.8s |
+| 2026-12-29T19:29:11.305Z | completion | 4 | - | - | review-fix | - | - | - |
+| 2026-12-29T19:38:52.814Z | dispatch | 4 | fix | 4 | done | claude-sonnet-5-6 | 20/13902/740766/85823 | 580.5s |
+| 2026-12-29T19:39:27.055Z | gate | 4 | - | - | fail | - | - | - |
+| 2026-12-29T19:39:27.057Z | stop | - | - | - | completion-fix-failed | - | - | - |
+| 2026-12-29T19:41:29.529Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 26/8927/952292/104194 | 67.1s |
+| 2026-12-29T19:42:53.631Z | dispatch | 4 | fix | 5 | done | claude-sonnet-5-6 | 10/1687/215254/54792 | 80.6s |
+| 2026-12-29T19:43:28.232Z | gate | 4 | - | - | fail | - | - | - |
+| 2026-12-29T19:43:28.234Z | stop | - | - | - | completion-fix-failed | - | - | - |
+| 2026-12-29T19:51:39.658Z | dispatch | 4 | fix | 6 | done | claude-sonnet-5-6 | 10/3545/199531/37190 | 450.7s |
+| 2026-12-29T19:52:20.206Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T19:53:08.349Z | dispatch | 4 | risk-review | 6 | pass | claude-sonnet-5-6 | 12/7126/322399/114445 | 47.0s |
+| 2026-12-29T19:53:08.548Z | commit | 4 | - | 6 | committed | - | - | - |
+| 2026-12-29T19:54:11.761Z | completion | 4 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -62,9 +76,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 2 | committed |
 | 2 | 2 | committed |
 | 3 | 1 | committed |
-| 4 | 3 | committed |
+| 4 | 6 | committed |
 
-Stops: risk-review-failed, risk-review-failed
+Stops: risk-review-failed, risk-review-failed, completion-fix-failed, completion-fix-failed
 
 ## Decisions and deviations
 
@@ -115,12 +129,25 @@ Stops: risk-review-failed, risk-review-failed
 - Decision (fix a2): [auto] The useExpenseActions hook and the ExpenseButtons component stay in components/SharedExpenseDetail.tsx, because the Step's file list has no new hook or component file.
 - Decision (fix a3): [auto] `useExpenseActions` now holds only the open, deleted and notice state and `showDeleted`; `useExpenseDelete` returns `remove`, and `useExpenseSave` holds `refusedSave` and returns `save`.
 - Decision (fix a3): [auto] `ExpenseView`'s props are now a named `ExpenseViewProps` type, so the component stays under 60 lines with three hook calls.
+- Decision (fix a4): [auto] While an edit's split is as it was opened, the even preview shows the stored share amounts, and otherwise `checkDraft` orders the selected people as they are listed before both the preview and the payload.
+- Decision (fix a4): [auto] The new hook `hooks/useExpenseDraft.ts` holds the draft, errors, save error, unsaved-changes warning and submit handling, and the two buttons are a private `EditorButtons` component.
+- Decision (fix a4): [auto] `invalidExpense` now lives in `lib/expenseInput.ts`, and `wholeAmountsMessage`, `SUM_MISMATCH`, `sumCents` and the `FixedShare` type are each exported from one module.
+- Decision (fix a4): [auto] Each departed share row carries its stored currency, so switching the draft currency does not reformat it.
+- Deviation (fix a4): I added two tests without E2E ids to `e2e/correct-shared-expenses.spec.ts`, as findings 1 and 5 (the D19 note) asked, and changed no existing title or assertion.
+- Deviation (fix a4): The DESIGN-B7 note on `e2e/shared-money-design.spec.ts` is not fixed, because tightening it would change a locked guard's expected value.
+- Deviation (fix a4): The fixes touch files outside Step 4's list, including the new `hooks/useExpenseDraft.ts`, because the findings belong to Tasks 2 and 3.
+- Decision (fix a5): The fix is the pre-written completion-fix.patch, applied unchanged.
+- Decision (fix a5): The patch also adds two tests, for ticking a person again and for a money edit beside a departed share (D19), and changes no existing assertion.
+- Deviation (fix a5): The Step 4 notes in the packet say there is no hooks/ file, but the patch adds hooks/useExpenseDraft.ts, which the brief says is now in Step 4's Files.
+- Deviation (fix a5): The review's non-blocking note that DESIGN-B7 still allows lib/tripLedger.ts to call .expense.findMany( is not addressed.
+- Decision (fix a6): [auto] The hook takes its parameters as a Pick of SharedExpenseEditorProps instead of repeating their types, which keeps it at about 60 lines.
+- Decision (fix a6): [auto] EditorButtons became EditorFooter, which also renders the save error alert with the same markup and order, so the editor component is shorter.
 
 ## Totals
 
-- Events: 48
-- Wall time: 9h 55m 30s (first to last event)
+- Events: 62
+- Wall time: 10h 23m 12s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 520 | 424305 | 20206911 | 2937442 |
+| claude-sonnet-5-6 | 622 | 482965 | 24355932 | 3562341 |

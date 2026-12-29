@@ -170,24 +170,20 @@ function fieldErrors(
   return errors;
 }
 
-// Adds the refusal of an edit that departed shares do not allow, if there is one.
-function addFixedRefusal(
-  errors: DraftErrors,
+// The refusal of an edit that departed shares do not allow, if there is one.
+function fixedRefusal(
   next: ExpenseMoney,
   stored: SharedExpense,
   departed: SharedExpense["shares"],
-): boolean {
+): DraftErrors | null {
   const money = checkExpenseMoney(next, stored, next.shares);
-  if (money.ok) return false;
-  if (money.reason === "currency-fixed") {
-    errors.currency = fixedMessage(departed, stored.currency, money.reason);
-    return true;
-  }
-  if (money.reason === "below-fixed") {
-    errors.amount ??= fixedMessage(departed, stored.currency, money.reason);
-    return true;
-  }
-  return false;
+  if (money.ok) return null;
+  const { reason } = money;
+  if (reason !== "currency-fixed" && reason !== "below-fixed") return null;
+  const message = fixedMessage(departed, stored.currency, reason);
+  return reason === "currency-fixed"
+    ? { currency: message }
+    : { amount: message };
 }
 
 // The departed shares unchanged, then the current ones, if the money adds up.
@@ -311,7 +307,15 @@ export function checkDraft(
   const errors = fieldErrors(draft, amount, context, stored);
   if (stored && !unsentSplit) {
     const next = { amount, currency, shares: fixedShares };
-    if (addFixedRefusal(errors, next, stored, departed)) return invalid(errors);
+    const refusal = fixedRefusal(next, stored, departed);
+    // The currency refusal replaces a field error; the amount one does not.
+    if (refusal) {
+      return invalid({
+        ...errors,
+        ...refusal,
+        ...(errors.amount !== undefined && { amount: errors.amount }),
+      });
+    }
   }
   if (!unsentSplit) {
     const { split } = validateAttribution(
