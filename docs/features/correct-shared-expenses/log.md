@@ -75,6 +75,15 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T20:00:12.257Z | dispatch | 4 | risk-review | 7 | pass | claude-sonnet-5-6 | 12/4793/201152/53634 | 31.2s |
 | 2026-12-29T20:00:12.494Z | commit | 4 | - | 7 | committed | - | - | - |
 | 2026-12-29T20:01:15.685Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T20:03:11.532Z | dispatch | - | feature-review | 3 | fail | claude-sonnet-5-6 | 12/17492/675251/225836 | 115.1s |
+| 2026-12-29T20:03:11.535Z | stop | - | - | - | feature-review-failed | - | - | - |
+| 2026-12-29T20:10:05.875Z | dispatch | 4 | fix | 8 | done | claude-sonnet-5-6 | 12/5408/291444/57458 | 396.1s |
+| 2026-12-29T20:10:46.348Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T20:11:17.716Z | dispatch | 4 | risk-review | 8 | pass | claude-sonnet-5-6 | 14/4464/282056/68807 | 30.5s |
+| 2026-12-29T20:11:17.929Z | commit | 4 | - | 8 | committed | - | - | - |
+| 2026-12-29T20:12:16.360Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T20:15:07.385Z | dispatch | - | feature-review | 4 | pass | claude-sonnet-5-6 | 18/25160/1401028/234610 | 170.0s |
+| 2026-12-29T20:15:07.404Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -83,9 +92,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 2 | committed |
 | 2 | 2 | committed |
 | 3 | 1 | committed |
-| 4 | 7 | committed |
+| 4 | 8 | committed |
 
-Stops: risk-review-failed, risk-review-failed, completion-fix-failed, completion-fix-failed, feature-review-failed
+Stops: risk-review-failed, risk-review-failed, completion-fix-failed, completion-fix-failed, feature-review-failed, feature-review-failed
 
 ## Decisions and deviations
 
@@ -149,12 +158,43 @@ Stops: risk-review-failed, risk-review-failed, completion-fix-failed, completion
 - Deviation (fix a5): The review's non-blocking note that DESIGN-B7 still allows lib/tripLedger.ts to call .expense.findMany( is not addressed.
 - Decision (fix a6): [auto] The hook takes its parameters as a Pick of SharedExpenseEditorProps instead of repeating their types, which keeps it at about 60 lines.
 - Decision (fix a6): [auto] EditorButtons became EditorFooter, which also renders the save error alert with the same markup and order, so the editor component is shorter.
+- Decision (fix a8): [auto] The shared predicate is `isAmountTooFine(next, stored)`, which covers both the whole-unit test and the unchanged-stored-amount exception, so neither caller combines the two itself.
+- Decision (fix a8): [auto] The rule that shares must add up to the total was also written twice, in `checkExpenseMoney` and `validateExactSplit`, so both now use one private `addsUpTo` helper.
+- Decision (fix a8): [auto] `checkSplitChange` now compares departed shares with the existing `toCents` helper instead of its own rounding.
 
 ## Totals
 
-- Events: 69
-- Wall time: 10h 30m 16s (first to last event)
+- Events: 78
+- Wall time: 10h 44m 8s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 660 | 511600 | 25728716 | 3899776 |
+| claude-sonnet-5-6 | 716 | 564124 | 28378495 | 4486487 |
+
+## Completion
+
+### Summary
+
+Every member of a shared trip now sees a list of all its expenses and can edit or delete any of them; the app records who
+did it, and a deleted expense is kept in the database, marked, and left out of lists, balances and rates. Currencies with
+no cents (yen, won, dong) are recorded and split in whole units without converting stored values.
+
+### Verification
+
+Build and the slice's Playwright spec passed, every Step had a risk review, and the final feature review passed.
+
+### Manual checks pending
+
+- Apply the migration `20261230020000_add_expense_corrections` to production before merging (`npx prisma migrate deploy`).
+
+### Follow-ups
+
+- The split rounding rule as written in the spec can leave a part at -1 unit for a contrived tiny share with a negative
+  rounding difference.
+- A hand-made PATCH that changes another field and sends an amount like 1000.004 on a yen expense stores the sub-cent
+  fraction; the app's own forms never send it.
+- "Back to expenses" and the bottom bar stay usable while a delete is in flight; a late success can move the member back
+  to the list.
+- No test covers Cancel being disabled while a save is in flight.
+- The DESIGN-B7 structure test still allows `lib/tripLedger.ts` a read it no longer makes.
+- Existing yen, won or dong records that hold fractions keep today's calculation.
