@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { SharedTripState } from "@/hooks/useSharedTrip";
-import { TRIP_ERRORS } from "@/lib/tripErrors";
+import { leftMessage } from "@/lib/tripErrors";
 
 const NOT_LOADED = "This trip could not be loaded.";
 
@@ -38,12 +38,10 @@ export default function TripLoadState({
     );
   }
 
-  const code = state.reason === "removed" ? "not-a-member" : "trip-gone";
-
   return (
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-semibold">{heading}</h1>
-      <p role="alert">{TRIP_ERRORS[code].message}</p>
+      <p role="alert">{leftMessage(state.reason)}</p>
       <Link href="/" className="link self-start">
         Back to home
       </Link>

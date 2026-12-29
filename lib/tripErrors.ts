@@ -32,6 +32,21 @@ export const TRIP_ERRORS: Record<
   },
 };
 
+// How a failed request says this device is out of the trip, or null when it says
+// nothing about that. Takes any failure kind, including no reply at all.
+export function leavesTrip(failure: {
+  kind: "no-reply" | "server-error" | TripErrorCode;
+}): "removed" | "deleted" | null {
+  const { kind } = failure;
+  if (kind === "no-reply" || kind === "server-error") return null;
+  return TRIP_ERRORS[kind].leaves;
+}
+
+export function leftMessage(reason: "removed" | "deleted"): string {
+  const code = reason === "removed" ? "not-a-member" : "trip-gone";
+  return TRIP_ERRORS[code].message;
+}
+
 export function refuse(code: TripErrorCode): Response {
   const { error, status } = TRIP_ERRORS[code];
   return Response.json({ error, code }, { status });

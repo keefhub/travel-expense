@@ -6,9 +6,9 @@ import { useRef, useState, type FormEvent } from "react";
 // components/ManageParticipants.tsx and components/AttributionFields.tsx).
 import type { JSX } from "react";
 import { useRouter } from "next/navigation";
-import { getParticipants } from "@/lib/participants";
+import { loadParticipants } from "@/lib/participants";
 import type { TripViewer } from "@/lib/membership";
-import type { TripFailure, TripResult } from "@/lib/tripApi";
+import type { TripFailure } from "@/lib/tripApi";
 import type { ParticipantSummary, Trip } from "@/lib/types";
 import {
   TRIP_CREATOR_ID,
@@ -33,12 +33,6 @@ import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
 // The creator needs the local trip for its dates and currency.
 function canRecord(viewer: TripViewer): boolean {
   return viewer.role === "participant" || viewer.localTrip !== null;
-}
-
-function loadParticipants(
-  viewer: TripViewer
-): Promise<TripResult<ParticipantSummary[]>> {
-  return getParticipants(viewer.tripId, viewer.auth);
 }
 
 export default function SharedExpenseForm({

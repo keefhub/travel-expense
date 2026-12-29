@@ -8,7 +8,7 @@ import type { JSX } from "react";
 import { getParticipants } from "@/lib/participants";
 import type { TripViewer } from "@/lib/membership";
 import type { TripFailure, TripResult } from "@/lib/tripApi";
-import { TRIP_ERRORS } from "@/lib/tripErrors";
+import { leavesTrip } from "@/lib/tripErrors";
 import {
   TRIP_CREATOR_ID,
   buildAttributionOptions,
@@ -28,15 +28,6 @@ type DetailData = {
   participants: ParticipantSummary[];
 };
 
-// Whether a failure confirms that this device is out of the trip.
-function isOut({ kind }: TripFailure): boolean {
-  return (
-    kind !== "no-reply" &&
-    kind !== "server-error" &&
-    TRIP_ERRORS[kind].leaves !== null
-  );
-}
-
 // View-only for every field the expense was recorded with; only the payer and
 // the split can be changed here, by swapping AttributionFields in behind the
 // "Edit split" button and PATCHing those two things alone.
@@ -55,8 +46,10 @@ export default function SharedExpenseDetail({
       ]);
 
       // A confirmed refusal from either read wins; otherwise the expense's.
-      if (!participants.ok && isOut(participants.failure)) {
-        if (expense.ok || !isOut(expense.failure)) return participants;
+      if (!participants.ok && leavesTrip(participants.failure) !== null) {
+        if (expense.ok || leavesTrip(expense.failure) === null) {
+          return participants;
+        }
       }
       if (!expense.ok) return expense;
       if (!participants.ok) return participants;

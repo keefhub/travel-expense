@@ -1,0 +1,84 @@
+# Factory log: keep-trip-access
+
+Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE worker reports and completion.md. Do not edit.
+
+## Events
+
+| Time | Type | Step | Station | Attempt | Outcome | Model | Tokens in/out/cache read/cache write | Duration |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-29T01:24:30.845Z | dispatch | - | story-write | 1 | done | claude-sonnet-5-6 | 18/8345/399602/76435 | 55.1s |
+| 2026-12-29T02:18:11.830Z | dispatch | - | spec-write | 1 | done | claude-sonnet-5-6 | 32/45217/2214688/188245 | 284.8s |
+| 2026-12-29T02:20:30.670Z | dispatch | - | spec-verify | 1 | fail | claude-sonnet-5-6 | 16/22534/715982/180507 | 135.9s |
+| 2026-12-29T02:22:25.470Z | dispatch | - | spec-cold-read | 1 | fail | claude-sonnet-5-6 | 16/17807/408096/126927 | 113.8s |
+| 2026-12-29T02:22:58.382Z | dispatch | - | spec-revise | 1 | done | claude-sonnet-5-6 | 18/4849/565141/66164 | 31.7s |
+| 2026-12-29T02:23:56.616Z | dispatch | 1 | tests | 1 | done | claude-sonnet-5-6 | 12/5811/275803/43925 | 52.9s |
+| 2026-12-29T02:25:01.374Z | red | 1 | - | - | pass | - | - | - |
+| 2026-12-29T02:28:13.330Z | dispatch | 1 | implement | 1 | done | claude-sonnet-5-6 | 16/6297/425290/59606 | 191.1s |
+| 2026-12-29T02:29:31.217Z | gate | 1 | - | - | pass | - | - | - |
+| 2026-12-29T02:30:10.516Z | dispatch | 1 | risk-review | 1 | pass | claude-sonnet-5-6 | 16/5914/287598/57422 | 38.6s |
+| 2026-12-29T02:30:10.693Z | commit | 1 | - | 1 | committed | - | - | - |
+| 2026-12-29T02:32:55.686Z | dispatch | 2 | tests | 1 | done | claude-sonnet-5-6 | 20/21139/699995/90093 | 162.0s |
+| 2026-12-29T02:34:10.318Z | red | 2 | - | - | pass | - | - | - |
+| 2026-12-29T02:38:22.571Z | dispatch | 2 | implement | 1 | done | claude-sonnet-5-6 | 24/18093/884153/87746 | 251.6s |
+| 2026-12-29T02:39:28.800Z | gate | 2 | - | - | pass | - | - | - |
+| 2026-12-29T02:40:38.017Z | dispatch | 2 | risk-review | 1 | pass | claude-sonnet-5-6 | 18/9985/428290/68078 | 68.4s |
+| 2026-12-29T02:40:38.164Z | commit | 2 | - | 1 | committed | - | - | - |
+| 2026-12-29T02:42:25.872Z | dispatch | 3 | tests | 1 | done | claude-sonnet-5-6 | 18/13025/577957/78693 | 104.6s |
+| 2026-12-29T02:43:30.882Z | red | 3 | - | - | pass | - | - | - |
+| 2026-12-29T02:46:03.440Z | dispatch | 3 | implement | 1 | done | claude-sonnet-5-6 | 16/12656/494810/83688 | 152.0s |
+| 2026-12-29T02:47:04.846Z | gate | 3 | - | - | pass | - | - | - |
+| 2026-12-29T02:47:58.209Z | dispatch | 3 | risk-review | 1 | pass | claude-sonnet-5-6 | 16/7745/394630/78712 | 52.5s |
+| 2026-12-29T02:47:58.399Z | commit | 3 | - | 1 | committed | - | - | - |
+| 2026-12-29T02:48:53.166Z | dispatch | 4 | tests | 1 | done | claude-sonnet-5-6 | 16/5882/465859/64029 | 51.9s |
+| 2026-12-29T02:49:35.135Z | red | 4 | - | - | pass | - | - | - |
+| 2026-12-29T02:51:25.157Z | dispatch | 4 | implement | 1 | done | claude-sonnet-5-6 | 18/11135/703636/106235 | 109.2s |
+| 2026-12-29T02:52:14.210Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T02:52:46.602Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 10/4934/171188/80569 | 31.6s |
+| 2026-12-29T02:52:46.756Z | commit | 4 | - | 1 | committed | - | - | - |
+| 2026-12-29T02:53:26.547Z | completion | 4 | - | - | e2e-pass | - | - | - |
+
+## Steps
+
+| Step | Attempts | Outcome |
+| --- | --- | --- |
+| 1 | 1 | committed |
+| 2 | 1 | committed |
+| 3 | 1 | committed |
+| 4 | 1 | committed |
+
+## Decisions and deviations
+
+### Step 1
+
+- Decision (implement a1): [auto] requireTripCreator is built on requireTripMember, so both share one lookup order and a participant gets the uncoded 403.
+- Decision (implement a1): [auto] The participant DELETE route decides self-removal by comparing the guard's participantId with the target's id instead of comparing tokens.
+- Deviation (implement a1): The existing test in e2e/016-generate-shareable-trip-link.spec.ts, "the previous link's token is genuinely replaced after regeneration", failed once and then passed on rerun without any change. It reads the link text as soon as the regenerate response arrives, so it can run before the screen re-renders; I infer this is the cause and did not edit the test.
+
+### Step 2
+
+- Decision (implement a1): [auto] The hook and the join screen run each read inside its effect, and Retry re-runs it by bumping a counter, because the lint rule rejects calling an outside read function that sets state from an effect.
+- Decision (implement a1): [auto] useSharedTrip stores its state with the token it belongs to, so switching between trips shows loading instead of the previous trip's data.
+- Decision (implement a1): [auto] Only a successful write (setData) or a handled refusal overtakes a pending read; a failed write with no code leaves the pending read to land.
+- Decision (implement a1): [auto] tripRequest reports a reply body that is not valid JSON as server-error, and a connection that drops or times out while the body is read as no-reply.
+- Deviation (implement a1): In e2e/keep-trip-access.spec.ts, E2E-06's click on the "Add expense" link now uses exact: true. The name match ignores case, so while the trip screen was still loading it clicked the bottom bar's "Add Expense" link and saved a solo expense, and once loaded it matched both links. No title, assertion or expected value changed.
+
+### Step 3
+
+- Decision (implement a1): [auto] SharedExpenseForm and SharedExpenseDetail each render an inner component only when the screen is ready, and its form state is initialised once from the loaded data.
+- Decision (implement a1): [auto] ManageParticipants keeps a ref of the ids removed on this screen, so a slower second removal reply cannot bring an earlier removed name back.
+- Decision (implement a1): [auto] lib/participants.ts still re-exports the ParticipantAuth type, because lib/balances.ts and TripBalances.tsx are outside this step and still import it from there.
+- Deviation (implement a1): In E2E-20 the locator `page.getByRole("listitem")` became `page.getByRole("main").getByRole("listitem")`, with the expected count still 0, because the app-wide bottom navigation has four list items on every page and the test could not pass as written.
+
+### Step 4
+
+- Decision (implement a1): [auto] fetchTripBalances and settleBalance share one exported type, TripBalancesData, which replaces the two old result types.
+- Decision (implement a1): [auto] In REFERENCE.md I also added one note on the trip routes' refusal codes and corrected the route entries whose check order or responses Step 1 changed, so the file map does not contradict the code.
+
+## Totals
+
+- Events: 30
+- Wall time: 1h 28m 56s (first to last event)
+
+| Model | In | Out | Cache read | Cache write |
+| --- | --- | --- | --- | --- |
+| claude-sonnet-5-6 | 300 | 221368 | 10112718 | 1537074 |

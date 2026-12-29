@@ -7,7 +7,7 @@ import {
   resolveViewer,
   type TripViewer,
 } from "@/lib/membership";
-import { TRIP_ERRORS } from "@/lib/tripErrors";
+import { leavesTrip } from "@/lib/tripErrors";
 import type { TripFailure, TripResult } from "@/lib/tripApi";
 
 export type SharedTripState<T> =
@@ -15,6 +15,90 @@ export type SharedTripState<T> =
   | { status: "failed"; kind: TripFailure["kind"] }
   | { status: "out"; reason: "removed" | "deleted" }
   | { status: "ready"; viewer: TripViewer; data: T };
+
+// What a confirmed refusal does to the screen, or null when the failure says
+// nothing about whether this device still belongs to the trip.
+function stateAfterRefusal(
+  role: TripViewer["role"],
+  failure: TripFailure
+): SharedTripState<never> | null {
+  const reason = leavesTrip(failure);
+  if (reason === null) return null;
+  // A creator is never "removed": treat it as a server fault.
+  if (role === "creator" && reason === "removed") {
+    return { status: "failed", kind: "server-error" };
+  }
+  return { status: "out", reason };
+}
+
+// Shows a confirmed refusal and forgets a participant's entry. False when the
+// failure is not one.
+function actOnRefusal(
+  viewer: TripViewer,
+  failure: TripFailure,
+  show: (state: SharedTripState<never>) => void
+): boolean {
+  const next = stateAfterRefusal(viewer.role, failure);
+  if (next === null) return false;
+  if (viewer.role === "participant") {
+    forgetMembership(viewer.tripId, viewer.auth.token);
+  }
+  show(next);
+  return true;
+}
+
+// The screen's state, kept with its token so one trip's state is never shown for
+// another.
+function useTokenState<T>(token: string) {
+  const [snapshot, setSnapshot] = useState<{
+    token: string;
+    state: SharedTripState<T>;
+  }>({ token, state: { status: "loading" } });
+
+  const show = useCallback(
+    (state: SharedTripState<T>) => setSnapshot({ token, state }),
+    [token]
+  );
+  const replaceData = useCallback(
+    (data: T) =>
+      setSnapshot((previous) =>
+        previous.token === token && previous.state.status === "ready"
+          ? { token, state: { ...previous.state, data } }
+          : previous
+      ),
+    [token]
+  );
+  const state: SharedTripState<T> =
+    snapshot.token === token ? snapshot.state : { status: "loading" };
+
+  return { state, show, replaceData };
+}
+
+// Runs `read` at first, when it changes and on reload. `isNewest` turns false
+// once a later read, or `overtake`, has made this one's answer stale.
+function useNewestRead(
+  read: (isNewest: () => boolean) => Promise<void>
+): { reload(): void; overtake(): void } {
+  // Bumped to read again.
+  const [attempt, setAttempt] = useState(0);
+  // Counts reads and write answers: only the newest read may change anything.
+  const latestRef = useRef(0);
+
+  useEffect(() => {
+    const current = ++latestRef.current;
+    void read(() => current === latestRef.current);
+    return () => {
+      latestRef.current += 1;
+    };
+  }, [read, attempt]);
+
+  const reload = useCallback(() => setAttempt((count) => count + 1), []);
+  const overtake = useCallback(() => {
+    latestRef.current += 1;
+  }, []);
+
+  return { reload, overtake };
+}
 
 // The state of one screen of a shared trip. `load` and `accept` must be stable.
 export function useSharedTrip<T>(
@@ -28,46 +112,11 @@ export function useSharedTrip<T>(
   reportFailure(failure: TripFailure): boolean;
 } {
   const router = useRouter();
-  // Kept with its token, so one trip's state is never shown for another.
-  const [snapshot, setSnapshot] = useState<{
-    token: string;
-    state: SharedTripState<T>;
-  }>({ token, state: { status: "loading" } });
-  // Bumped to read again.
-  const [attempt, setAttempt] = useState(0);
-  // Counts reads and write answers: only the newest read may change anything.
-  const latestRef = useRef(0);
+  const { state, show, replaceData } = useTokenState<T>(token);
   const viewerRef = useRef<{ token: string; viewer: TripViewer } | null>(null);
 
-  // Acts on a confirmed refusal. False when the failure says nothing about
-  // whether this device still belongs to the trip.
-  const leave = useCallback(
-    (viewer: TripViewer, failure: TripFailure): boolean => {
-      const { kind } = failure;
-      if (kind === "no-reply" || kind === "server-error") return false;
-      const { leaves } = TRIP_ERRORS[kind];
-      if (leaves === null) return false;
-
-      if (viewer.role === "participant") {
-        forgetMembership(viewer.tripId, viewer.auth.token);
-        setSnapshot({ token, state: { status: "out", reason: leaves } });
-      } else if (leaves === "deleted") {
-        setSnapshot({ token, state: { status: "out", reason: leaves } });
-      } else {
-        // A creator is never "removed": treat it as a server fault.
-        setSnapshot({
-          token,
-          state: { status: "failed", kind: "server-error" },
-        });
-      }
-      return true;
-    },
-    [token]
-  );
-
-  useEffect(() => {
-    async function read() {
-      const current = ++latestRef.current;
+  const read = useCallback(
+    async (isNewest: () => boolean) => {
       const viewer = resolveViewer(token);
       if (viewer === null || (accept !== undefined && !accept(viewer))) {
         router.replace("/");
@@ -76,55 +125,37 @@ export function useSharedTrip<T>(
       viewerRef.current = { token, viewer };
 
       const result = await load(viewer);
-      if (current !== latestRef.current) return;
+      if (!isNewest()) return;
 
       if (result.ok) {
-        setSnapshot({
-          token,
-          state: { status: "ready", viewer, data: result.data },
-        });
-      } else if (!leave(viewer, result.failure)) {
-        setSnapshot({
-          token,
-          state: { status: "failed", kind: result.failure.kind },
-        });
+        show({ status: "ready", viewer, data: result.data });
+      } else if (!actOnRefusal(viewer, result.failure, show)) {
+        show({ status: "failed", kind: result.failure.kind });
       }
-    }
-
-    void read();
-    return () => {
-      latestRef.current += 1;
-    };
-  }, [token, load, accept, router, leave, attempt]);
-
-  const reload = useCallback(() => setAttempt((count) => count + 1), []);
+    },
+    [token, load, accept, router, show]
+  );
+  const { reload, overtake } = useNewestRead(read);
 
   const setData = useCallback(
     (data: T) => {
       if (viewerRef.current?.token !== token) return;
-      latestRef.current += 1;
-      setSnapshot((previous) =>
-        previous.token === token && previous.state.status === "ready"
-          ? { token, state: { ...previous.state, data } }
-          : previous
-      );
+      overtake();
+      replaceData(data);
     },
-    [token]
+    [token, overtake, replaceData]
   );
 
   const reportFailure = useCallback(
     (failure: TripFailure): boolean => {
       const known = viewerRef.current;
       if (known === null || known.token !== token) return false;
-      const handled = leave(known.viewer, failure);
-      if (handled) latestRef.current += 1;
+      const handled = actOnRefusal(known.viewer, failure, show);
+      if (handled) overtake();
       return handled;
     },
-    [token, leave]
+    [token, show, overtake]
   );
-
-  const state: SharedTripState<T> =
-    snapshot.token === token ? snapshot.state : { status: "loading" };
 
   return { state, reload, setData, reportFailure };
 }

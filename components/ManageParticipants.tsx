@@ -6,19 +6,11 @@ import { useRouter } from "next/navigation";
 // below is imported from "react" rather than referenced bare (same reason as
 // components/TripSwitcher.tsx).
 import type { JSX } from "react";
-import type { ParticipantSummary } from "@/lib/types";
-import { getParticipants, removeParticipant } from "@/lib/participants";
-import { forgetMembership, type TripViewer } from "@/lib/membership";
-import type { TripResult } from "@/lib/tripApi";
+import { loadParticipants, removeParticipant } from "@/lib/participants";
+import { forgetMembership } from "@/lib/membership";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import ConfirmParticipantAction from "@/components/ConfirmParticipantAction";
 import TripLoadState from "@/components/TripLoadState";
-
-function loadParticipants(
-  viewer: TripViewer
-): Promise<TripResult<ParticipantSummary[]>> {
-  return getParticipants(viewer.tripId, viewer.auth);
-}
 
 export default function ManageParticipants({
   token,
@@ -38,6 +30,9 @@ export default function ManageParticipants({
   const [actionError, setActionError] = useState<string | null>(null);
   // Every id removed here, so a slower second reply cannot bring one back.
   const removedRef = useRef(new Set<string>());
+  // Ids with a removal in flight: a second tap must not send another DELETE,
+  // which would answer "not-a-member" to someone who has just left.
+  const pendingRef = useRef(new Set<string>());
 
   if (state.status !== "ready") {
     return (
@@ -50,12 +45,15 @@ export default function ManageParticipants({
   async function handleConfirm() {
     if (confirmTarget === null) return;
     const removedId = confirmTarget.id;
+    if (pendingRef.current.has(removedId)) return;
+    pendingRef.current.add(removedId);
 
     const result = await removeParticipant(
       viewer.tripId,
       removedId,
       viewer.auth
     );
+    pendingRef.current.delete(removedId);
     setConfirmTarget(null);
 
     if (!result.ok) {
