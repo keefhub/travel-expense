@@ -53,6 +53,22 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T12:07:48.874Z | dispatch | 5 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/11990/541264/142376 | 77.8s |
 | 2026-12-29T12:07:49.096Z | commit | 5 | - | 2 | committed | - | - | - |
 | 2026-12-29T12:08:26.368Z | completion | 5 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T12:10:48.168Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 10/21536/450869/214590 | 140.8s |
+| 2026-12-29T12:10:48.172Z | completion | 5 | - | - | review-fix | - | - | - |
+| 2026-12-29T12:18:36.610Z | dispatch | 5 | fix | 3 | done | claude-sonnet-5-6 | 16/8243/476063/67404 | 467.5s |
+| 2026-12-29T12:25:47.348Z | gate | 5 | - | - | fail | - | - | - |
+| 2026-12-29T12:25:47.349Z | stop | - | - | - | completion-fix-failed | - | - | - |
+| 2026-12-29T12:27:58.530Z | dispatch | - | spec-revise | 3 | done | claude-sonnet-5-6 | 36/12374/1353211/111954 | 92.6s |
+| 2026-12-29T12:34:56.970Z | dispatch | 5 | fix | 4 | done | claude-sonnet-5-6 | 10/830/183890/1554 | 5.7s |
+| 2026-12-29T12:41:57.522Z | gate | 5 | - | - | fail | - | - | - |
+| 2026-12-29T12:41:57.525Z | stop | - | - | - | completion-fix-failed | - | - | - |
+| 2026-12-29T12:49:25.826Z | dispatch | 5 | fix | 5 | done | claude-sonnet-5-6 | 10/1728/201727/38746 | 434.6s |
+| 2026-12-29T12:56:49.360Z | gate | 5 | - | - | pass | - | - | - |
+| 2026-12-29T12:57:33.085Z | dispatch | 5 | risk-review | 5 | pass | claude-sonnet-5-6 | 18/6695/435684/94027 | 42.9s |
+| 2026-12-29T12:57:33.262Z | commit | 5 | - | 5 | committed | - | - | - |
+| 2026-12-29T12:58:13.174Z | completion | 5 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T13:00:14.813Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 16/18557/1203404/244728 | 120.5s |
+| 2026-12-29T13:00:14.819Z | completion | 5 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -62,9 +78,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2 | 1 | committed |
 | 3 | 1 | committed |
 | 4 | 2 | committed |
-| 5 | 2 | committed |
+| 5 | 5 | committed |
 
-Stops: task-failed-twice
+Stops: task-failed-twice, completion-fix-failed, completion-fix-failed
 
 ## Decisions and deviations
 
@@ -113,12 +129,39 @@ Stops: task-failed-twice
 - Deviation (fix a2): The Step says E2E-09 in warn-before-affecting-friends loses its [guard] marker, but the title keeps it: removing it changes the title line, which the gate fails because the Step's Tests line does not name E2E-09. The test is no longer a guard in substance, since it asserts the new no-reply behaviour.
 - Deviation (fix a2): Several restored titles now describe the old behaviour (for example E2E-01 says a new trip deletes the shared trip), while their bodies assert that nothing is deleted.
 - Deviation (fix a2): The first attempt also retitled older tests that the gate did not flag, in e2e/016-generate-shareable-trip-link.spec.ts, e2e/safety-batch-acceptance.spec.ts (E2E-ACC-08 and E2E-ACC-28), e2e/safety-batch-design.spec.ts (DESIGN-B7), e2e/safety-batch-thermos-b3.spec.ts and e2e/safety-batch-thermos-b4.spec.ts. I left these as they were because they were outside the findings, so a reviewer should check them.
+- Decision (fix a3): [auto] The shared summary function is `summaryOf` in `lib/trip.ts`, so `createSharedTrip` does not have to import it from `lib/membership.ts`.
+- Decision (fix a3): [auto] `TripScreenRows` takes a `rowClassName`, so each caller keeps its own container and row borders.
+- Deviation (fix a3): The fourth blocking finding is not fixed: `E2E-09` keeps its `[guard]` title, against the Step 5 note, because I may not change a test's title and the gate rejects an added title whose id the Step does not name.
+- Deviation (fix a3): `components/TripScreenRows.tsx` is a new file that Step 5's Files do not list; the review finding asked for one shared component.
+- Deviation (fix a3): I left the other review notes unchanged: `memories/repo/slices/data.md` and `domain.md` still name deleted functions and are outside the Step's Files, and the three behaviour notes (the old link to a deleted trip, a late reply pulling the user to the new trip, and the switcher listing a forgotten trip until the next navigation) are not blocking.
+- Decision (fix a4): [auto] I kept the previous attempt's TripScreenRows component, which takes shareToken, role and rowClassName, so each caller keeps its own container and row classes.
+- Deviation (fix a4): The test in e2e/warn-before-affecting-friends.spec.ts is retitled to 'E2E-09: without the server no trip is created and the solo data stays', as the orchestrator ruled, with no assertion changed.
+- Deviation (fix a4): The non-blocking review notes were left as they are, including the stale entries in memories/repo/slices/data.md and domain.md.
 
 ## Totals
 
-- Events: 47
-- Wall time: 2h 40m 34s (first to last event)
+- Events: 63
+- Wall time: 3h 32m 23s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 512 | 436037 | 20785644 | 2609649 |
+| claude-sonnet-5-6 | 628 | 506000 | 25090492 | 3382652 |
+
+## Completion
+
+### Summary
+A new trip is now created as a shared trip with its share link, and creating one deletes nothing on the device. The
+creator opens it from a trip page and records expenses without a solo trip. Navigation, switching and reset work
+around any trip the device holds.
+
+### Verification
+Build passes; `e2e/start-a-shared-trip.spec.ts` 46/46; the final feature review passes (second round).
+
+### Manual checks pending
+None.
+
+### Follow-ups
+- A device whose only entry is the old link to a deleted trip has no visible control to /trip/new.
+- No test covers a 403 `not-a-member` reply keeping a created-trip entry (the code is correct).
+- No screen deletes a shared trip until goal B.
+- A reply arriving after the traveller left the form still navigates to the new trip.
