@@ -24,7 +24,11 @@ export default function ConfirmSettleBalance({
   const [error, setError] = useState<string | null>(null);
 
   function handleSettle() {
-    const result = validateSettlementAmount(amountInput, line.amount);
+    const result = validateSettlementAmount(
+      amountInput,
+      line.amount,
+      tripCurrency
+    );
     if (!result.valid) {
       setError(result.error);
       return;

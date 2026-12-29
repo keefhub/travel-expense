@@ -3,7 +3,7 @@ import type {
   SharedExpenseShare,
   TripMembers,
 } from "@/lib/types";
-import { isWholeUnitCurrency } from "@/lib/money";
+import { isWholeUnitCurrency, spreadUnits } from "@/lib/money";
 import { UNNAMED_CREATOR } from "@/lib/names";
 import {
   REPLY_TIMEOUT_MS,
@@ -73,11 +73,13 @@ export function remainingAmount(
 }
 
 // Whether a new split may replace the stored one: every departed share must be
-// carried unchanged, and everyone else named must still be on the trip.
+// carried unchanged, and everyone else named must still be on the trip. The
+// stored payer may stay, though departed.
 export function checkSplitChange(
   departed: { participantId: string; amount: number }[],
   change: SplitChange,
-  currentIds: string[]
+  currentIds: string[],
+  storedPayerId: string | null = null
 ): { ok: true } | { ok: false; reason: "members-changed" } {
   const refused = { ok: false, reason: "members-changed" } as const;
   const current = new Set(currentIds);
@@ -91,7 +93,10 @@ export function checkSplitChange(
         Math.round(s.amount * 100) === Math.round(stored.amount * 100)
     )
   );
-  if (!carried || !isCurrent(change.payerParticipantId)) return refused;
+  const payerAllowed =
+    isCurrent(change.payerParticipantId) ||
+    change.payerParticipantId === storedPayerId;
+  if (!carried || !payerAllowed) return refused;
 
   const known = change.shares.every(
     (s) =>
@@ -101,13 +106,74 @@ export function checkSplitChange(
   return known ? { ok: true } : refused;
 }
 
-// Integer units divided evenly, one extra each to the last ones.
-function spreadUnits(total: number, count: number): number[] {
-  const base = Math.floor(total / count);
-  const extra = total - base * count;
-  return Array.from({ length: count }, (_, index) =>
-    index < count - extra ? base : base + 1
+export interface ExpenseMoney {
+  amount: number;
+  currency: string;
+  shares: ShareInput[];
+}
+
+export type ExpenseMoneyRefusal =
+  | "currency-fixed"
+  | "below-fixed"
+  | "whole-amount"
+  | "whole-share"
+  | "sum";
+
+const toCents = (amount: number): number => Math.round(amount * 100);
+
+const sumCents = (shares: ShareInput[]): number =>
+  shares.reduce((sum, share) => sum + toCents(share.amount), 0);
+
+// The same amount, currency and shares, by person and cents.
+function sameMoney(a: ExpenseMoney, b: ExpenseMoney): boolean {
+  const key = ({ shares }: ExpenseMoney) =>
+    shares
+      .map((s) => `${s.participantId ?? TRIP_CREATOR_ID}:${toCents(s.amount)}`)
+      .sort()
+      .join();
+  return (
+    toCents(a.amount) === toCents(b.amount) &&
+    a.currency === b.currency &&
+    key(a) === key(b)
   );
+}
+
+// The one home of the money rule. `fixed` holds the shares of people who have
+// left, and `stored` is null for a new expense.
+export function checkExpenseMoney(
+  next: ExpenseMoney,
+  stored: ExpenseMoney | null,
+  fixed: ShareInput[]
+): { ok: true } | { ok: false; reason: ExpenseMoneyRefusal } {
+  const refuse = (reason: ExpenseMoneyRefusal) =>
+    ({ ok: false, reason }) as const;
+  if (stored !== null && sameMoney(next, stored)) return { ok: true };
+
+  if (fixed.length > 0 && stored !== null && next.currency !== stored.currency) {
+    return refuse("currency-fixed");
+  }
+  if (toCents(next.amount) < sumCents(fixed)) return refuse("below-fixed");
+
+  if (isWholeUnitCurrency(next.currency)) {
+    const amountKept =
+      stored !== null &&
+      next.amount === stored.amount &&
+      next.currency === stored.currency;
+    if (!Number.isInteger(next.amount) && !amountKept) {
+      return refuse("whole-amount");
+    }
+    const fixedIds = new Set(fixed.map((s) => s.participantId));
+    const fractions = next.shares.filter(
+      (s) => !fixedIds.has(s.participantId) && !Number.isInteger(s.amount)
+    ).length;
+    // What the others divide may itself hold a fraction; one share carries it.
+    const allowed = (toCents(next.amount) - sumCents(fixed)) % 100 === 0 ? 0 : 1;
+    if (fractions > allowed) return refuse("whole-share");
+  }
+
+  return sumCents(next.shares) === toCents(next.amount)
+    ? { ok: true }
+    : refuse("sum");
 }
 
 // In whole units for a whole-unit currency (a fraction of the total goes to the
@@ -225,6 +291,7 @@ export interface CreateSharedExpensePayload {
   description?: string;
   payerParticipantId: string | null;
   shares: ShareInput[];
+  evenSplit?: boolean;
 }
 
 async function expenseRequest(

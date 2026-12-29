@@ -3,6 +3,7 @@ import type {
   BalanceLine,
   TripBalancesResult,
 } from "@/lib/types";
+import { amountProblem, apportion, isWholeUnitCurrency } from "@/lib/money";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import {
   REPLY_TIMEOUT_MS,
@@ -22,6 +23,7 @@ export interface BalanceExpenseInput {
     amount: number;
     departed?: boolean; // the person has left the trip
   }[];
+  wholeUnits?: boolean; // netted in whole units of a whole-unit trip currency
 }
 
 export interface BalanceSettlementInput {
@@ -30,12 +32,47 @@ export interface BalanceSettlementInput {
   amount: number; // trip-currency; a settlement is never expressed in another currency
 }
 
+type Converted = { shareCents: number[]; creditCents: number };
+
+// With every share departed, nobody can take a remainder, so the payer is
+// credited only what those shares add up to.
+function withCredit(
+  expense: BalanceExpenseInput,
+  shareCents: number[],
+  convertedTotalCents: number
+): Converted {
+  const allDeparted =
+    expense.shares.length > 0 && expense.shares.every((s) => s.departed);
+  const creditCents = allDeparted
+    ? shareCents.reduce((sum, cents) => sum + cents, 0)
+    : convertedTotalCents;
+  return { shareCents, creditCents };
+}
+
+// The same in whole units of the trip currency.
+function convertInWholeUnits(
+  expense: BalanceExpenseInput,
+  rate: number
+): Converted {
+  const total = Math.round(expense.amount * rate);
+  const units = apportion(
+    expense.shares.map((s) => ({ amount: s.amount, fixed: s.departed })),
+    expense.amount,
+    total
+  );
+  return withCredit(
+    expense,
+    units.map((unit) => unit * 100),
+    total * 100
+  );
+}
+
 // One expense in trip-currency cents: what each share owes, in share order, and
 // what the payer is credited.
 function convertExpense(
   expense: BalanceExpenseInput,
   rate: number
-): { shareCents: number[]; creditCents: number } {
+): Converted {
   const convertedTotalCents = Math.round(expense.amount * rate * 100);
   const originalTotalCents = Math.round(expense.amount * 100);
 
@@ -61,14 +98,7 @@ function convertExpense(
     shareCents[remainderIndex] = convertedTotalCents - othersCents;
   }
 
-  // With every share departed, nobody can take a remainder, so the payer is
-  // credited only what those shares add up to.
-  const allDeparted = expense.shares.length > 0 && remainderIndex === -1;
-  const creditCents = allDeparted
-    ? shareCents.reduce((sum, cents) => sum + cents, 0)
-    : convertedTotalCents;
-
-  return { shareCents, creditCents };
+  return withCredit(expense, shareCents, convertedTotalCents);
 }
 
 // The order balance lines are listed in.
@@ -149,7 +179,11 @@ export function getTripBalances(
       expense.currency === tripCurrency
         ? 1
         : rates.find((r) => r.currency === expense.currency)!.rate;
-    const { creditCents, shareCents } = convertExpense(expense, rate);
+    const convert =
+      expense.wholeUnits && isWholeUnitCurrency(tripCurrency)
+        ? convertInWholeUnits
+        : convertExpense;
+    const { creditCents, shareCents } = convert(expense, rate);
 
     const payerId = expense.payerId ?? TRIP_CREATOR_ID;
     addNet(payerId, expense.payerName, creditCents);
@@ -176,11 +210,23 @@ export type PaymentDecision =
   | { ok: true; action: "record" | "repeat" }
   | { ok: false; reason: "key-reused" | "balance-changed" };
 
+// In a whole-unit currency a payment with a fraction must be exactly what is owed.
+function fractionProblem(
+  amount: number,
+  outstandingCents: number,
+  currency: string
+): string | null {
+  return Math.round(amount * 100) === outstandingCents
+    ? null
+    : amountProblem(amount, currency);
+}
+
 // `stored` is the settlement already holding the request's retry key.
 export function decidePayment(
   payment: BalanceSettlementInput,
   stored: BalanceSettlementInput | null,
-  balances: TripBalancesResult
+  balances: TripBalancesResult,
+  currency: string
 ): PaymentDecision {
   const amountCents = Math.round(payment.amount * 100);
 
@@ -202,7 +248,8 @@ export function decidePayment(
   const outstandingCents =
     line === undefined ? 0 : Math.round(line.amount * 100);
 
-  return amountCents > outstandingCents
+  return amountCents > outstandingCents ||
+    fractionProblem(payment.amount, outstandingCents, currency) !== null
     ? { ok: false, reason: "balance-changed" }
     : { ok: true, action: "record" };
 }
@@ -228,7 +275,8 @@ export type SettlementAmountValidation =
 
 export function validateSettlementAmount(
   amountInput: string,
-  outstandingAmount: number
+  outstandingAmount: number,
+  currency: string
 ): SettlementAmountValidation {
   const trimmed = amountInput.trim();
   const amount = Number(trimmed);
@@ -237,12 +285,16 @@ export function validateSettlementAmount(
     return { valid: false, error: "Enter a valid amount greater than zero." };
   }
 
-  if (Math.round(amount * 100) > Math.round(outstandingAmount * 100)) {
+  const outstandingCents = Math.round(outstandingAmount * 100);
+  if (Math.round(amount * 100) > outstandingCents) {
     return {
       valid: false,
       error: "This amount is more than the outstanding balance.",
     };
   }
+
+  const problem = fractionProblem(amount, outstandingCents, currency);
+  if (problem !== null) return { valid: false, error: problem };
 
   return { valid: true, amount };
 }

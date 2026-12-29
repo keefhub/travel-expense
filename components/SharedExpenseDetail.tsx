@@ -17,6 +17,7 @@ import {
   updateSharedExpenseAttribution,
   partitionShares,
   remainingAmount,
+  calculateEvenSplit,
   type AttributionOption,
   type SplitChange,
   type SplitMethod,
@@ -350,8 +351,9 @@ function useSplitEditor(
   return {
     fields: {
       options,
+      payerOptions: options,
       currency: expense.currency,
-      totalAmount: remainder,
+      evenAmounts: calculateEvenSplit(remainder, selectedIds, expense.currency),
       fixedShares: departed,
       payerId,
       onPayerChange,

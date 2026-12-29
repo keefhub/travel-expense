@@ -5,7 +5,6 @@
 // components/ManageParticipants.tsx and components/TripSwitcher.tsx).
 import type { JSX } from "react";
 import type { AttributionOption, SplitMethod } from "@/lib/sharedExpenses";
-import { calculateEvenSplit } from "@/lib/sharedExpenses";
 import Field from "@/components/Field";
 import { formatAmount } from "@/lib/money";
 
@@ -18,16 +17,18 @@ const SHARE_ROW =
   "flex min-h-14 items-center justify-between gap-3 border-b border-(--border) py-1.5 last:border-b-0 last:pb-0";
 
 // Fully controlled: payerId, splitMethod, selectedIds and exactAmounts are all
-// owned by the parent (components/SharedExpenseForm.tsx / SharedExpenseDetail.tsx)
+// owned by the parent (components/SharedExpenseEditor.tsx / SharedExpenseDetail.tsx)
 // and only ever changed through the callbacks below, so this component holds no
-// state of its own. Even-split amounts are never stored either; they are computed
-// fresh on every render, which is why switching split method cannot show a stale
-// amount.
+// state of its own. The parent computes the even-split amounts from the same
+// values on every render, so switching split method cannot show a stale amount.
 export default function AttributionFields(props: {
+  // Who can share the expense, and who can be picked as its payer.
   options: AttributionOption[];
-  // The expense's currency: how amounts are divided and written.
+  payerOptions: AttributionOption[];
+  // The expense's currency: how amounts are written.
   currency: string;
-  totalAmount: number;
+  // What each selected person owes when the split is even.
+  evenAmounts: Record<string, number>;
   payerId: string;
   onPayerChange: (id: string) => void;
   splitMethod: SplitMethod;
@@ -37,14 +38,9 @@ export default function AttributionFields(props: {
   exactAmounts: Record<string, string>;
   onExactAmountsChange: (amounts: Record<string, string>) => void;
   error?: string;
-  // Shares that cannot change; totalAmount is then what they leave.
+  // Shares that cannot change.
   fixedShares?: { name: string; amount: number }[];
 }): JSX.Element {
-  const evenAmounts =
-    props.splitMethod === "even"
-      ? calculateEvenSplit(props.totalAmount, props.selectedIds, props.currency)
-      : {};
-
   function toggle(id: string, checked: boolean) {
     props.onSelectedIdsChange(
       checked ? [...props.selectedIds, id] : props.selectedIds.filter((other) => other !== id),
@@ -60,7 +56,7 @@ export default function AttributionFields(props: {
             value={props.payerId}
             onChange={(e) => props.onPayerChange(e.target.value)}
           >
-            {props.options.map((option) => (
+            {props.payerOptions.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.name}
               </option>
@@ -102,7 +98,7 @@ export default function AttributionFields(props: {
                 {option.name}
               </label>
               {checked && props.splitMethod === "even" && (
-                <span className="shrink-0 font-mono">{formatAmount(evenAmounts[option.id], props.currency)}</span>
+                <span className="shrink-0 font-mono">{formatAmount(props.evenAmounts[option.id], props.currency)}</span>
               )}
               {checked && props.splitMethod === "exact" && (
                 <input

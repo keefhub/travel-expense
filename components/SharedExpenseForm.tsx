@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare (same reason as
 // components/ManageParticipants.tsx and components/AttributionFields.tsx).
@@ -11,26 +11,18 @@ import { loadTrip, type TripViewer } from "@/lib/membership";
 import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
 import type { SharedTripDetails, Trip, TripMembers } from "@/lib/types";
 import {
-  TRIP_CREATOR_ID,
   buildAttributionOptions,
-  validateAttribution,
-  toSharesPayload,
   createSharedExpense,
-  type SplitMethod,
+  type CreateSharedExpensePayload,
 } from "@/lib/sharedExpenses";
+import { checkDraft, newDraft } from "@/lib/expenseDraft";
 import { getAllCategories } from "@/lib/categories";
 import { localToday } from "@/lib/localDate";
-import {
-  getInitialExpenseFormValues,
-  validateExpenseForm,
-  type ExpenseFormValues,
-} from "@/lib/expenses";
-import AttributionFields from "@/components/AttributionFields";
-import ExpenseFields from "@/components/ExpenseFields";
+import SharedExpenseEditor, {
+  type SaveOutcome,
+} from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
-import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
-import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
 function loadEntry(
   viewer: TripViewer
@@ -84,83 +76,14 @@ function ExpenseEntry({
   const router = useRouter();
 
   const [options] = useState(() => buildAttributionOptions(members));
-  // The snapshot isDirty is measured against. It already holds the trip
-  // currency, so an untouched form is not dirty.
-  const [initialValues] = useState(() =>
-    getInitialExpenseFormValues(trip, localToday())
+  const [initialDraft] = useState(() =>
+    newDraft(trip, localToday(), viewer.optionId, options)
   );
-  const [values, setValues] = useState<ExpenseFormValues>(initialValues);
-  const [payerId, setPayerId] = useState(viewer.optionId);
-  const [splitMethod, setSplitMethod] = useState<SplitMethod>("even");
-  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    options.map((o) => o.id)
-  );
-  const [exactAmounts, setExactAmounts] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<
-    Partial<Record<keyof ExpenseFormValues, string>>
-  >({});
-  const [splitError, setSplitError] = useState<string | undefined>(undefined);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const { pending, run } = useSubmitOnce();
+  const categoryNames = getAllCategories().map((c) => c.name);
 
-  // Tracks the seven base fields only, exactly as components/ExpenseForm.tsx
-  // tracks its own seven — attribution selections are not part of this check.
-  const isDirty = JSON.stringify(values) !== JSON.stringify(initialValues);
-  useUnsavedChangesWarning(isDirty);
-
-  function handleSplitMethodChange(method: SplitMethod) {
-    setSplitMethod(method);
-    if (method === "exact") setExactAmounts({});
-  }
-
-  async function save(): Promise<"done" | "again"> {
-    const categoryNames = getAllCategories().map((c) => c.name);
-    const { errors: fieldErrors } = validateExpenseForm(
-      values,
-      { startDate: trip.startDate, endDate: trip.endDate },
-      categoryNames
-    );
-
-    const totalAmount = Number(values.amount.trim());
-    const { errors: attributionErrors } = validateAttribution(
-      selectedIds,
-      splitMethod,
-      totalAmount,
-      exactAmounts
-    );
-
-    if (
-      Object.keys(fieldErrors).length > 0 ||
-      attributionErrors.split !== undefined
-    ) {
-      setErrors(fieldErrors);
-      setSplitError(attributionErrors.split);
-      setSaveError(null);
-      return "again";
-    }
-
-    setErrors({});
-    setSplitError(undefined);
-
-    const trimmedDescription = values.description.trim();
-    const payload = {
-      amount: totalAmount,
-      currency: values.currency,
-      category: values.category,
-      date: values.date,
-      paymentMethod: values.paymentMethod,
-      location: values.location,
-      ...(trimmedDescription !== "" ? { description: trimmedDescription } : {}),
-      payerParticipantId: payerId === TRIP_CREATOR_ID ? null : payerId,
-      shares: toSharesPayload(
-        selectedIds,
-        splitMethod,
-        totalAmount,
-        exactAmounts,
-        values.currency
-      ),
-    };
-
+  async function save(
+    payload: CreateSharedExpensePayload
+  ): Promise<SaveOutcome> {
     const result = await createSharedExpense(
       viewer.tripId,
       payload,
@@ -168,56 +91,26 @@ function ExpenseEntry({
     );
 
     if (!result.ok) {
-      if (!reportFailure(result.failure)) {
-        setSaveError(result.failure.message);
-      }
-      return "again";
+      const handled = reportFailure(result.failure);
+      return { saved: false, message: handled ? null : result.failure.message };
     }
 
     router.push(`/trips/${token}/expenses/${result.data.id}`);
-    return "done";
-  }
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    run(save);
+    return { saved: true };
   }
 
   return (
-    <form onSubmit={handleSubmit} className="page">
+    <SharedExpenseEditor
+      initialDraft={initialDraft}
+      options={options}
+      payerOptions={options}
+      trip={trip}
+      categoryNames={categoryNames}
+      check={(draft) => checkDraft(draft, { trip, categoryNames, options })}
+      submitLabel="Save expense"
+      onSave={save}
+    >
       <h1 className="page-title">Record an expense</h1>
-
-      <ExpenseFields
-        values={values}
-        onChange={setValues}
-        errors={errors}
-        categoryNames={getAllCategories().map((c) => c.name)}
-      />
-
-      <AttributionFields
-        options={options}
-        currency={values.currency}
-        totalAmount={Number(values.amount.trim()) || 0}
-        payerId={payerId}
-        onPayerChange={setPayerId}
-        splitMethod={splitMethod}
-        onSplitMethodChange={handleSplitMethodChange}
-        selectedIds={selectedIds}
-        onSelectedIdsChange={setSelectedIds}
-        exactAmounts={exactAmounts}
-        onExactAmountsChange={setExactAmounts}
-        error={splitError}
-      />
-
-      {saveError && (
-        <p role="alert" className="notice notice-danger">
-          {saveError}
-        </p>
-      )}
-
-      <button type="submit" className="btn-primary" disabled={pending}>
-        Save expense
-      </button>
-    </form>
+    </SharedExpenseEditor>
   );
 }

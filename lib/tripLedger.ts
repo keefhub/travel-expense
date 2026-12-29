@@ -83,6 +83,7 @@ export async function loadTripBalances(
     currency: expense.currency,
     payerId: expense.payerParticipantIdSnapshot,
     payerName: expense.payerName,
+    wholeUnits: expense.wholeUnits,
     shares: expense.shares.map((share) => ({
       id: share.participantIdSnapshot,
       name: share.name,

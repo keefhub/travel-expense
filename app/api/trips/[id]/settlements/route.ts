@@ -81,7 +81,12 @@ export async function POST(
 
       let balances = await loadTripBalances(tx, trip);
 
-      const decision = decidePayment(payment, stored, balances);
+      const decision = decidePayment(
+        payment,
+        stored,
+        balances,
+        trip.currency
+      );
       if (!decision.ok) {
         return decision.reason === "key-reused"
           ? invalidSettlement()

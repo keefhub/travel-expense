@@ -1,0 +1,306 @@
+// What a shared expense form holds, its checks, and what it sends.
+import {
+  getInitialExpenseFormValues,
+  validateExpenseForm,
+  type ExpenseFormValues,
+} from "@/lib/expenses";
+import { amountProblem, formatAmount, formatMoney } from "@/lib/money";
+import {
+  TRIP_CREATOR_ID,
+  calculateEvenSplit,
+  checkExpenseMoney,
+  partitionShares,
+  remainingAmount,
+  toSharesPayload,
+  validateAttribution,
+  type AttributionOption,
+  type CreateSharedExpensePayload,
+  type ShareInput,
+  type SplitMethod,
+} from "@/lib/sharedExpenses";
+import type { SharedExpense, Trip } from "@/lib/types";
+
+export interface ExpenseDraft extends ExpenseFormValues {
+  payerId: string;
+  splitMethod: SplitMethod;
+  selectedIds: string[];
+  exactAmounts: Record<string, string>;
+}
+
+export type DraftErrors = Partial<
+  Record<keyof ExpenseFormValues | "split", string>
+>;
+
+// A split left as it was is not sent.
+export type EditExpensePayload = Omit<
+  CreateSharedExpensePayload,
+  "shares" | "evenSplit" | "description"
+> & {
+  description: string;
+  shares?: ShareInput[];
+  evenSplit?: boolean;
+  version: number;
+};
+
+export type DraftCheck<Payload> = {
+  evenAmounts: Record<string, number>;
+} & ({ ok: true; payload: Payload } | { ok: false; errors: DraftErrors });
+
+export interface DraftContext {
+  trip: { startDate: string; endDate: string };
+  categoryNames: string[];
+  options: AttributionOption[];
+}
+
+export function newDraft(
+  trip: Pick<Trip, "currency">,
+  today: string,
+  payerId: string,
+  options: AttributionOption[],
+): ExpenseDraft {
+  return {
+    ...getInitialExpenseFormValues(trip, today),
+    payerId,
+    splitMethod: "even",
+    selectedIds: options.map((o) => o.id),
+    exactAmounts: {},
+  };
+}
+
+export function draftOf(
+  expense: SharedExpense,
+  options: AttributionOption[],
+): ExpenseDraft {
+  const { current } = partitionShares(expense.shares, options);
+  const amounts = new Map(
+    current.map((s) => [s.participantId ?? TRIP_CREATOR_ID, s.amount]),
+  );
+  const selectedIds = options.map((o) => o.id).filter((id) => amounts.has(id));
+
+  return {
+    amount: formatAmount(expense.amount, expense.currency),
+    currency: expense.currency,
+    category: expense.category,
+    date: expense.date,
+    paymentMethod: expense.paymentMethod,
+    location: expense.location,
+    description: expense.description ?? "",
+    payerId: expense.payerParticipantId ?? TRIP_CREATOR_ID,
+    splitMethod: expense.evenSplit ? "even" : "exact",
+    selectedIds,
+    exactAmounts: Object.fromEntries(
+      selectedIds.map((id) => [
+        id,
+        formatAmount(amounts.get(id)!, expense.currency),
+      ]),
+    ),
+  };
+}
+
+function sameSplit(a: ExpenseDraft, b: ExpenseDraft): boolean {
+  const key = (draft: ExpenseDraft) =>
+    JSON.stringify([
+      draft.amount,
+      draft.currency,
+      draft.splitMethod,
+      [...draft.selectedIds].sort(),
+      Object.entries(draft.exactAmounts).sort(),
+    ]);
+  return key(a) === key(b);
+}
+
+// Why departed shares keep the amount or the currency where it is.
+function fixedMessage(
+  departed: SharedExpense["shares"],
+  currency: string,
+  reason: "currency-fixed" | "below-fixed",
+): string {
+  const total = departed.reduce(
+    (sum, s) => sum + Math.round(s.amount * 100),
+    0,
+  );
+  return [
+    ...departed.map(
+      (s) =>
+        `The share of ${s.name} stays at ${formatMoney(s.amount, currency)}.`,
+    ),
+    reason === "below-fixed"
+      ? `The amount cannot be less than ${formatMoney(total / 100, currency)}.`
+      : "The currency cannot change.",
+  ].join(" ");
+}
+
+// The form's field checks, then the whole-unit rule on an amount they accept.
+function fieldErrors(
+  draft: ExpenseDraft,
+  amount: number,
+  { trip, categoryNames }: DraftContext,
+  stored: SharedExpense | undefined,
+): DraftErrors {
+  const errors: DraftErrors = validateExpenseForm(
+    draft,
+    trip,
+    categoryNames,
+  ).errors;
+  const amountKept =
+    stored?.amount === amount && stored?.currency === draft.currency;
+  if (errors.amount === undefined && !amountKept) {
+    const problem = amountProblem(amount, draft.currency);
+    if (problem !== null) errors.amount = problem;
+  }
+  return errors;
+}
+
+// Adds the refusal of an edit that departed shares do not allow, if there is one.
+function addFixedRefusal(
+  errors: DraftErrors,
+  next: { amount: number; currency: string; shares: ShareInput[] },
+  stored: SharedExpense,
+  departed: SharedExpense["shares"],
+): boolean {
+  const money = checkExpenseMoney(next, stored, next.shares);
+  if (money.ok) return false;
+  if (money.reason === "currency-fixed") {
+    errors.currency = fixedMessage(departed, stored.currency, money.reason);
+    return true;
+  }
+  if (money.reason === "below-fixed") {
+    errors.amount ??= fixedMessage(departed, stored.currency, money.reason);
+    return true;
+  }
+  return false;
+}
+
+// The departed shares unchanged, then the current ones, if the money adds up.
+function buildShares(
+  draft: ExpenseDraft,
+  amount: number,
+  fixedShares: ShareInput[],
+  stored: SharedExpense | undefined,
+): { ok: true; shares: ShareInput[] } | { ok: false; error: string } {
+  const { currency } = draft;
+  const shares = [
+    ...fixedShares,
+    ...toSharesPayload(
+      draft.selectedIds,
+      draft.splitMethod,
+      remainingAmount(amount || 0, fixedShares),
+      draft.exactAmounts,
+      currency,
+    ),
+  ];
+  const money = checkExpenseMoney(
+    { amount, currency, shares },
+    stored ?? null,
+    fixedShares,
+  );
+  if (money.ok) return { ok: true, shares };
+  return {
+    ok: false,
+    error:
+      money.reason === "whole-share"
+        ? `${currency} amounts are whole numbers.`
+        : "The amounts must add up to the total.",
+  };
+}
+
+// What a draft that passed its checks sends.
+function buildPayload(
+  draft: ExpenseDraft,
+  amount: number,
+  fixedShares: ShareInput[],
+  stored: SharedExpense | undefined,
+  unsentSplit: boolean,
+):
+  | { ok: true; payload: CreateSharedExpensePayload | EditExpensePayload }
+  | { ok: false; error: string } {
+  const fields = {
+    amount,
+    currency: draft.currency,
+    category: draft.category,
+    date: draft.date,
+    paymentMethod: draft.paymentMethod,
+    location: draft.location,
+    payerParticipantId:
+      draft.payerId === TRIP_CREATOR_ID ? null : draft.payerId,
+  };
+  const description = draft.description.trim();
+  if (stored && unsentSplit) {
+    return {
+      ok: true,
+      payload: { ...fields, description, version: stored.version },
+    };
+  }
+
+  const built = buildShares(draft, amount, fixedShares, stored);
+  if (!built.ok) return built;
+  const split = {
+    shares: built.shares,
+    evenSplit: draft.splitMethod === "even",
+  };
+  return {
+    ok: true,
+    payload: stored
+      ? { ...fields, ...split, description, version: stored.version }
+      : { ...fields, ...split, ...(description !== "" ? { description } : {}) },
+  };
+}
+
+export function checkDraft(
+  draft: ExpenseDraft,
+  context: DraftContext,
+): DraftCheck<CreateSharedExpensePayload>;
+export function checkDraft(
+  draft: ExpenseDraft,
+  context: DraftContext & { stored: SharedExpense },
+): DraftCheck<EditExpensePayload>;
+export function checkDraft(
+  draft: ExpenseDraft,
+  context: DraftContext & { stored?: SharedExpense },
+): DraftCheck<CreateSharedExpensePayload | EditExpensePayload> {
+  const { options, stored } = context;
+  const seed = stored ? draftOf(stored, options) : null;
+  const departed = stored
+    ? partitionShares(stored.shares, options).departed
+    : [];
+  const fixedShares = departed.map(({ participantId, amount: share }) => ({
+    participantId,
+    amount: share,
+  }));
+  // The stored amount may be finer than the two decimals its input shows.
+  const amount =
+    stored && draft.amount === seed!.amount
+      ? stored.amount
+      : Number(draft.amount.trim());
+  const remainder = remainingAmount(amount || 0, departed);
+  const { splitMethod, selectedIds, exactAmounts, currency } = draft;
+  const evenAmounts =
+    splitMethod === "even"
+      ? calculateEvenSplit(Math.max(remainder, 0), selectedIds, currency)
+      : {};
+  const invalid = (errors: DraftErrors) =>
+    ({ ok: false, errors, evenAmounts }) as const;
+
+  const errors = fieldErrors(draft, amount, context, stored);
+  const unsentSplit = seed !== null && sameSplit(draft, seed);
+  if (stored && !unsentSplit) {
+    const next = { amount, currency, shares: fixedShares };
+    if (addFixedRefusal(errors, next, stored, departed)) return invalid(errors);
+  }
+  if (!unsentSplit) {
+    const { split } = validateAttribution(
+      selectedIds,
+      splitMethod,
+      remainder,
+      exactAmounts,
+      departed.length > 0 && remainder === 0,
+    ).errors;
+    if (split !== undefined) errors.split = split;
+  }
+  if (Object.keys(errors).length > 0) return invalid(errors);
+
+  const built = buildPayload(draft, amount, fixedShares, stored, unsentSplit);
+  return built.ok
+    ? { ok: true, payload: built.payload, evenAmounts }
+    : invalid({ split: built.error });
+}
