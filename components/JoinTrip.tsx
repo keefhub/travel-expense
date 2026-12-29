@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import JoinedTripSummary from "@/components/JoinedTripSummary";
 import TripLoadState from "@/components/TripLoadState";
@@ -9,6 +9,7 @@ import { getJoinedTrips, getSharedTripLink } from "@/lib/storage";
 import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
 import { resolveViewer } from "@/lib/membership";
 import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import { TRIP_ERRORS } from "@/lib/tripErrors";
 
 type ViewState =
@@ -25,8 +26,7 @@ export default function JoinTrip({ token }: { token: string }) {
   const [nameError, setNameError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
-  const [isPending, setIsPending] = useState(false);
-  const inFlightRef = useRef(false);
+  const { pending, run } = useSubmitOnce();
   const resolveLink = useCallback(
     async (isNewest: () => boolean) => {
       // A device that already holds this trip is sent to it, never joined again.
@@ -67,39 +67,32 @@ export default function JoinTrip({ token }: { token: string }) {
   );
   const { reload } = useNewestRead(resolveLink);
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    setIsPending(true);
-
-    const validation = validateJoinName(name);
-    if (validation.error) {
-      setNameError(validation.error);
-      setSubmitError(null);
-      inFlightRef.current = false;
-      setIsPending(false);
-      return;
-    }
-
-    setNameError(null);
-    try {
-      const result = await joinTrip(token, name);
-      if (result.ok) {
-        setView({ status: "joined", joinedTrip: result.data.joined });
-        if (!result.data.persisted) {
-          setStorageWarning(
-            "This device could not remember that you joined. If you leave this page, use the link again to rejoin."
-          );
-        }
-      } else {
-        setSubmitError(result.failure.message);
+    run(async () => {
+      const validation = validateJoinName(name);
+      if (validation.error) {
+        setNameError(validation.error);
+        setSubmitError(null);
+        return "again";
       }
-    } finally {
-      inFlightRef.current = false;
-      setIsPending(false);
-    }
+
+      setNameError(null);
+      const result = await joinTrip(token, name);
+      if (!result.ok) {
+        setSubmitError(result.failure.message);
+        return "again";
+      }
+
+      setView({ status: "joined", joinedTrip: result.data.joined });
+      if (!result.data.persisted) {
+        setStorageWarning(
+          "This device could not remember that you joined. If you leave this page, use the link again to rejoin."
+        );
+      }
+      return "done";
+    });
   }
 
   if (view.status === "loading") {
@@ -150,7 +143,7 @@ export default function JoinTrip({ token }: { token: string }) {
           <button
             type="submit"
             className="btn-primary"
-            disabled={isPending}
+            disabled={pending}
           >
             Join
           </button>

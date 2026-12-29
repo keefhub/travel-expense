@@ -1,9 +1,8 @@
 import { db } from "@/lib/db";
 import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
+import type { ShareInput } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
-
-type ShareInput = { participantId: string | null; amount: number };
 
 export async function POST(
   request: Request,
