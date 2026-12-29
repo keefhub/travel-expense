@@ -1,7 +1,7 @@
 # Create A Trip As A Shared Trip — Feature Specification
 
 > Story: [story.md](story.md). Impact: [impact.md](impact.md). Design: docs/requirements/shared-money-design.md.
-> Version 2 · 2026-12-29
+> Version 3 · 2026-12-29
 
 ## 1. Scenarios
 
@@ -25,7 +25,7 @@ The story's Gherkin scenarios are the acceptance criteria. They are not copied h
 | Refreshing mid-form loses unsaved input | E2E-42 |
 | Opening the app returns to a trip I created | E2E-20 |
 | A server problem on the trip page does not lose the creator's access | E2E-08, E2E-09 |
-| A new traveller adds an expense from the navigation | E2E-16, E2E-21, E2E-22, E2E-27, E2E-44 |
+| A new traveller adds an expense from the navigation | E2E-16, E2E-21, E2E-22, E2E-27, E2E-44, E2E-46 |
 | A new traveller opens Settings without a solo trip | E2E-23, E2E-45 |
 | The share link is usable on a narrow phone | E2E-14, E2E-15 |
 | Resetting app data keeps access to shared trips | E2E-24, E2E-26 |
@@ -52,6 +52,7 @@ The story's Gherkin scenarios are the acceptance criteria. They are not copied h
 - D17 — Reset keeps created trips, says so, and names no trip as deleted when there is no solo trip. [auto]
 - D18 — Trips created in two tabs are both kept; "already set up in another tab" goes. [auto]
 - D19 — `/settings` no longer redirects: it shows the theme control and "Reset app data" on any device, one holding no trip included, as the design rules. [auto]
+- D20 — The bottom bar follows a trip saved without a change of address. Until setup navigates to the new trip, `/` announces its save through React context; that signal is removed with the solo setup, its only user. [auto]
 
 ## 3. Contract
 
@@ -105,6 +106,7 @@ The two reset texts for a solo trip, the joined-trips sentence and both button l
 - `lib/tripScreens.ts`: `TripScreen = "balances" | "participants"`; `TRIP_SCREENS: Record<TripScreen, { path; label: { creator: string | null; participant: string | null } }>`. The trip page and `ShareTripLink` build their links from it.
 - `lib/money.ts` (imports nothing): `isWholeUnitCurrency(currency)` (JPY, KRW, VND), `formatAmount(amount, currency)` (two decimals, none for a whole number of those three), `formatMoney` (code in front).
 - `hooks/useStoredOnce.ts`: `useStoredOnce<T>(read: () => T): T | undefined`, undefined on the server and at first paint.
+- Until Step 5 only (D20), in the same file: `StoredChangesProvider`, which wraps the switcher, the page and the bar in `app/layout.tsx` and holds a save count in React state; `useAnnounceStoredChange(): () => void`, called by `/` once setup has saved; `useStoredChanges(): void`, which re-renders the bar on each announcement.
 - `hooks/useUnsavedChangesWarning.ts`: `useUnsavedChangesWarning(isDirty, options?: { links?: boolean })`; `links` defaults to true.
 - `components/ShareLinkPanel.tsx`: the link, copy and regenerate, taken out of `ShareTripLink`; tells its owner the new link.
 - `components/SharedTripHome.tsx`: the trip page, used by `SharedTripView` and `JoinTrip`.
@@ -165,6 +167,7 @@ No migration, dependency or environment variable. No file under `components/` or
 | E2E-43 | Same destination and dates | e2e | two tabs on the empty setup form | create J in the first, then in the second | the second reaches its trip with no "already set up"; two `createdTrips` entries |
 | E2E-44 | Expense from navigation | e2e | old link device, solo trip | open `/expenses/new` [guard] | address `/trips/<linkToken>/expenses/new` |
 | E2E-45 | Settings | e2e | empty device | open `/settings` | stays `/settings`; theme control and "Reset app data" shown |
+| E2E-46 | Expense from navigation | e2e | empty device | open `/`, fill J's four fields, then "Start tracking"; no other navigation or reload | before the press no "Categories" link. After it, until Step 5: stays `/`, "Categories" shown. From Step 5: address `/trips/<token>`, "Home" links it, "Add Expense" links `/trips/<token>/expenses/new`, no "Categories" link |
 
 ## 8. Steps
 
@@ -243,7 +246,7 @@ No migration, dependency or environment variable. No file under `components/` or
 
 ### Step 4 — The app opens, navigates, switches and resets around any held trip
 
-- **Tests:** E2E-20, E2E-21, E2E-22, E2E-23, E2E-24, E2E-25, E2E-26, E2E-27, E2E-44, E2E-45
+- **Tests:** E2E-20, E2E-21, E2E-22, E2E-23, E2E-24, E2E-25, E2E-26, E2E-27, E2E-44, E2E-45, E2E-46
 - **Depends on:** Step 3
 - **Files:**
   - add `hooks/useStoredOnce.ts`
@@ -255,14 +258,15 @@ No migration, dependency or environment variable. No file under `components/` or
   - change `app/page.tsx`
   - change `app/settings/page.tsx`
   - change `app/expenses/new/page.tsx`
+  - change `app/layout.tsx`
   - change `e2e/start-a-shared-trip.spec.ts`
   - change `e2e/reliable-expense-entry.spec.ts`
 - **Risk:** high — reset must keep every access.
 - **Verify:**
-  - `npx playwright test e2e/start-a-shared-trip.spec.ts -g "E2E-2[0-7]:|E2E-44:|E2E-45:"` → 10 passed
+  - `npx playwright test e2e/start-a-shared-trip.spec.ts -g "E2E-2[0-7]:|E2E-4[4-6]:"` → 11 passed
   - `npx playwright test e2e/009-dashboard-show-more.spec.ts e2e/010-categories.spec.ts e2e/018-switch-between-multiple-trips.spec.ts e2e/redesign.spec.ts e2e/reliable-expense-entry.spec.ts e2e/safety-batch-thermos-b3.spec.ts e2e/safety-batch-thermos-b4.spec.ts e2e/warn-before-affecting-friends.spec.ts e2e/safety-batch-acceptance.spec.ts --grep-invert "E2E-ACC-2[67]" --workers=1` → all passed
 - **Stop-if:** none.
-- **Notes:** Test titles start `E2E-nn:`, any `[guard]` after the colon. The solo setup form on `/` keeps working as today until Step 5, "Show the trip" included: `app/page.tsx` keeps the trip the form hands back in its own state, over the value `useStoredOnce` read. `useStoredOnce` replaces the hand-made stores of the pages changed here and the switcher's mount flag. In `reliable-expense-entry` E2E-02 only the address after "Home" changes, to the trip's page.
+- **Notes:** Test titles start `E2E-nn:`, any `[guard]` after the colon. The solo setup form on `/` keeps working as today until Step 5, "Show the trip" included: `app/page.tsx` keeps the trip the form hands back in its own state, over the value `useStoredOnce` read. `useStoredOnce` replaces the hand-made stores of the pages changed here and the switcher's mount flag. In `reliable-expense-entry` E2E-02 only the address after "Home" changes, to the trip's page. The bar learns of the save on `/` through the context of D20: no module-level listeners or counters, no window or storage events, no reload, no DOM changes by hand. E2E-46 is titled `E2E-46: finishing setup on the opening screen updates the bottom bar at once`, which stays true in Step 5.
 
 ### Step 5 — Trip setup creates a shared trip and deletes nothing
 
@@ -277,6 +281,9 @@ No migration, dependency or environment variable. No file under `components/` or
   - remove `components/NewTripConfirm.tsx`
   - change `app/page.tsx`
   - change `app/trip/new/page.tsx`
+  - change `app/layout.tsx`
+  - change `components/BottomNav.tsx`
+  - change `hooks/useStoredOnce.ts`
   - change `e2e/start-a-shared-trip.spec.ts`
   - change `e2e/016-generate-shareable-trip-link.spec.ts`
   - change `e2e/warn-before-affecting-friends.spec.ts`
@@ -291,11 +298,19 @@ No migration, dependency or environment variable. No file under `components/` or
   - change `REFERENCE.md`
 - **Risk:** high — stores the only proof that someone is a trip's creator, and removes the deleting path.
 - **Verify:**
-  - `npx playwright test e2e/start-a-shared-trip.spec.ts -g "E2E-28|E2E-29|E2E-30|E2E-31|E2E-32|E2E-33|E2E-34|E2E-35|E2E-36|E2E-37|E2E-38|E2E-39|E2E-40|E2E-41|E2E-42|E2E-43"` → 16 passed
+  - `npx playwright test e2e/start-a-shared-trip.spec.ts -g "E2E-28|E2E-29|E2E-30|E2E-31|E2E-32|E2E-33|E2E-34|E2E-35|E2E-36|E2E-37|E2E-38|E2E-39|E2E-40|E2E-41|E2E-42|E2E-43|E2E-46"` → 17 passed
   - `npx playwright test --workers=1` → all passed
 - **Stop-if:** an older test fails for a behaviour other than: a new trip deleting or asking first, "already set up", setup creating a shared trip instead of a solo one, `/trip/new`'s heading, or the `clearSharedTripLink` boundary.
 - **Notes:**
   - Test titles start `E2E-nn:`, any `[guard]` after the colon.
   - Delete `submitTripSetup`, `submitNewTrip`, their messages and result types, `deleteSharedTrip` and `clearSharedTripLink`. The form keeps its `submit` prop, defaulting to `createSharedTrip`, and both pages go to `/trips/<token>` on `saved`.
   - Older tests are rewritten in place, none removed: each keeps its title id and its condition (server error, abort, no answer, double tap, broken storage, link stored meanwhile) and asserts the new behaviour, that creating deletes nothing and old trip and solo data stay. In `E2E-ACC-03` the trip is deleted by the API; in `E2E-ACC-04` the creator's failures are on `GET /api/trips/[id]`. `E2E-09 [guard]` of `warn-before-affecting-friends` can no longer create offline: it asserts the no-reply sentence and unchanged solo data, without `[guard]`. In the design test, B7 expects no file to name `clearSharedTripLink`.
+  - E2E-46, written in Step 4, is changed in place to its "From Step 5" expectation and keeps its title; it is in this Step's Verify and is not removed or weakened. The change of address now re-renders the bar, so `StoredChangesProvider`, `useAnnounceStoredChange` and `useStoredChanges` are deleted (D20).
+  - `/trip/new` shows the form also on a device whose only entry is the old link to a deleted trip, where `/` leads to "This trip is no longer available.": it never redirects to the home entry.
   - Standing documents: `features/OVERVIEW.md` §1 and §2, `README.md` and `REFERENCE.md` say that new trips are shared and server-backed and add to the device's trips, that solo trips stay local, and that there is an API and a database. `REFERENCE.md` also lists the new modules and the `createdTrips` key and drops the removed ones.
+
+## Version history
+
+| Version | Date | What changed |
+| --- | --- | --- |
+| 3 | 2026-12-29 | After Step 4 was blocked: D20, the temporary shared piece and row E2E-46 for the bottom bar after setup on `/`; Step 4 gains `app/layout.tsx` and the row; Step 5 rewrites that test for the shared setup, removes the signal and keeps `/trip/new` reachable |

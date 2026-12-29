@@ -41,6 +41,7 @@
 | `components/ResetAppDataConfirm.tsx` | change | opened | `/settings` | New wording |
 | `app/page.tsx` | change | opened | — | Opens the home entry |
 | `app/trip/new/page.tsx` | change | opened | — | Form at once |
+| `app/layout.tsx` | change | opened | every page | Wraps the shell in the save signal (D20), removed in Step 5 |
 | `app/settings/page.tsx` | change | opened | — | No redirect; shows on any device |
 | `app/expenses/new/page.tsx` | change | opened | — | Sends to the home entry |
 | `app/api/trips/route.ts` | change | opened | `generateShareLink`, older specs | `readBody`, `parseTripInput` |
