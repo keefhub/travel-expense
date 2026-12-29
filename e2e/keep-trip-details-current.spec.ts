@@ -911,6 +911,28 @@ test("E2E-35: a rate save that fails keeps the typed value", async ({ page, requ
   expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
 });
 
+test("a rate save in flight locks the currency and the rate", async ({ page, request }) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  await openRates(page, trip, sam);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/trips/${trip.id}${RATES}`, async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.fallback();
+  });
+  const currencySelect = page.getByLabel("Currency", { exact: true });
+
+  await rateField(page).fill("150");
+  await saveRateButton(page).click();
+  await expect(currencySelect).toBeDisabled();
+  await expect(rateField(page)).toBeDisabled();
+
+  release();
+  await expect(page.getByText(RATE_SAVED)).toBeVisible();
+  await expect(currencySelect).toBeEnabled();
+  await expect(rateField(page)).toBeEnabled();
+});
+
 test("E2E-36: a rates screen that cannot load offers Retry", async ({ page, request }) => {
   const { trip, sam } = await tripWithUsdDinner(request);
   await seedSam(page, trip, sam);
