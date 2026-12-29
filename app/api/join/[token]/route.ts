@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { readBody, readText } from "@/lib/requestBody";
+import { cleanName } from "@/lib/names";
+import { readBody } from "@/lib/requestBody";
 import { toTripSummary } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 
@@ -47,18 +48,16 @@ export async function POST(
       return refuse("link-invalid");
     }
 
-    const name = readText(body.name);
+    const name = cleanName(body.name);
 
     if (name === null) {
       return Response.json({ error: "Enter your name to join." }, { status: 400 });
     }
 
-    const trimmedName = name.slice(0, 50);
-
     const participant = await db.participant.create({
       data: {
         tripId: trip.id,
-        name: trimmedName,
+        name,
         participantToken: crypto.randomUUID(),
       },
     });

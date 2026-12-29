@@ -84,7 +84,7 @@ Existing, with the role they keep:
 - B7: The name `clearSharedTripLink` appears in no file of `app/`, `components/`, `hooks/` and `lib/`.
 - B8: Every `route.ts` under `app/api/trips/[id]/` and `app/api/join/membership/` names `x-creator-token`, `requireTripMember` or `requireTripCreator`.
 - B9: In `app/`, `components/`, `hooks/` and `lib/`, the number 999999999, with or without `_` or `,` between its digits, appears only in `lib/expenses.ts`.
-- B10: `prisma/migrations/` holds the seven existing migration folders and at most one more, `20261229000000_add_settlement_retry_key`, whose SQL has no `DROP`, `DELETE`, `UPDATE`, `TRUNCATE`, `RENAME` or `SET NOT NULL`.
+- B10: `prisma/migrations/` holds the seven existing migration folders, and the SQL of `20261229000000_add_settlement_retry_key`, where it exists, has no `DROP`, `DELETE`, `UPDATE`, `TRUNCATE`, `RENAME` or `SET NOT NULL`.
 - B11: `package.json` names `next` and `eslint-config-next` at one same exact version, with no range sign.
 - B12: None of `lib/tripErrors.ts`, `lib/tripApi.ts`, `lib/tripAccess.ts`, `lib/tripLock.ts`, `lib/tripLedger.ts`, `lib/paymentRetry.ts` and `lib/localDate.ts`, where it exists, imports `lib/storage` or `react`.
 

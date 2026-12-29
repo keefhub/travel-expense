@@ -60,6 +60,12 @@ export interface ParticipantSummary {
   name: string;
 }
 
+// Everyone on a trip. `participants` never holds the creator.
+export interface TripMembers {
+  participants: ParticipantSummary[];
+  creatorName: string | null; // null = the creator has not given a name
+}
+
 export interface SharedExpenseShare {
   participantId: string | null; // null = the trip creator
   name: string; // snapshot at attribution time; survives participant removal

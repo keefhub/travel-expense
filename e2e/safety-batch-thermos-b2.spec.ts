@@ -1,8 +1,5 @@
-import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { test, expect, type APIRequestContext } from "@playwright/test";
-import { PrismaNeon } from "@prisma/adapter-neon";
-import { PrismaClient } from "@prisma/client";
+import { localDatabase } from "./support/database";
 
 const TRIP = {
   destinationCountry: "Singapore",
@@ -133,17 +130,6 @@ test("Settle stays disabled while the balances reload after a changed balance", 
 
 // The API cannot store two departed rows for one person, so the second row is
 // written straight to the database, which must be a local one.
-async function localDatabase(): Promise<PrismaClient> {
-  const connectionString = process.env.DATABASE_URL ?? "";
-  const host = URL.parse(connectionString)?.hostname;
-  expect(
-    host === "localhost" || host === "127.0.0.1",
-    "DATABASE_URL must be on localhost or 127.0.0.1"
-  ).toBe(true);
-  await import(pathToFileURL(path.resolve(".github/cicd/local-postgres.mjs")).href);
-  return new PrismaClient({ adapter: new PrismaNeon({ connectionString }) });
-}
-
 test("a split with two departed rows for one person cannot be changed", async ({ request }) => {
   const trip = await createTrip(request);
   const ana = await join(request, trip, "Ana");

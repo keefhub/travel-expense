@@ -1,4 +1,5 @@
 import type { SharedTripSummary, JoinedTrip } from "@/lib/types";
+import { cleanName } from "@/lib/names";
 import { getJoinedTrips, saveJoinedTrips } from "@/lib/storage";
 import {
   REPLY_TIMEOUT_MS,
@@ -14,7 +15,7 @@ export function findJoinedTrip(
 }
 
 export function validateJoinName(name: string): { error?: string } {
-  if (name.trim() === "") {
+  if (cleanName(name) === null) {
     return { error: "Enter your name to join." };
   }
   return {};
@@ -45,7 +46,8 @@ export async function joinTrip(
     shareToken: token,
     participantId: data.participantId,
     participantToken: data.participantToken,
-    participantName: name.trim().slice(0, 50),
+    // The server has accepted the name, so it cleans to the one it stored.
+    participantName: cleanName(name) ?? "",
     trip: data.trip,
   };
 

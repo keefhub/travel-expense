@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { cleanName } from "@/lib/names";
 import { readBody } from "@/lib/requestBody";
 import { parseTripInput } from "@/lib/tripInput";
 
@@ -16,6 +17,14 @@ export async function POST(request: Request): Promise<Response> {
 
     if (input === null || typeof currency !== "string") return invalidTrip();
 
+    // Optional: a caller that sends no name makes a trip with an unnamed creator.
+    const sentName = body.creatorName !== undefined;
+    const creatorName = cleanName(body.creatorName);
+
+    if (sentName && creatorName === null) {
+      return Response.json({ error: "Enter your name." }, { status: 400 });
+    }
+
     const shareToken = crypto.randomUUID();
     const creatorToken = crypto.randomUUID();
 
@@ -25,6 +34,18 @@ export async function POST(request: Request): Promise<Response> {
         currency,
         shareToken,
         creatorToken,
+        // The creator's record. Its token is never sent to anyone.
+        ...(creatorName !== null
+          ? {
+              participants: {
+                create: {
+                  name: creatorName,
+                  isCreator: true,
+                  participantToken: crypto.randomUUID(),
+                },
+              },
+            }
+          : {}),
       },
     });
 

@@ -20,6 +20,7 @@ model Trip {
   expenses           Expense[]
   exchangeRates      ExchangeRate[]
   settlements        Settlement[]
+  formerMembers      FormerMember[]
 }
 
 model Participant {
@@ -28,10 +29,20 @@ model Participant {
   trip             Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
   name             String
   participantToken String   @unique
+  isCreator        Boolean  @default(false) // the creator's record: it only holds a name
   createdAt        DateTime @default(now())
   @@index([tripId])
   expensesPaid     Expense[]      @relation("ExpensePayer")
   expenseShares    ExpenseShare[] @relation("ExpenseShareParticipant")
+}
+
+// Someone who left a trip, kept so that what they are on can still name them.
+model FormerMember {
+  participantId String @id
+  tripId        String
+  trip          Trip   @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  name          String
+  @@index([tripId])
 }
 
 model Expense {
