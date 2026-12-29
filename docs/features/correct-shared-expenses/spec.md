@@ -1,7 +1,7 @@
 # List, Edit And Delete Shared Expenses — Feature Specification
 
 > Story: [story.md](story.md). Impact: [impact.md](impact.md). Design: docs/requirements/shared-money-design.md.
-> Version 2 · 2026-12-29
+> Version 3 · 2026-12-29
 
 ## 1. Scenarios
 
@@ -299,8 +299,9 @@ In `e2e/correct-shared-expenses.spec.ts`. Trip **U**: currency USD, 2026-03-01 t
   - change `e2e/correct-shared-expenses.spec.ts`
   - change `e2e/support/sharedTrips.ts`
   - change `REFERENCE.md`
+  - change `components/SharedExpenseEditor.tsx`
 - **Risk:** high — removes money from a group's balances.
 - **Verify:**
   - `npx playwright test e2e/correct-shared-expenses.spec.ts -g "E2E-3[2-8]"` → 7 passed
 - **Stop-if:** a deleted expense still counts in balances or rates, or no longer fixes the trip currency.
-- **Notes:** `REFERENCE.md` describes the list route and page, the `PATCH`/`DELETE` routes, the new modules and columns, and the whole-unit rule, replacing its "Edit split" and split-only `PATCH` text.
+- **Notes:** `REFERENCE.md` describes the list route and page, the `PATCH`/`DELETE` routes, the new modules and columns, and the whole-unit rule, replacing its "Edit split" and split-only `PATCH` text. The editor's draft, errors, save error, unsaved-changes warning and submit handling may move into a `useExpenseDraft` hook to keep the component short; it stays unexported in `components/SharedExpenseEditor.tsx`, with no `hooks/` file (the design lists none), and `REFERENCE.md` says so.
