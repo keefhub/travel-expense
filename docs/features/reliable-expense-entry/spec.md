@@ -130,9 +130,34 @@ No stored shape, key or table changes.
 - **Stop-if:** `useSubmitOnce` reopens after a task that answered `"done"`
 - **Notes:** `REFERENCE.md` gains `lib/localDate.ts`, the limit and its refusal code, and both forms' use of `localToday` and `useSubmitOnce`, in the lines that describe those files.
 
+### Step 4 — thermos fix (Q4): One double-tap guard on the join screen, and one share input type
+
+- **Tests:** none
+- **Depends on:** Step 3
+- **Files:**
+  - change `components/JoinTrip.tsx`
+  - change `app/api/trips/[id]/expenses/route.ts`
+  - change `REFERENCE.md`
+- **Risk:** high — the guard stops a double tap from joining a member twice.
+- **Verify:**
+  - `npm run typecheck` → passes
+  - `npm run lint:new` → passes
+  - `npx playwright test e2e/reliable-expense-entry.spec.ts e2e/017-join-a-shared-trip-via-link.spec.ts e2e/keep-trip-access.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/018-switch-between-multiple-trips.spec.ts e2e/020-attribute-an-expense-to-payer-and-split.spec.ts e2e/record-shared-money-once.spec.ts e2e/safety-batch-design.spec.ts e2e/safety-batch-acceptance.spec.ts --workers=1` → all passed
+- **Stop-if:** an existing test needs a change to pass.
+- **Notes:** A move with no change of behaviour: what the join screen shows, disables and sends, and what the route answers, stay exactly the same. Reuses `useSubmitOnce` (`hooks/useSubmitOnce.ts`, unchanged) and the `ShareInput` type exported by `lib/sharedExpenses.ts`; no new file. The route's share-shape checks are not part of this Step.
+- **Done when:**
+  - `components/JoinTrip.tsx` imports `useSubmitOnce` from `@/hooks/useSubmitOnce` and takes `pending` and `run` from it.
+  - `components/JoinTrip.tsx` has no `inFlightRef`, `isPending` or `setIsPending`, imports no `useRef`, and holds no other ref or state of its own that blocks a second submit.
+  - `handleSubmit` calls `preventDefault()` and then does its work inside the task given to `run`: the task answers `"again"` after a name validation error and after a failed join, and `"done"` after a successful join; it has no `try`/`finally` that reopens the button, because the hook reopens on a throw.
+  - The "Join" button has `disabled={pending}`.
+  - `app/api/trips/[id]/expenses/route.ts` declares no `ShareInput` type and imports it from `@/lib/sharedExpenses` as a type-only import.
+  - In `REFERENCE.md`, the `JoinTrip.tsx` entry says its double-tap guard is `useSubmitOnce`, not a `useRef` guard.
+
 ## Version history
 
 | Version | Date | Change |
 | --- | --- | --- |
 | 1 | 2026-12-29 | First version |
 | 2 | 2026-12-29 | Review: E2E-09 observes that no refused expense was stored; E2E-02 checks the untouched shared form |
+| 3 | 2026-12-29 | Step 4 added: thermos fix Q4 (no earlier rule, test row, decision or Step changed) |
