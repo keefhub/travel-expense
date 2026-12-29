@@ -9,12 +9,16 @@ import {
   type TripFormValues,
   type TripValidationResult,
   type SubmitTripResult,
+  type SubmitNewTripResult,
+  SHARED_TRIP_NOT_DELETED_MESSAGE,
 } from "@/lib/trip";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import DateField from "@/components/DateField";
 
 export default function TripSetupForm({
   onSaved,
   submit = submitTripSetup,
+  onNeedsConfirmation,
 }: {
   onSaved: (trip: Trip) => void;
   submit?: (
@@ -23,7 +27,8 @@ export default function TripSetupForm({
       getCurrencyForCountry: (country: string) => string | null;
       saveTrip: (trip: Trip) => SaveResult;
     },
-  ) => SubmitTripResult;
+  ) => SubmitTripResult | SubmitNewTripResult | Promise<SubmitTripResult | SubmitNewTripResult>;
+  onNeedsConfirmation?: (sharedTripId: string | null) => void;
 }) {
   const [values, setValues] = useState<TripFormValues>({
     destinationCountry: "",
@@ -34,22 +39,34 @@ export default function TripSetupForm({
   const [errors, setErrors] = useState<TripValidationResult["errors"]>({});
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const { pending, run } = useSubmitOnce();
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const result = submit(values, { getCurrencyForCountry, saveTrip });
-    if (result.status === "invalid") {
-      setErrors(result.errors);
+    run(async () => {
       setSaveError(null);
-      return;
-    }
-    if (result.status === "storage-error") {
-      setErrors({});
-      setSaveError(result.error);
-      return;
-    }
-    setErrors({});
-    setSaveError(null);
-    onSaved(result.trip);
+      const result = await submit(values, { getCurrencyForCountry, saveTrip });
+      switch (result.status) {
+        case "invalid":
+          setErrors(result.errors);
+          return "again";
+        case "storage-error":
+          setErrors({});
+          setSaveError(result.error);
+          return "again";
+        case "delete-failed":
+          setErrors({});
+          setSaveError(SHARED_TRIP_NOT_DELETED_MESSAGE);
+          return "again";
+        case "needs-confirmation":
+          onNeedsConfirmation?.(result.sharedTripId);
+          return "done";
+        case "saved":
+          setErrors({});
+          onSaved(result.trip);
+          return "done";
+      }
+    });
   }
 
   return (
@@ -109,8 +126,8 @@ export default function TripSetupForm({
 
       {saveError && <p role="alert">{saveError}</p>}
 
-      <button type="submit" className="btn-primary">
-        Start tracking
+      <button type="submit" className="btn-primary" disabled={pending}>
+        {pending ? "Working..." : "Start tracking"}
       </button>
     </form>
   );

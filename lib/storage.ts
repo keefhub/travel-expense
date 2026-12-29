@@ -11,7 +11,7 @@ export const STORAGE_KEYS = {
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
-const SAVE_ERROR_MESSAGE = "Your data could not be saved. Local storage may be full or unavailable.";
+export const SAVE_ERROR_MESSAGE = "Your data could not be saved. Local storage may be full or unavailable.";
 
 export function isStorageAvailable(): boolean {
   if (typeof window === "undefined") return false;

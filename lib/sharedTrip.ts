@@ -1,5 +1,6 @@
 import type { Trip, SharedTripLink } from "@/lib/types";
 import { saveSharedTripLink } from "@/lib/storage";
+import { REPLY_TIMEOUT_MS, tripRequest, type TripResult } from "@/lib/tripApi";
 
 export type ShareLinkResult =
   | { ok: true; link: SharedTripLink }
@@ -75,13 +76,10 @@ export async function regenerateShareLink(
   }
 }
 
-export async function deleteSharedTrip(link: SharedTripLink): Promise<void> {
-  try {
-    await fetch(`/api/trips/${link.tripId}`, {
-      method: "DELETE",
-      headers: { "x-creator-token": link.creatorToken },
-    });
-  } catch {
-    // best-effort; swallow all failures
-  }
+export function deleteSharedTrip(link: SharedTripLink): Promise<TripResult<null>> {
+  return tripRequest<null>(`/api/trips/${link.tripId}`, {
+    method: "DELETE",
+    auth: { role: "creator", token: link.creatorToken },
+    timeoutMs: REPLY_TIMEOUT_MS,
+  });
 }
