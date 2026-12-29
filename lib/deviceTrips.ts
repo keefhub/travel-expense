@@ -1,0 +1,82 @@
+// The shared trips this device holds. A creator access is kept either in the old
+// single link or in the created trips, and a write goes back where it came from.
+import {
+  getCreatedTrips,
+  getJoinedTrips,
+  getSharedTripLink,
+  saveCreatedTrips,
+  saveSharedTripLink,
+  type SaveResult,
+} from "@/lib/storage";
+import type {
+  CreatedTrip,
+  SharedTripLink,
+  SharedTripSummary,
+} from "@/lib/types";
+
+export type CreatorAccess = SharedTripLink & { source: "link" | "created" };
+
+export type HeldTrip =
+  | { role: "creator"; shareToken: string; source: CreatorAccess["source"] }
+  | { role: "participant"; shareToken: string };
+
+// The old link first, then the created trips in the order storage holds them.
+export function creatorAccesses(): CreatorAccess[] {
+  const link = getSharedTripLink();
+  return [
+    ...(link !== null ? [{ ...link, source: "link" as const }] : []),
+    ...getCreatedTrips().map((entry) => ({
+      ...entry,
+      source: "created" as const,
+    })),
+  ];
+}
+
+export function findCreatorAccess(shareToken: string): CreatorAccess | null {
+  return (
+    creatorAccesses().find((access) => access.shareToken === shareToken) ?? null
+  );
+}
+
+export function heldTrip(tripId: string): HeldTrip | null {
+  const access = creatorAccesses().find((entry) => entry.tripId === tripId);
+  if (access !== undefined) {
+    const { shareToken, source } = access;
+    return { role: "creator", shareToken, source };
+  }
+  const joined = getJoinedTrips().find((entry) => entry.tripId === tripId);
+  if (joined === undefined) return null;
+  return { role: "participant", shareToken: joined.shareToken };
+}
+
+export function addCreatedTrip(entry: CreatedTrip): SaveResult {
+  return saveCreatedTrips([...getCreatedTrips(), entry]);
+}
+
+// The old link stores no trip and is rewritten only for a new share token. A
+// trip that no access holds is left alone.
+export function updateCreatorAccess(
+  tripId: string,
+  changes: { shareToken?: string; trip?: SharedTripSummary }
+): SaveResult {
+  const link = getSharedTripLink();
+  if (link?.tripId === tripId) {
+    if (changes.shareToken === undefined) return { ok: true };
+    return saveSharedTripLink({ ...link, shareToken: changes.shareToken });
+  }
+
+  const created = getCreatedTrips();
+  if (!created.some((entry) => entry.tripId === tripId)) return { ok: true };
+  return saveCreatedTrips(
+    created.map((entry) =>
+      entry.tripId === tripId ? { ...entry, ...changes } : entry
+    )
+  );
+}
+
+// Never touches the old single link.
+export function forgetCreatedTrip(tripId: string): void {
+  saveCreatedTrips(
+    getCreatedTrips().filter((entry) => entry.tripId !== tripId)
+  );
+}

@@ -7,9 +7,13 @@ import { useState, type FormEvent } from "react";
 import type { JSX } from "react";
 import { useRouter } from "next/navigation";
 import { loadParticipants } from "@/lib/participants";
-import type { TripViewer } from "@/lib/membership";
-import type { TripFailure } from "@/lib/tripApi";
-import type { ParticipantSummary, Trip } from "@/lib/types";
+import { loadTrip, type TripViewer } from "@/lib/membership";
+import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
+import type {
+  ParticipantSummary,
+  SharedTripDetails,
+  Trip,
+} from "@/lib/types";
 import {
   TRIP_CREATOR_ID,
   buildAttributionOptions,
@@ -32,9 +36,13 @@ import { useSharedTrip } from "@/hooks/useSharedTrip";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
-// The creator needs the local trip for its dates and currency.
-function canRecord(viewer: TripViewer): boolean {
-  return viewer.role === "participant" || viewer.localTrip !== null;
+function loadEntry(
+  viewer: TripViewer
+): Promise<TripResult<[SharedTripDetails, ParticipantSummary[]]>> {
+  return loadAll<[SharedTripDetails, ParticipantSummary[]]>([
+    loadTrip(viewer),
+    loadParticipants(viewer),
+  ]);
 }
 
 export default function SharedExpenseForm({
@@ -42,28 +50,20 @@ export default function SharedExpenseForm({
 }: {
   token: string;
 }): JSX.Element | null {
-  const { state, reload, reportFailure } = useSharedTrip(
-    token,
-    loadParticipants,
-    canRecord
-  );
+  const { state, reload, reportFailure } = useSharedTrip(token, loadEntry);
 
   if (state.status === "ready") {
-    const { viewer, data } = state;
-    const trip =
-      viewer.role === "participant" ? viewer.joined.trip : viewer.localTrip;
-    if (trip !== null) {
-      return (
-        <ExpenseEntry
-          key={token}
-          token={token}
-          viewer={viewer}
-          trip={trip}
-          participants={data}
-          reportFailure={reportFailure}
-        />
-      );
-    }
+    const [trip, participants] = state.data;
+    return (
+      <ExpenseEntry
+        key={token}
+        token={token}
+        viewer={state.viewer}
+        trip={trip}
+        participants={participants}
+        reportFailure={reportFailure}
+      />
+    );
   }
 
   return (

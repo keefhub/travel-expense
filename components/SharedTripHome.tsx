@@ -1,0 +1,72 @@
+"use client";
+
+import Link from "next/link";
+import Chevron from "@/components/Chevron";
+import { formatMoney } from "@/lib/money";
+import { calculateTripDurationDays } from "@/lib/trip";
+import { TRIP_SCREENS } from "@/lib/tripScreens";
+import type { SharedTripDetails } from "@/lib/types";
+
+// The page of one shared trip. `memberName` is null for its creator.
+export default function SharedTripHome({
+  shareToken,
+  trip,
+  memberName,
+  storageWarning,
+}: {
+  shareToken: string;
+  trip: SharedTripDetails;
+  memberName: string | null;
+  storageWarning?: string | null;
+}) {
+  const base = `/trips/${shareToken}`;
+  const role = memberName === null ? "creator" : "participant";
+  const days = calculateTripDurationDays(trip.startDate, trip.endDate);
+
+  return (
+    <div className="page">
+      <h1 className="page-title">{trip.destinationCountry}</h1>
+      <div className="-mt-3 flex flex-col gap-1 text-(--muted)">
+        <p className="font-mono text-sm">
+          {trip.startDate} to {trip.endDate}
+        </p>
+        <p className="text-sm">{days === 1 ? "1 day" : `${days} days`}</p>
+        <p className="text-sm">Currency: {trip.currency}</p>
+        {trip.budget !== undefined && (
+          <p className="text-sm">
+            Budget: {formatMoney(trip.budget, trip.currency)}
+          </p>
+        )}
+        {memberName !== null && (
+          <p className="text-sm">Joined as {memberName}.</p>
+        )}
+      </div>
+      {storageWarning && (
+        <p role="status" className="notice notice-warning">
+          {storageWarning}
+        </p>
+      )}
+      <Link href={`${base}/expenses/new`} className="btn-primary">
+        Add expense
+      </Link>
+      <nav aria-label="Trip" className="list-card">
+        {Object.values(TRIP_SCREENS).map(({ path, label }) =>
+          label[role] === null ? null : (
+            <Link key={path} href={`${base}/${path}`} className="row font-medium">
+              {label[role]}
+              <Chevron />
+            </Link>
+          )
+        )}
+      </nav>
+      <Link href="/trip/new" className="btn-secondary">
+        New trip
+      </Link>
+      {memberName !== null && (
+        <Link href="/" className="link self-start">
+          Back to home
+        </Link>
+      )}
+    </div>
+  );
+}

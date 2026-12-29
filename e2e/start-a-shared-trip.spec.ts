@@ -1,10 +1,15 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
   J,
+  STORAGE_KEYS,
   asCreator,
   asMember,
   createTrip,
   join,
+  seedDevice,
+  type CreatedSharedTrip,
+  type Participant,
+  type TripData,
 } from "./support/sharedTrips";
 
 const J_NO_BUDGET = {
@@ -112,4 +117,290 @@ test("E2E-04: [guard] a link holder who has not joined is not told the budget", 
     status: 200,
     body: { id: trip.id, ...J_NO_BUDGET },
   });
+});
+
+// The trip as this device stores it: the summary fields only, so no budget.
+const summaryOf = (trip: CreatedSharedTrip, data: TripData = J) => ({
+  id: trip.id,
+  destinationCountry: data.destinationCountry,
+  currency: data.currency,
+  startDate: data.startDate,
+  endDate: data.endDate,
+});
+
+// The old single creator link.
+const linkOf = (trip: CreatedSharedTrip) => ({
+  tripId: trip.id,
+  shareToken: trip.shareToken,
+  creatorToken: trip.creatorToken,
+});
+
+const createdEntry = (trip: CreatedSharedTrip, data: TripData = J) => ({
+  ...linkOf(trip),
+  trip: summaryOf(trip, data),
+});
+
+const joinedEntry = (
+  trip: CreatedSharedTrip,
+  member: Participant,
+  name: string,
+  data: TripData = J
+) => ({
+  tripId: trip.id,
+  shareToken: trip.shareToken,
+  participantId: member.participantId,
+  participantToken: member.participantToken,
+  participantName: name,
+  trip: summaryOf(trip, data),
+});
+
+// A solo trip that differs from J, so a page showing it is told apart from the server's.
+const SOLO = {
+  destinationCountry: "France",
+  currency: "EUR",
+  startDate: "2026-05-01",
+  endDate: "2026-05-03",
+};
+
+const stored = (page: Page, key: string) =>
+  page.evaluate((name) => window.localStorage.getItem(name), key);
+
+const storedJson = async (page: Page, key: string): Promise<unknown> =>
+  JSON.parse((await stored(page, key)) ?? "null") as unknown;
+
+const tripHeading = (page: Page, name = "Japan") =>
+  page.getByRole("main").getByRole("heading", { level: 1, name, exact: true });
+
+const mainLink = (page: Page, name: string) =>
+  page.getByRole("main").getByRole("link", { name, exact: true });
+
+async function participantNames(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip
+): Promise<string[]> {
+  const response = await request.get(`/api/trips/${trip.id}/participants`, {
+    headers: asCreator(trip),
+  });
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as { participants: { name: string }[] };
+  return body.participants.map((participant) => participant.name);
+}
+
+test("E2E-05: a created trip has a trip page with its details and actions", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  const main = page.getByRole("main");
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(main.getByText("2026-10-01 to 2026-10-10")).toBeVisible();
+  await expect(main.getByText(/\b10 days\b/)).toBeVisible();
+  await expect(main.getByText("Currency: JPY")).toBeVisible();
+  await expect(main.getByText("Budget: JPY 200000")).toBeVisible();
+  for (const name of ["Add expense", "View balances", "Manage participants", "New trip"]) {
+    await expect(mainLink(page, name)).toBeVisible();
+  }
+});
+
+test("E2E-06: a trip without a budget shows no budget line", async ({ page, request }) => {
+  const data = {
+    destinationCountry: J.destinationCountry,
+    currency: J.currency,
+    startDate: J.startDate,
+    endDate: J.endDate,
+  };
+  const trip = await createTrip(request, data);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, data)] });
+
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(mainLink(page, "Add expense")).toBeVisible();
+  await expect(page.getByRole("main").getByText(/budget|remaining/i)).toHaveCount(0);
+});
+
+test("E2E-07: a member sees the trip page with the budget, which is not stored", async ({
+  page,
+  request,
+}) => {
+  const data = {
+    destinationCountry: "Singapore",
+    currency: "SGD",
+    startDate: "2027-03-01",
+    endDate: "2027-03-01",
+    budget: 1500,
+  };
+  const trip = await createTrip(request, data);
+  const ana = await join(request, trip, "Ana");
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, ana, "Ana", data)] });
+
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  const main = page.getByRole("main");
+  await expect(tripHeading(page, "Singapore")).toBeVisible();
+  await expect(main.getByText("Joined as Ana.")).toBeVisible();
+  await expect(main.getByText(/\b1 day\b/)).toBeVisible();
+  await expect(main.getByText("Budget: SGD 1500.00")).toBeVisible();
+  await expect(mainLink(page, "View participants")).toBeVisible();
+  await expect(mainLink(page, "Manage participants")).toHaveCount(0);
+
+  expect(await storedJson(page, STORAGE_KEYS.joinedTrips)).toStrictEqual([
+    joinedEntry(trip, ana, "Ana", data),
+  ]);
+});
+
+test("E2E-08: a server problem keeps the created trip, and Retry loads it", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const entry = createdEntry(trip);
+  await seedDevice(page, { createdTrips: [entry] });
+  const path = `**/api/trips/${trip.id}`;
+  await page.route(path, (route) =>
+    route.fulfill({ status: 500, json: { error: "Could not load the trip." } })
+  );
+
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  const main = page.getByRole("main");
+  await expect(main.getByRole("alert")).toContainText("This trip could not be loaded.");
+  const retry = main.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  expect(await storedJson(page, STORAGE_KEYS.createdTrips)).toStrictEqual([entry]);
+
+  await page.unroute(path);
+  await retry.click();
+
+  await expect(main.getByText("Budget: JPY 200000")).toBeVisible();
+});
+
+test("E2E-09: a deleted trip leaves the created trips, and the old link is kept", async ({
+  page,
+  request,
+}) => {
+  const first = await createTrip(request);
+  const second = await createTrip(request);
+  const third = await createTrip(request);
+  await seedDevice(page, {
+    trip: SOLO,
+    createdTrips: [createdEntry(first), createdEntry(second)],
+    sharedTripLink: linkOf(third),
+  });
+  for (const trip of [first, third]) {
+    const deleted = await request.delete(`/api/trips/${trip.id}`, { headers: asCreator(trip) });
+    expect(deleted.status()).toBe(200);
+  }
+  const gone = page.getByRole("main").getByRole("alert");
+
+  await page.goto(`/trips/${first.shareToken}`);
+
+  await expect(gone).toContainText("This trip is no longer available.");
+  await expect
+    .poll(() => storedJson(page, STORAGE_KEYS.createdTrips))
+    .toStrictEqual([createdEntry(second)]);
+  expect(await stored(page, STORAGE_KEYS.sharedTripLink)).toBe(JSON.stringify(linkOf(third)));
+
+  await page.goto(`/trips/${third.shareToken}`);
+
+  await expect(gone).toContainText("This trip is no longer available.");
+  expect(await storedJson(page, STORAGE_KEYS.createdTrips)).toStrictEqual([createdEntry(second)]);
+  expect(await stored(page, STORAGE_KEYS.sharedTripLink)).toBe(JSON.stringify(linkOf(third)));
+});
+
+test("E2E-10: the old link opens the server trip and is not moved", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { trip: SOLO, sharedTripLink: linkOf(trip) });
+
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(page.getByRole("main").getByText("Budget: JPY 200000")).toBeVisible();
+  await expect(mainLink(page, "New trip")).toBeVisible();
+  expect(await stored(page, STORAGE_KEYS.sharedTripLink)).toBe(JSON.stringify(linkOf(trip)));
+  expect(await stored(page, STORAGE_KEYS.createdTrips)).toBeNull();
+});
+
+test("E2E-11: [guard] a device that holds nothing is not shown the trip", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  await expect(page).toHaveURL("/");
+  await expect(page.getByLabel("Destination country")).toBeVisible();
+  await expect(tripHeading(page)).toHaveCount(0);
+});
+
+test("E2E-12: the creator of a created trip removes a member", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  await join(request, trip, "Mei");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+
+  const rows = page.getByRole("main").getByRole("listitem");
+  const mei = rows.filter({ hasText: "Mei" });
+  await mei.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+
+  await expect(mei).toHaveCount(0);
+  await expect(rows.filter({ hasText: "Trip creator" })).toBeVisible();
+  expect(await participantNames(request, trip)).toEqual([]);
+});
+
+test("E2E-16: an expense is recorded on a created trip with no solo trip", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+
+  await expect(page.getByLabel("Currency", { exact: true })).toHaveValue("JPY");
+  await page.getByLabel("Amount", { exact: true }).fill("900");
+  await page.getByLabel("Category").selectOption("Food");
+  await page.getByLabel("Date", { exact: true }).fill("2026-10-02");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Ueno");
+  await page.getByRole("button", { name: "Save expense" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/trips/${trip.shareToken}/expenses/(?!new$)[^/]+$`));
+  await expect(page.getByRole("main").getByText("Ueno")).toBeVisible();
+});
+
+test("E2E-17: the creator opening their own link is not asked to join", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { trip: SOLO, createdTrips: [createdEntry(trip)] });
+
+  await page.goto(`/join/${trip.shareToken}`);
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
+  expect(await participantNames(request, trip)).toEqual([]);
+});
+
+test("E2E-19: the old link with no solo trip opens its trip page, not the join form", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { sharedTripLink: linkOf(trip) });
+
+  await page.goto(`/join/${trip.shareToken}`);
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
 });

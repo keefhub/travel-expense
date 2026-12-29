@@ -3,11 +3,12 @@
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import Field from "@/components/Field";
-import JoinedTripSummary from "@/components/JoinedTripSummary";
+import SharedTripHome from "@/components/SharedTripHome";
 import { PageSkeleton } from "@/components/Skeleton";
 import TripLoadState from "@/components/TripLoadState";
 import type { JoinedTrip, SharedTripSummary } from "@/lib/types";
-import { getJoinedTrips, getSharedTripLink } from "@/lib/storage";
+import { getTrip } from "@/lib/storage";
+import { heldTrip, type HeldTrip } from "@/lib/deviceTrips";
 import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
 import { resolveViewer } from "@/lib/membership";
 import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
@@ -20,6 +21,15 @@ type ViewState =
   | Extract<SharedTripState<never>, { status: "failed" }>
   | { status: "ready"; trip: SharedTripSummary }
   | { status: "joined"; joinedTrip: JoinedTrip };
+
+// Where a device that already holds the trip is sent. The old single link with a
+// solo trip opens the app's home.
+function heldTripHref(held: HeldTrip): string {
+  if (held.role === "creator" && held.source === "link" && getTrip() !== null) {
+    return "/";
+  }
+  return `/trips/${held.shareToken}`;
+}
 
 export default function JoinTrip({ token }: { token: string }) {
   const router = useRouter();
@@ -34,7 +44,13 @@ export default function JoinTrip({ token }: { token: string }) {
       // A device that already holds this trip is sent to it, never joined again.
       const viewer = resolveViewer(token);
       if (viewer !== null) {
-        router.replace(viewer.role === "creator" ? "/" : `/trips/${token}`);
+        router.replace(
+          heldTripHref(
+            viewer.role === "creator"
+              ? { role: "creator", shareToken: token, source: viewer.source }
+              : { role: "participant", shareToken: token }
+          )
+        );
         return;
       }
 
@@ -53,13 +69,9 @@ export default function JoinTrip({ token }: { token: string }) {
 
       // The same trip held under another link, the creator's or a member's.
       const trip = result.data;
-      if (getSharedTripLink()?.tripId === trip.id) {
-        router.replace("/");
-        return;
-      }
-      const held = getJoinedTrips().find((entry) => entry.tripId === trip.id);
-      if (held !== undefined) {
-        router.replace(`/trips/${held.shareToken}`);
+      const held = heldTrip(trip.id);
+      if (held !== null) {
+        router.replace(heldTripHref(held));
         return;
       }
 
@@ -162,8 +174,10 @@ export default function JoinTrip({ token }: { token: string }) {
   }
 
   return (
-    <JoinedTripSummary
-      joinedTrip={view.joinedTrip}
+    <SharedTripHome
+      shareToken={view.joinedTrip.shareToken}
+      trip={view.joinedTrip.trip}
+      memberName={view.joinedTrip.participantName}
       storageWarning={storageWarning}
     />
   );

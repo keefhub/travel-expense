@@ -139,7 +139,7 @@ test("DESIGN-B4: In `app/`, `components/`, `hooks/` and `lib/`, `localStorage.` 
   expect(users.filter((file) => !allowed.includes(file))).toEqual([]);
 });
 
-test("DESIGN-B5: `STORAGE_KEYS` in `lib/storage.ts` holds exactly the six keys `trip`, `expenses`, `categories`, `exchangeRates`, `sharedTripLink` and `joinedTrips`, with their present values.", () => {
+test("DESIGN-B5: `STORAGE_KEYS` in `lib/storage.ts` holds exactly the seven keys `trip`, `expenses`, `categories`, `exchangeRates`, `sharedTripLink`, `joinedTrips` and `createdTrips`, with their present values.", () => {
   expect(STORAGE_KEYS).toStrictEqual({
     trip: "travel-expense:trip",
     expenses: "travel-expense:expenses",
@@ -147,6 +147,7 @@ test("DESIGN-B5: `STORAGE_KEYS` in `lib/storage.ts` holds exactly the six keys `
     exchangeRates: "travel-expense:exchange-rates",
     sharedTripLink: "travel-expense:shared-trip-link",
     joinedTrips: "travel-expense:joined-trips",
+    createdTrips: "travel-expense:created-trips",
   });
 });
 

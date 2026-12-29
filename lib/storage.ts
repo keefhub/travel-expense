@@ -1,4 +1,12 @@
-import type { Trip, Category, Expense, ExchangeRate, SharedTripLink, JoinedTrip } from "@/lib/types";
+import type {
+  Trip,
+  Category,
+  Expense,
+  ExchangeRate,
+  SharedTripLink,
+  CreatedTrip,
+  JoinedTrip,
+} from "@/lib/types";
 
 export const STORAGE_KEYS = {
   trip: "travel-expense:trip",
@@ -7,6 +15,7 @@ export const STORAGE_KEYS = {
   exchangeRates: "travel-expense:exchange-rates",
   sharedTripLink: "travel-expense:shared-trip-link",
   joinedTrips: "travel-expense:joined-trips",
+  createdTrips: "travel-expense:created-trips",
 } as const;
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
@@ -96,6 +105,15 @@ export function clearSharedTripLink(): SaveResult {
   }
 }
 
+// Newest last. Only lib/deviceTrips.ts calls these two.
+export function getCreatedTrips(): CreatedTrip[] {
+  return safeGetItem<CreatedTrip[]>(STORAGE_KEYS.createdTrips, []);
+}
+
+export function saveCreatedTrips(trips: CreatedTrip[]): SaveResult {
+  return safeSetItem(STORAGE_KEYS.createdTrips, trips);
+}
+
 export function getJoinedTrips(): JoinedTrip[] {
   return safeGetItem<JoinedTrip[]>(STORAGE_KEYS.joinedTrips, []);
 }
@@ -104,7 +122,7 @@ export function saveJoinedTrips(trips: JoinedTrip[]): SaveResult {
   return safeSetItem(STORAGE_KEYS.joinedTrips, trips);
 }
 
-// Never removes the shared link or the joined trips: their tokens are the only
+// Never removes the shared link, the created trips or the joined trips: their tokens are the only
 // proof of who this device is. A shared trip's record stays with its link.
 export function resetAppData(): SaveResult {
   if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };

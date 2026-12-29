@@ -7,8 +7,7 @@ import { useCallback, useState } from "react";
 import type { JSX } from "react";
 import { getParticipants } from "@/lib/participants";
 import type { TripViewer } from "@/lib/membership";
-import type { TripFailure, TripResult } from "@/lib/tripApi";
-import { leavesTrip } from "@/lib/tripErrors";
+import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
 import {
   TRIP_CREATOR_ID,
   buildAttributionOptions,
@@ -48,24 +47,13 @@ export default function SharedExpenseDetail({
 }): JSX.Element | null {
   const load = useCallback(
     async (viewer: TripViewer): Promise<TripResult<DetailData>> => {
-      const [expense, participants] = await Promise.all([
+      const result = await loadAll<[SharedExpense, ParticipantSummary[]]>([
         getSharedExpense(viewer.tripId, expenseId, viewer.auth),
         getParticipants(viewer.tripId, viewer.auth),
       ]);
-
-      // A confirmed refusal from either read wins; otherwise the expense's.
-      if (!participants.ok && leavesTrip(participants.failure) !== null) {
-        if (expense.ok || leavesTrip(expense.failure) === null) {
-          return participants;
-        }
-      }
-      if (!expense.ok) return expense;
-      if (!participants.ok) return participants;
-
-      return {
-        ok: true,
-        data: { expense: expense.data, participants: participants.data },
-      };
+      if (!result.ok) return result;
+      const [expense, participants] = result.data;
+      return { ok: true, data: { expense, participants } };
     },
     [expenseId]
   );
