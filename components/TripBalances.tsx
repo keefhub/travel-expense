@@ -86,42 +86,45 @@ export default function TripBalances({
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-semibold">Balances</h1>
-      {actionError && <p role="alert">{actionError}</p>}
+    <div className="page">
+      <h1 className="page-title">Balances</h1>
+      {actionError && (
+        <p role="alert" className="notice notice-danger">
+          {actionError}
+        </p>
+      )}
       {balances.isComplete === false ? (
-          <p role="status">
-            {`Balances are incomplete. Missing a rate for ${balances.missingCurrencies.join(
-              ", "
-            )}.`}
-          </p>
-        ) : balances.lines.length === 0 ? (
-          <p role="status">Everyone is settled up.</p>
-        ) : (
-          <ul className="flex flex-col divide-y divide-(--border)">
-            {balances.lines.map((line) => (
-              <li
-                key={`${line.fromId}-${line.toId}`}
-                className="flex items-center justify-between gap-2 py-2"
-              >
-                <span>
-                  {`${line.fromName} owes ${line.toName} `}
-                  <span className="font-mono">
-                    {`${tripCurrency} ${line.amount.toFixed(2)}`}
-                  </span>
+        <p role="status" className="notice notice-warning">
+          {`Balances are incomplete. Missing a rate for ${balances.missingCurrencies.join(
+            ", "
+          )}.`}
+        </p>
+      ) : balances.lines.length === 0 ? (
+        <p role="status" className="empty-state">
+          Everyone is settled up.
+        </p>
+      ) : (
+        <ul className="list-card">
+          {balances.lines.map((line) => (
+            <li key={`${line.fromId}-${line.toId}`} className="row py-3">
+              <span className="min-w-0 text-sm break-words text-(--muted)">
+                {`${line.fromName} owes ${line.toName} `}
+                <span className="block font-mono text-lg font-semibold text-(--foreground)">
+                  {`${tripCurrency} ${line.amount.toFixed(2)}`}
                 </span>
-                <button
-                  type="button"
-                  className="btn-text"
-                  onClick={() => setConfirmTarget(line)}
-                  disabled={isStale}
-                >
-                  Settle
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary shrink-0"
+                onClick={() => setConfirmTarget(line)}
+                disabled={isStale}
+              >
+                Settle
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {confirmTarget && (
         <ConfirmSettleBalance
           line={confirmTarget}

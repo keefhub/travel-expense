@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Trip } from "@/lib/types";
-import { SUPPORTED_COUNTRIES, getCurrencyForCountry } from "@/lib/countries";
+import { getCurrencyForCountry } from "@/lib/countries";
 import { getTrip, saveExchangeRates, saveTrip } from "@/lib/storage";
 import {
   calculateTripDurationDays,
@@ -18,6 +18,7 @@ import {
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import ConfirmPanel from "@/components/ConfirmPanel";
 import DateField from "@/components/DateField";
+import { BudgetField, CountryField } from "@/components/TripFields";
 
 export default function TripEditForm({ trip }: { trip: Trip }) {
   const router = useRouter();
@@ -101,88 +102,59 @@ export default function TripEditForm({ trip }: { trip: Trip }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-semibold">Trip settings</h1>
+    <form onSubmit={handleSubmit} className="page">
+      <h1 className="page-title">Trip settings</h1>
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="destinationCountry">Destination country</label>
-        <select
-          id="destinationCountry"
+      <div className="card flex flex-col gap-4">
+        <CountryField
           value={values.destinationCountry}
-          onChange={(e) =>
-            setValues(changeTripCountry(values, e.target.value, trip))
-          }
-        >
-          <option value="">Select a country</option>
-          {SUPPORTED_COUNTRIES.map((c) => (
-            <option key={c.code} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        {errors.destinationCountry && (
-          <p role="alert">{errors.destinationCountry}</p>
-        )}
-      </div>
-
-      <DateField
-        id="startDate"
-        label="Start date"
-        value={values.startDate}
-        onChange={(startDate) => setValues({ ...values, startDate })}
-        error={errors.startDate}
-        hint="Tap the field to pick a date from the calendar."
-      />
-
-      <DateField
-        id="endDate"
-        label="End date"
-        value={values.endDate}
-        onChange={(endDate) => setValues({ ...values, endDate })}
-        error={errors.endDate}
-        hint="Tap the field to pick a date from the calendar."
-      />
-
-      <p className="font-mono text-sm text-(--muted)">
-        {Number.isFinite(durationDays) && durationDays > 0
-          ? `${durationDays} ${durationDays === 1 ? "day" : "days"}`
-          : "-"}
-      </p>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="budget">Budget (optional)</label>
-        <input
-          id="budget"
-          type="text"
-          inputMode="decimal"
-          value={values.budget}
-          onChange={(e) => setValues({ ...values, budget: e.target.value })}
-          aria-invalid={errors.budget ? true : undefined}
-          aria-describedby={
-            errors.budget || budgetHint ? "budget-message" : undefined
-          }
+          onChange={(country) => setValues(changeTripCountry(values, country, trip))}
+          error={errors.destinationCountry}
         />
-        {errors.budget ? (
-          <p id="budget-message" role="alert">
-            {errors.budget}
-          </p>
-        ) : budgetHint ? (
-          <p id="budget-message" className="text-xs text-(--muted)">
-            {budgetHint}
-          </p>
-        ) : null}
+        <p className="text-sm text-(--muted)">
+          Trip currency: <span className="font-mono text-(--foreground)">{currency ?? "-"}</span>
+        </p>
+        <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-3">
+          <DateField
+            id="startDate"
+            label="Start date"
+            value={values.startDate}
+            onChange={(startDate) => setValues({ ...values, startDate })}
+            error={errors.startDate}
+            hint="Tap the field to pick a date from the calendar."
+          />
+          <DateField
+            id="endDate"
+            label="End date"
+            value={values.endDate}
+            onChange={(endDate) => setValues({ ...values, endDate })}
+            error={errors.endDate}
+            hint="Tap the field to pick a date from the calendar."
+          />
+        </div>
+        <p className="font-mono text-sm text-(--muted)">
+          {Number.isFinite(durationDays) && durationDays > 0
+            ? `${durationDays} ${durationDays === 1 ? "day" : "days"}`
+            : "-"}
+        </p>
+        <BudgetField
+          value={values.budget}
+          onChange={(budget) => setValues({ ...values, budget })}
+          error={errors.budget}
+          hint={budgetHint}
+        />
       </div>
 
-      <p className="font-mono text-sm text-(--muted)">
-        Trip currency: {currency ?? "-"}
-      </p>
-
-      {saveError && <p role="alert">{saveError}</p>}
+      {saveError && (
+        <p role="alert" className="notice notice-danger">
+          {saveError}
+        </p>
+      )}
 
       <button type="submit" className="btn-primary" disabled={pending}>
         {pending ? "Working..." : "Save changes"}
       </button>
-      <Link href="/trip/new" className="btn-secondary text-center">
+      <Link href="/trip/new" className="btn-secondary">
         Start a new trip
       </Link>
     </form>

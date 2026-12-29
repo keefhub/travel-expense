@@ -7,28 +7,23 @@
 Minimal, calm, mobile-first. Predictable over flashy. Touch targets ≥44px. No hover-only
 affordances.
 
-- **Color tokens** in `app/globals.css` (`@theme inline`): `--background`, `--surface`,
-  `--foreground`, `--muted`, `--border`, `--accent` (teal, the only accent), `--danger`, `--warning`,
-  `--success`. Use `bg-(--surface)` / `text-(--muted)`, never hardcoded hex or zinc literals. All
-  nine exist, and light/dark/system theming is live.
-- **Buttons** — use the shared `globals.css` classes `btn-primary` (accent fill), `btn-secondary`
-  (outline), `btn-danger` (destructive). They already encode token colors, `rounded-lg`, 44px min
-  height, and `active:scale-[0.98]`. Do not restyle buttons inline. One primary action per screen.
-- **Forms** — label above input, helper text present even when empty, error below the field, `gap-2`
-  per block. `globals.css` already gives fields their surface/border treatment and focus ring.
-- **Roles** — `role="alert"` for blocking errors (auto-colored `--danger`); `role="status"` for
-  non-blocking warnings/confirmations. A confirmation (e.g. "Link copied.", "Exchange rate saved.")
-  is `className="text-sm text-(--success-text)"`; a non-blocking warning (e.g. Dashboard's missing-
-  exchange-rate note) is `className="text-sm text-(--warning-text)"` — note the real token names are
-  `--success-text`/`--warning-text`, not bare `--success`/`--warning`. A purely informational
-  `role="status"` note with no error/caution connotation (e.g. `ExpenseForm.tsx`'s
-  out-of-trip-range date note) may skip the color class entirely.
-- **Typography** — Geist sans + Geist Mono; numbers (currency, dates, counts) use `font-mono`.
-  Headings `text-xl`/`text-2xl font-semibold`; body `text-sm`/`text-base`; helper `text-xs
-  text-(--muted)`.
-- **Spacing/shape** — `rounded-lg` everywhere; `rounded-full` only for pills. `gap-2`/`gap-4`
-  inside components. Prefer `divide-y divide-(--border)` lists over per-row cards.
-- **Empty states** — every list gets a short plain sentence saying what to do next.
+- **Color tokens** in `app/globals.css` (`@theme inline`), each a light/dark pair: `--background`,
+  `--surface`, `--field`, `--foreground`, `--muted`, `--border`, `--border-strong`, `--accent` (teal,
+  the only accent), `--accent-text`, `--accent-soft`, `--danger`, `--warning`, `--success`, `--panel*`.
+  Use `bg-(--surface)` / `text-(--muted)`, never hardcoded hex or zinc literals.
+- **Page** - `.page` wraps a one-column screen; its `h1` is `.page-title`, sections `.section-title`.
+- **Surfaces** - `.card` for a group of fields or figures; `.list-card` with `.row` children for a
+  list. No card inside a card.
+- **Buttons** - `btn-primary` (one per form or area), `btn-secondary`, `btn-danger`, `btn-text`. Do not
+  restyle buttons inline.
+- **Forms** - `components/Field.tsx` around every control: it ties the label, hint and error to it.
+- **Roles** - `role="alert"` for blocking errors, `role="status"` for the rest. A message about the
+  whole form or screen also takes `.notice` with `notice-danger`, `notice-warning` or `notice-success`.
+- **Dialogs** - `components/Dialog.tsx` only. It is a native modal, so it is always above the nav.
+- **Typography** - Geist sans + Geist Mono; numbers (currency, dates, counts) use `font-mono`. Helper
+  text is `.hint`.
+- **Spacing/shape** - 14px corners on containers, 10px on controls, `rounded-full` only for pills.
+- **Empty states** - `.empty-state` with a short plain sentence saying what to do next.
 - **No icon library.** Text labels by default; don't add an icon package without asking.
 - **Copy tone** — plain functional sentences, no filler verbs. **No em dash or en-dash-as-separator
   in UI copy** — use a period, comma, or hyphen. No fake-precise example numbers.
@@ -36,4 +31,4 @@ affordances.
   animates on load or scroll.
 
 Anything a compiler cannot see is verified by a Playwright spec in `e2e/`, never a manual
-checklist. A modal must paint above the fixed `BottomNav` (`z-50`).
+checklist. `e2e/redesign.spec.ts` checks fit, touch targets, contrast and dialogs.

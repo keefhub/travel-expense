@@ -4,6 +4,7 @@ import { use, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import type { Expense } from "@/lib/types";
 import { getExpenses } from "@/lib/storage";
+import { ExpenseHeading, FieldList } from "@/components/ExpenseSummary";
 
 type ExpensesSnapshot = Expense[] | undefined;
 
@@ -45,8 +46,8 @@ export default function ExpenseDetailPage(props: PageProps<"/expenses/[id]">) {
 
   if (!expense) {
     return (
-      <div className="flex flex-col gap-4 p-4">
-        <p>Expense not found.</p>
+      <div className="page">
+        <p className="empty-state">Expense not found.</p>
         <Link href="/" className="link self-start">
           Back to home
         </Link>
@@ -63,23 +64,9 @@ export default function ExpenseDetailPage(props: PageProps<"/expenses/[id]">) {
   ];
 
   return (
-    <div className="flex flex-col gap-6 p-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">Expense details</h1>
-        <p className="font-mono text-2xl font-semibold">
-          {expense.currency} {expense.amount.toFixed(2)}
-        </p>
-      </div>
-      <ul className="flex flex-col divide-y divide-(--border)">
-        {fields.map((field) => (
-          <li key={field.label} className="flex justify-between gap-4 py-2">
-            <span className="shrink-0 text-sm text-(--muted)">{field.label}</span>
-            <span className={`min-w-0 text-right break-words ${field.mono ? "font-mono" : ""}`}>
-              {field.value}
-            </span>
-          </li>
-        ))}
-      </ul>
+    <div className="page">
+      <ExpenseHeading currency={expense.currency} amount={expense.amount} />
+      <FieldList fields={fields} />
       <Link href="/" className="link self-start">
         Back to home
       </Link>

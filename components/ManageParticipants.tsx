@@ -74,20 +74,24 @@ export default function ManageParticipants({
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h1 className="text-xl font-semibold">Participants</h1>
-      {actionError && <p role="alert">{actionError}</p>}
-      <ul className="flex flex-col divide-y divide-(--border)">
-        <li className="flex items-center justify-between gap-2 py-2">
+    <div className="page">
+      <h1 className="page-title">Participants</h1>
+      {actionError && (
+        <p role="alert" className="notice notice-danger">
+          {actionError}
+        </p>
+      )}
+      <ul className="list-card">
+        <li className="row py-1">
           <span>Trip creator</span>
         </li>
         {participants.map((p) => (
-          <li key={p.id} className="flex items-center justify-between gap-2 py-2">
-            <span>{p.name}</span>
+          <li key={p.id} className="row py-1">
+            <span className="min-w-0 break-words">{p.name}</span>
             {viewer.role === "creator" && (
               <button
                 type="button"
-                className="btn-text danger"
+                className="btn-text danger -mr-2 shrink-0"
                 onClick={() =>
                   setConfirmTarget({ id: p.id, name: p.name, actionLabel: "Remove" })
                 }
@@ -98,7 +102,7 @@ export default function ManageParticipants({
             {viewer.role === "participant" && viewer.optionId === p.id && (
               <button
                 type="button"
-                className="btn-text danger"
+                className="btn-text danger -mr-2 shrink-0"
                 onClick={() =>
                   setConfirmTarget({ id: p.id, name: p.name, actionLabel: "Leave" })
                 }

@@ -9,6 +9,7 @@ import {
   THEME_PREFERENCE_OPTIONS,
   type ThemePreference,
 } from "@/lib/theme";
+import Field from "@/components/Field";
 
 export default function ThemeToggle() {
   const [preference, setPreference] = useState<ThemePreference>(
@@ -39,25 +40,23 @@ export default function ThemeToggle() {
   }
 
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor="theme">Theme</label>
-      <select
-        id="theme"
-        value={preference}
-        onChange={(e) => {
-          const next = e.target.value;
-          if (isThemePreference(next)) handleChange(next);
-        }}
-      >
-        {THEME_PREFERENCE_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <p className="text-xs text-(--muted)">
-        System follows your device setting.
-      </p>
-    </div>
+    <Field id="theme" label="Theme" hint="System follows your device setting.">
+      {(control) => (
+        <select
+          {...control}
+          value={preference}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (isThemePreference(next)) handleChange(next);
+          }}
+        >
+          {THEME_PREFERENCE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
   );
 }

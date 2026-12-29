@@ -24,6 +24,7 @@ import {
 } from "@/lib/sharedExpenses";
 import type { ParticipantSummary, SharedExpense } from "@/lib/types";
 import AttributionFields from "@/components/AttributionFields";
+import { ExpenseHeading, FieldList } from "@/components/ExpenseSummary";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
@@ -149,15 +150,10 @@ function ExpenseView({
   }
 
   return (
-    <div className="flex flex-col gap-6 p-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">Expense details</h1>
-        <p className="font-mono text-2xl font-semibold">
-          {expense.currency} {expense.amount.toFixed(2)}
-        </p>
-      </div>
-      <ul className="flex flex-col divide-y divide-(--border)">
-        {[
+    <div className="page">
+      <ExpenseHeading currency={expense.currency} amount={expense.amount} />
+      <FieldList
+        fields={[
           { label: "Category", value: expense.category },
           { label: "Date", value: expense.date, mono: true },
           { label: "Payment method", value: expense.paymentMethod },
@@ -167,36 +163,24 @@ function ExpenseView({
             value: expense.description ?? "No description entered.",
           },
           { label: "Payer", value: expense.payerName },
-        ].map((field) => (
-          <li key={field.label} className="flex justify-between gap-4 py-2">
-            <span className="shrink-0 text-sm text-(--muted)">
-              {field.label}
-            </span>
-            <span
-              className={`min-w-0 text-right break-words ${
-                field.mono ? "font-mono" : ""
-              }`}
-            >
-              {field.value}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-col gap-2">
-        <span>Split</span>
-        <ul className="flex flex-col divide-y divide-(--border)">
+        ]}
+      />
+      <div className="flex flex-col gap-3">
+        <span className="section-title">Split</span>
+        <ul className="list-card">
           {expense.shares.map((share) => (
-            <li
-              key={share.participantId ?? "creator"}
-              className="flex justify-between gap-4 py-2"
-            >
-              <span>{share.name}</span>
-              <span className="font-mono">{share.amount.toFixed(2)}</span>
+            <li key={share.participantId ?? "creator"} className="row">
+              <span className="min-w-0 break-words">{share.name}</span>
+              <span className="shrink-0 font-mono">{share.amount.toFixed(2)}</span>
             </li>
           ))}
         </ul>
       </div>
-      {notice && <p role="alert">{notice}</p>}
+      {notice && (
+        <p role="alert" className="notice notice-danger">
+          {notice}
+        </p>
+      )}
       {!editing && (
         <button
           type="button"
@@ -404,8 +388,12 @@ function SplitEditor({
   return (
     <>
       <AttributionFields {...fields} />
-      {saveError && <p role="alert">{saveError}</p>}
-      <div className="flex gap-2">
+      {saveError && (
+        <p role="alert" className="notice notice-danger">
+          {saveError}
+        </p>
+      )}
+      <div className="flex flex-col gap-2">
         <button
           type="button"
           className="btn-primary"

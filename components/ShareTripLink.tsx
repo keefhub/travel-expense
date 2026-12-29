@@ -9,6 +9,7 @@ import {
   generateShareLink,
   regenerateShareLink,
 } from "@/lib/sharedTrip";
+import Chevron from "@/components/Chevron";
 import ConfirmPanel from "@/components/ConfirmPanel";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
@@ -71,10 +72,14 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
 
   if (link === null) {
     return (
-      <div className="flex flex-col gap-4">
-        <h2 className="text-xl font-semibold">Invite friends</h2>
+      <div className="card flex flex-col gap-4">
+        <h2 className="section-title">Invite friends</h2>
 
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert" className="notice notice-danger">
+            {error}
+          </p>
+        )}
 
         {confirming ? (
           <ConfirmPanel
@@ -105,24 +110,28 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-xl font-semibold">Invite friends</h2>
+    <div className="card flex flex-col gap-4">
+      <h2 className="section-title">Invite friends</h2>
 
-      <p className="font-mono text-sm break-all">
+      <p className="rounded-[0.625rem] border border-(--border) bg-(--field) px-3 py-2.5 font-mono text-sm break-all">
         {buildShareUrl(link.shareToken)}
       </p>
 
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="notice notice-danger">
+          {error}
+        </p>
+      )}
       {copied && (
-        <p role="status" className="text-sm text-(--success-text)">
+        <p role="status" className="notice notice-success">
           Link copied.
         </p>
       )}
 
-      <div className="flex gap-4">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="btn-secondary"
+          className="btn-primary flex-1"
           disabled={isPending}
           onClick={handleCopy}
         >
@@ -130,7 +139,7 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
         </button>
         <button
           type="button"
-          className="btn-text"
+          className="btn-text min-h-12"
           disabled={isPending}
           onClick={handleRegenerate}
         >
@@ -138,13 +147,20 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
         </button>
       </div>
 
-      <Link href={`/trips/${link.shareToken}/participants`} className="link">
-        Manage participants
-      </Link>
-
-      <Link href={`/trips/${link.shareToken}/balances`} className="link">
-        View balances
-      </Link>
+      {/* Pulled out to the card's edges, so the rows line up with the lists elsewhere. */}
+      <div className="-mx-4 -mb-4 border-t border-(--border)">
+        <Link
+          href={`/trips/${link.shareToken}/participants`}
+          className="row border-b border-(--border) font-medium"
+        >
+          Manage participants
+          <Chevron />
+        </Link>
+        <Link href={`/trips/${link.shareToken}/balances`} className="row font-medium">
+          View balances
+          <Chevron />
+        </Link>
+      </div>
     </div>
   );
 }

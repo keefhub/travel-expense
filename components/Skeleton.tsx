@@ -9,7 +9,17 @@ export default function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`rounded-md bg-(--border) ${className}`}
+      className={`rounded-lg bg-(--border) ${className}`}
     />
+  );
+}
+
+/** Stands in for a one-column screen while its trip loads over the network. */
+export function PageSkeleton() {
+  return (
+    <div className="page">
+      <Skeleton className="h-8 w-44" />
+      <Skeleton className="h-56 w-full rounded-[0.875rem]" />
+    </div>
   );
 }
