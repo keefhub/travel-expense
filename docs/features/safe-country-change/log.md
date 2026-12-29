@@ -27,6 +27,16 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T05:43:07.084Z | completion | 2 | - | - | e2e-pass | - | - | - |
 | 2026-12-29T05:44:10.165Z | dispatch | - | feature-review | 1 | pass | claude-sonnet-5-6 | 8/9437/116242/80710 | 62.1s |
 | 2026-12-29T05:44:10.171Z | completion | 2 | - | - | review-pass | - | - | - |
+| 2026-12-29T06:27:29.301Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 18/6644/512409/76351 | 45.9s |
+| 2026-12-29T06:28:16.302Z | dispatch | 3 | tests | 1 | done | claude-sonnet-5-6 | 16/4699/396875/48409 | 44.3s |
+| 2026-12-29T06:30:46.528Z | red | 3 | - | - | pass | - | - | - |
+| 2026-12-29T06:33:42.422Z | dispatch | 3 | implement | 1 | done | claude-sonnet-5-6 | 10/3175/193542/36696 | 175.0s |
+| 2026-12-29T06:36:25.958Z | gate | 3 | - | - | pass | - | - | - |
+| 2026-12-29T06:36:58.837Z | dispatch | 3 | risk-review | 1 | pass | claude-sonnet-5-6 | 16/4573/252418/42149 | 32.1s |
+| 2026-12-29T06:36:59.011Z | commit | 3 | - | 1 | committed | - | - | - |
+| 2026-12-29T06:37:17.525Z | completion | 3 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T06:38:22.825Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 8/9948/125319/109409 | 64.2s |
+| 2026-12-29T06:38:22.830Z | completion | 3 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -34,6 +44,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | --- | --- | --- |
 | 1 | 1 | committed |
 | 2 | 1 | committed |
+| 3 | 1 | committed |
 
 ## Decisions and deviations
 
@@ -48,14 +59,18 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 
 - Decision (implement a1): [auto] The refused-rate sentence is a constant in components/ExchangeRateForm.tsx, the only place that shows it.
 
+### Step 3
+
+- Deviation (implement a1): The test file e2e/safety-batch-thermos-b3.spec.ts was already in the working tree (untracked) when this step started, so it was run as written and not edited.
+
 ## Totals
 
-- Events: 21
-- Wall time: 4h 16m 45s (first to last event)
+- Events: 31
+- Wall time: 5h 10m 58s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 198 | 118894 | 5079955 | 853511 |
+| claude-sonnet-5-6 | 266 | 147933 | 6560518 | 1166525 |
 
 ## Completion
 
