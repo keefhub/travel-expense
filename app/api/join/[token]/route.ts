@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { cleanName } from "@/lib/names";
 import { readBody } from "@/lib/requestBody";
-import { toTripSummary } from "@/lib/tripAccess";
+import { toTripDetails, toTripSummary } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 
 // Helper to resolve a shared trip by token
@@ -54,6 +54,9 @@ export async function POST(
       return Response.json({ error: "Enter your name to join." }, { status: 400 });
     }
 
+    // Read before the member exists, so a failed read leaves no member behind.
+    const details = await toTripDetails(db, trip);
+
     const participant = await db.participant.create({
       data: {
         tripId: trip.id,
@@ -66,7 +69,7 @@ export async function POST(
       {
         participantId: participant.id,
         participantToken: participant.participantToken,
-        trip: toTripSummary(trip),
+        trip: details,
       },
       { status: 201 }
     );

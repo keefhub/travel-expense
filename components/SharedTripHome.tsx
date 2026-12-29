@@ -66,6 +66,9 @@ export default function SharedTripHome({
         {memberName !== null && (
           <p className="text-sm">Joined as {memberName}.</p>
         )}
+        {trip.editedByName !== undefined && (
+          <p className="text-sm">Details last edited by {trip.editedByName}.</p>
+        )}
       </div>
       {storageWarning && (
         <p role="status" className="notice notice-warning">

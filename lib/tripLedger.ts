@@ -14,6 +14,25 @@ export function isDepartedShare(share: {
   return share.participantId === null && share.participantIdSnapshot !== null;
 }
 
+export async function hasSettlement(
+  client: Prisma.TransactionClient,
+  tripId: string
+): Promise<boolean> {
+  return (await client.settlement.findFirst({ where: { tripId } })) !== null;
+}
+
+// Stored amounts are in the trip currency or converted into it, so it stays once
+// there is one.
+export async function isCurrencyFixed(
+  client: Prisma.TransactionClient,
+  tripId: string
+): Promise<boolean> {
+  if ((await client.expense.findFirst({ where: { tripId } })) !== null) {
+    return true;
+  }
+  return hasSettlement(client, tripId);
+}
+
 export async function loadTripBalances(
   client: Prisma.TransactionClient,
   trip: Trip

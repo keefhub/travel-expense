@@ -16,7 +16,9 @@ export async function GET(
       return Response.json({ error: "Not authorized." }, { status: 403 });
     }
 
-    return Response.json(toTripDetails(access.trip), { status: 200 });
+    return Response.json(await toTripDetails(db, access.trip), {
+      status: 200,
+    });
   } catch (error) {
     console.error("GET /api/join/membership/[tripId] failed:", error);
     return Response.json({ error: "Could not load the trip." }, { status: 500 });

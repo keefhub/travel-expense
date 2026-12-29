@@ -42,7 +42,10 @@ export interface SharedTripSummary {
 }
 
 // What a member of a trip is told about it.
-export type SharedTripDetails = SharedTripSummary & { budget?: number };
+export type SharedTripDetails = SharedTripSummary & {
+  budget?: number;
+  editedByName?: string;
+};
 
 export type CreatedTrip = SharedTripLink & { trip: SharedTripSummary };
 

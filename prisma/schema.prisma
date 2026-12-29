@@ -15,6 +15,7 @@ model Trip {
   budget             Float?
   shareToken         String   @unique
   creatorToken       String   @unique
+  editedBy           String?  // who last changed the details; null = not recorded
   createdAt          DateTime @default(now())
   participants       Participant[]
   expenses           Expense[]
@@ -83,6 +84,7 @@ model ExchangeRate {
   trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
   currency  String
   rate      Float
+  setBy     String?  // who set it; null = not recorded
   createdAt DateTime @default(now())
   @@unique([tripId, currency])
   @@index([tripId])

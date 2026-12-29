@@ -9,7 +9,9 @@ export type TripErrorCode =
   | "link-invalid"
   | "balance-changed"
   | "members-changed"
-  | "expense-amount-too-large";
+  | "expense-amount-too-large"
+  | "trip-currency-fixed"
+  | "trip-currency-changed";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -61,6 +63,18 @@ export const TRIP_ERRORS: Record<
     status: 400,
     error: EXPENSE_LIMIT_MESSAGE,
     message: EXPENSE_LIMIT_MESSAGE,
+    leaves: null,
+  },
+  "trip-currency-fixed": {
+    status: 409,
+    error: "The trip currency cannot change once an expense exists.",
+    message: "The trip currency cannot change once an expense exists.",
+    leaves: null,
+  },
+  "trip-currency-changed": {
+    status: 409,
+    error: "The trip currency has changed. Nothing was saved.",
+    message: "The trip currency has changed. Nothing was saved.",
     leaves: null,
   },
 };

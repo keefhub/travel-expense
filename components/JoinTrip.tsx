@@ -6,7 +6,11 @@ import NameField from "@/components/NameField";
 import SharedTripHome from "@/components/SharedTripHome";
 import { PageSkeleton } from "@/components/Skeleton";
 import TripLoadState from "@/components/TripLoadState";
-import type { JoinedTrip, SharedTripSummary } from "@/lib/types";
+import type {
+  JoinedTrip,
+  SharedTripDetails,
+  SharedTripSummary,
+} from "@/lib/types";
 import { getTrip } from "@/lib/storage";
 import { heldTrip, type HeldTrip } from "@/lib/deviceTrips";
 import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
@@ -20,7 +24,7 @@ type ViewState =
   | { status: "invalid" }
   | Extract<SharedTripState<never>, { status: "failed" }>
   | { status: "ready"; trip: SharedTripSummary }
-  | { status: "joined"; joinedTrip: JoinedTrip };
+  | { status: "joined"; joinedTrip: JoinedTrip; details: SharedTripDetails };
 
 // Where a device that already holds the trip is sent. The old single link with a
 // solo trip opens the app's home.
@@ -99,7 +103,11 @@ export default function JoinTrip({ token }: { token: string }) {
         return "again";
       }
 
-      setView({ status: "joined", joinedTrip: result.data.joined });
+      setView({
+        status: "joined",
+        joinedTrip: result.data.joined,
+        details: result.data.details,
+      });
       if (!result.data.persisted) {
         setStorageWarning(
           "This device could not remember that you joined. If you leave this page, use the link again to rejoin."
@@ -170,7 +178,7 @@ export default function JoinTrip({ token }: { token: string }) {
   return (
     <SharedTripHome
       shareToken={view.joinedTrip.shareToken}
-      trip={view.joinedTrip.trip}
+      trip={view.details}
       memberName={view.joinedTrip.participantName}
       storageWarning={storageWarning}
     />
