@@ -316,7 +316,7 @@ Pulled from the specs so you do not have to open every file. The cited feature f
   when the form is dirty; in-app navigation warns too; input is discarded on refresh.
 - **Multiple trips per device** (018): a device's trips are the union of its own local trip (role
   **Own trip**, or **Created** once a share link exists for it) and every shared trip it has joined
-  via a link (**Joined**) — the local trip is a single storage slot, so it is never both "own" and
+  via a link (**Joined**) and every trip it created as a shared trip (`createdTrips`) — the local trip is a single storage slot, so it is never both "own" and
   "created" at once. The trip switcher appears only when that union holds more than one trip. A
   joined trip is opened at `/trips/{shareToken}`, which always checks over the network, by trip id and
   participant token rather than by the link, so a replaced share link does not cost a member the trip.
