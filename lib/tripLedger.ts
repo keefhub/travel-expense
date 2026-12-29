@@ -1,9 +1,10 @@
-// Server only: a trip's balances, from what is stored.
+// Server only: a trip's balances and rates, from what is stored.
 import type { Prisma, Trip } from "@prisma/client";
 import { compareBalanceLines, getTripBalances } from "@/lib/balances";
 import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
+import { getCurrenciesNeedingRates } from "@/lib/currency";
 import { loadTripPeople } from "@/lib/tripPeople";
-import type { TripBalancesResult } from "@/lib/types";
+import type { TripBalancesResult, TripRates } from "@/lib/types";
 
 // A share whose person has left the trip: the live link is gone and the
 // snapshot remains. The trip creator's share has neither and is never departed.
@@ -31,6 +32,36 @@ export async function isCurrencyFixed(
     return true;
   }
   return hasSettlement(client, tripId);
+}
+
+// Every other currency of an expense or a saved rate, sorted by code.
+export async function loadTripRates(
+  client: Prisma.TransactionClient,
+  trip: Trip
+): Promise<TripRates> {
+  const expenses = await client.expense.findMany({
+    where: { tripId: trip.id },
+    select: { currency: true },
+  });
+  const saved = await client.exchangeRate.findMany({
+    where: { tripId: trip.id },
+  });
+  const people = await loadTripPeople(client, trip.id);
+
+  const rates = getCurrenciesNeedingRates(
+    [...expenses, ...saved],
+    trip.currency
+  ).map((currency) => {
+    const row = saved.find((r) => r.currency === currency);
+    const setByName = row ? people.actorName(row.setBy) : null;
+    return {
+      currency,
+      rate: row?.rate ?? null,
+      ...(setByName !== null ? { setByName } : {}),
+    };
+  });
+
+  return { tripCurrency: trip.currency, rates };
 }
 
 export async function loadTripBalances(

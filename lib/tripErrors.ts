@@ -11,7 +11,8 @@ export type TripErrorCode =
   | "members-changed"
   | "expense-amount-too-large"
   | "trip-currency-fixed"
-  | "trip-currency-changed";
+  | "trip-currency-changed"
+  | "rate-needs-confirmation";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -75,6 +76,14 @@ export const TRIP_ERRORS: Record<
     status: 409,
     error: "The trip currency has changed. Nothing was saved.",
     message: "The trip currency has changed. Nothing was saved.",
+    leaves: null,
+  },
+  "rate-needs-confirmation": {
+    status: 409,
+    error:
+      "A payment has been settled on this trip. Confirm the new rate to save it.",
+    message:
+      "A payment has been settled on this trip. Confirm the new rate to save it.",
     leaves: null,
   },
 };

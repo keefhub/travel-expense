@@ -21,6 +21,7 @@ import {
   storedJoined,
   summaryOf,
   type CreatedSharedTrip,
+  type Participant,
   type TripData,
 } from "./support/sharedTrips";
 
@@ -46,12 +47,13 @@ const LONGER = {
 // missing route shows up in the diff instead of as a parse error.
 async function send(
   request: APIRequestContext,
-  method: "GET" | "PATCH",
+  method: "GET" | "PATCH" | "PUT",
   trip: CreatedSharedTrip,
   headers: Record<string, string>,
-  data?: Record<string, unknown>
+  data?: Record<string, unknown>,
+  path = ""
 ): Promise<{ status: number; body: unknown }> {
-  const response = await request.fetch(`/api/trips/${trip.id}`, { method, headers, data });
+  const response = await request.fetch(`/api/trips/${trip.id}${path}`, { method, headers, data });
   const text = await response.text();
   let body: unknown = text;
   try {
@@ -536,4 +538,193 @@ test("E2E-12: editing through the old creator link leaves the solo trip as it wa
   await expect(page.getByText("Budget: JPY 7000")).toBeVisible();
   expect(await details(request, trip)).toMatchObject({ budget: 7000 });
   expect(await soloData()).toStrictEqual(before);
+});
+
+const RATES = "/exchange-rates";
+const RATE_NEEDS_CONFIRMATION = {
+  status: 409,
+  body: {
+    error: "A payment has been settled on this trip. Confirm the new rate to save it.",
+    code: "rate-needs-confirmation",
+  },
+};
+
+const readRates = (
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  headers: Record<string, string>
+) => send(request, "GET", trip, headers, undefined, RATES);
+
+const putRate = (
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  headers: Record<string, string>,
+  data: Record<string, unknown>
+) => send(request, "PUT", trip, headers, data, RATES);
+
+/** USD 30 paid by Mei, split USD 15 each between Mei and Sam. */
+async function addUsdDinner(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  sam: Participant
+) {
+  const response = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: 30,
+      currency: "USD",
+      category: "Food",
+      date: "2027-03-02",
+      paymentMethod: "Cash",
+      location: "Tokyo",
+      payerParticipantId: null,
+      shares: [
+        { participantId: null, amount: 15 },
+        { participantId: sam.participantId, amount: 15 },
+      ],
+    },
+  });
+  expect(response.status()).toBe(201);
+}
+
+test("E2E-20: the rates list holds the other currencies of the expenses", async ({ request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const sam = await join(request, trip, "Sam");
+  await addUsdDinner(request, trip, sam);
+  await addExpense(request, trip, 1000, "JPY");
+  const empty = await createTrip(request, T_WITH_MEI);
+  const ana = await join(request, empty, "Ana");
+
+  expect(await readRates(request, trip, asMember(sam))).toStrictEqual({
+    status: 200,
+    body: { tripCurrency: "JPY", rates: [{ currency: "USD", rate: null }] },
+  });
+  expect(await readRates(request, empty, asMember(ana))).toStrictEqual({
+    status: 200,
+    body: { tripCurrency: "JPY", rates: [] },
+  });
+});
+
+test("E2E-21: a member's rate completes the balances", async ({ request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const sam = await join(request, trip, "Sam");
+  await addUsdDinner(request, trip, sam);
+  const rates = [{ currency: "USD", rate: 150, setByName: "Sam" }];
+
+  expect(
+    await putRate(request, trip, asMember(sam), {
+      currency: "USD",
+      rate: 150,
+      tripCurrency: "JPY",
+    })
+  ).toMatchObject({
+    status: 200,
+    body: {
+      exchangeRate: { tripId: trip.id, currency: "USD", rate: 150 },
+      tripCurrency: "JPY",
+      rates,
+    },
+  });
+  expect(await readRates(request, trip, asCreator(trip))).toStrictEqual({
+    status: 200,
+    body: { tripCurrency: "JPY", rates },
+  });
+
+  const balances = await request.get(`/api/trips/${trip.id}/balances`, {
+    headers: asCreator(trip),
+  });
+  expect(balances.status()).toBe(200);
+  expect(await balances.json()).toMatchObject({
+    tripCurrency: "JPY",
+    balances: {
+      isComplete: true,
+      missingCurrencies: [],
+      lines: [{ fromName: "Sam", toName: "Mei", amount: 2250 }],
+    },
+  });
+});
+
+test("E2E-22: a non-member reads and saves no rate", async ({ request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  await saveUsdRate(request, trip);
+  const kim = await join(request, trip, "Kim");
+  await removeMember(request, trip, kim);
+
+  const change = { currency: "USD", rate: 1 };
+  const refused = { status: 403, body: { error: "Not authorized.", code: "not-a-member" } };
+
+  expect({
+    removedReads: await readRates(request, trip, asMember(kim)),
+    removedSaves: await putRate(request, trip, asMember(kim), change),
+    noTokenReads: await readRates(request, trip, {}),
+    noTokenSaves: await putRate(request, trip, {}, change),
+  }).toStrictEqual({
+    removedReads: refused,
+    removedSaves: refused,
+    noTokenReads: refused,
+    noTokenSaves: refused,
+  });
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
+});
+
+test("E2E-23: a rate for a currency the trip no longer uses is refused", async ({ request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const sam = await join(request, trip, "Sam");
+  await saveUsdRate(request, trip);
+  const changed = await send(request, "PATCH", trip, asCreator(trip), {
+    destinationCountry: "Singapore",
+    startDate: T.startDate,
+    endDate: T.endDate,
+    fromCurrency: "JPY",
+  });
+  expect(changed.status).toBe(200);
+
+  expect(
+    await putRate(request, trip, asMember(sam), {
+      currency: "USD",
+      rate: 160,
+      tripCurrency: "JPY",
+    })
+  ).toStrictEqual({
+    status: 409,
+    body: {
+      error: "The trip currency has changed. Nothing was saved.",
+      code: "trip-currency-changed",
+    },
+  });
+  expect(await readRates(request, trip, asMember(sam))).toStrictEqual({
+    status: 200,
+    body: { tripCurrency: "SGD", rates: [] },
+  });
+});
+
+test("E2E-24: a rate change after a settlement needs a confirmation", async ({ request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const sam = await join(request, trip, "Sam");
+  await addUsdDinner(request, trip, sam);
+  expect(
+    (await putRate(request, trip, asMember(sam), { currency: "USD", rate: 150 })).status
+  ).toBe(200);
+  const settled = await request.post(`/api/trips/${trip.id}/settlements`, {
+    headers: asMember(sam),
+    data: { fromId: sam.participantId, toId: null, amount: 1000 },
+  });
+  expect(settled.status()).toBe(200);
+
+  const mei = (data: Record<string, unknown>) => putRate(request, trip, asCreator(trip), data);
+  const usd = (rate: number, setByName: string) => ({
+    status: 200,
+    body: { rates: [{ currency: "USD", rate, setByName }] },
+  });
+
+  expect(await mei({ currency: "USD", rate: 140 })).toStrictEqual(RATE_NEEDS_CONFIRMATION);
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
+
+  expect(await mei({ currency: "USD", rate: 150 })).toMatchObject(usd(150, "Sam"));
+  expect(await mei({ currency: "USD", rate: 140, confirmed: true })).toMatchObject(
+    usd(140, "Mei")
+  );
+
+  expect(await mei({ currency: "EUR", rate: 160 })).toStrictEqual(RATE_NEEDS_CONFIRMATION);
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 140 }]);
 });

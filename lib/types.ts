@@ -97,6 +97,15 @@ export interface SharedExchangeRate {
   rate: number;
 }
 
+// One currency of a trip's rate list. `rate` is null when none is saved.
+export type TripRate = {
+  currency: string;
+  rate: number | null;
+  setByName?: string;
+};
+
+export type TripRates = { tripCurrency: string; rates: TripRate[] };
+
 export interface BalanceLine {
   fromId: string; // TRIP_CREATOR_ID (from lib/sharedExpenses.ts) or a Participant id
   fromName: string;
