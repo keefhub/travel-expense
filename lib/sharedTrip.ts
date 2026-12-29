@@ -6,6 +6,7 @@ import {
   isStorageAvailable,
   saveSharedTripLink,
 } from "@/lib/storage";
+import { creatorAccesses, updateCreatorAccess } from "@/lib/deviceTrips";
 import {
   REPLY_TIMEOUT_MS,
   UNREACHABLE_MESSAGE,
@@ -97,12 +98,23 @@ export async function regenerateShareLink(
   // Broken storage would read as "no link".
   if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };
 
-  // The link may have been cleared or replaced while this request was waiting.
-  const stored = getSharedTripLink();
-  if (!stored) return { ok: false, error: UNREACHABLE_MESSAGE };
-  if (stored.tripId !== link.tripId) return { ok: true, link: stored };
+  const { shareToken } = result.data;
 
-  return storeLink({ ...stored, shareToken: result.data.shareToken });
+  // The access may have been cleared or replaced while this request was waiting.
+  const held = creatorAccesses().find((access) => access.tripId === link.tripId);
+  if (held === undefined) {
+    const stored = getSharedTripLink();
+    return stored
+      ? { ok: true, link: stored }
+      : { ok: false, error: UNREACHABLE_MESSAGE };
+  }
+
+  const saveResult = updateCreatorAccess(link.tripId, { shareToken });
+  if (!saveResult.ok) return { ok: false, error: saveResult.error };
+  return {
+    ok: true,
+    link: { tripId: held.tripId, creatorToken: held.creatorToken, shareToken },
+  };
 }
 
 export function deleteSharedTrip(link: SharedTripLink): Promise<TripResult<null>> {

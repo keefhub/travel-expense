@@ -404,3 +404,119 @@ test("E2E-19: the old link with no solo trip opens its trip page, not the join f
   await expect(tripHeading(page)).toBeVisible();
   await expect(page.getByLabel("Your name")).toHaveCount(0);
 });
+
+const shareHeading = (page: Page) =>
+  page.getByRole("main").getByRole("heading", { level: 2, name: "Share link", exact: true });
+
+const shareUrl = (page: Page, shareToken: string) =>
+  `${new URL(page.url()).origin}/join/${shareToken}`;
+
+const linkText = (page: Page, url: string) =>
+  page.getByRole("main").getByText(url, { exact: true });
+
+const copyButton = (page: Page) =>
+  page.getByRole("main").getByRole("button", { name: "Copy link", exact: true });
+
+const newLinkButton = (page: Page) =>
+  page.getByRole("main").getByRole("button", { name: "Generate new link", exact: true });
+
+const clipboardText = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
+test("E2E-13: the trip page of a new trip shows its share link and copies it", async ({
+  page,
+  context,
+  request,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const trip = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+
+  await page.goto(`/trips/${trip.shareToken}`);
+  const url = shareUrl(page, trip.shareToken);
+
+  await expect(shareHeading(page)).toBeVisible();
+  await expect(linkText(page, url)).toBeVisible();
+  await copyButton(page).click();
+
+  await expect(page.getByRole("main").getByText("Link copied.")).toBeVisible();
+  expect(await clipboardText(page)).toBe(url);
+});
+
+test("E2E-14: on a narrow phone the share link fits and copies in one tap", async ({
+  page,
+  context,
+  request,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 375, height: 760 });
+  const trip = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+
+  await page.goto(`/trips/${trip.shareToken}`);
+  const url = shareUrl(page, trip.shareToken);
+  const linkBox = linkText(page, url);
+  await expect(linkBox).toBeVisible();
+  await copyButton(page).click();
+
+  await expect(page.getByRole("main").getByText("Link copied.")).toBeVisible();
+  expect(await clipboardText(page)).toBe(url);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+  await linkBox.scrollIntoViewIfNeeded();
+  await expect(linkBox).toBeInViewport({ ratio: 1 });
+  const box = (await linkBox.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(375);
+  for (const button of [copyButton(page), newLinkButton(page)]) {
+    const other = (await button.boundingBox())!;
+    const overlaps =
+      box.x < other.x + other.width &&
+      other.x < box.x + box.width &&
+      box.y < other.y + other.height &&
+      other.y < box.y + box.height;
+    expect(overlaps).toBe(false);
+  }
+});
+
+test("E2E-15: a new link replaces the address and the stored token", async ({ page, request }) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  const trip = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+
+  await page.goto(`/trips/${trip.shareToken}`);
+  await newLinkButton(page).click();
+
+  await expect(page).not.toHaveURL(`/trips/${trip.shareToken}`);
+  await expect(page).toHaveURL(/\/trips\/[^/]+$/);
+  const token = new URL(page.url()).pathname.split("/")[2];
+  const linkBox = linkText(page, shareUrl(page, token));
+  await expect(linkBox).toBeVisible();
+  const renewed = [{ ...createdEntry(trip), shareToken: token }];
+  await expect.poll(() => storedJson(page, STORAGE_KEYS.createdTrips)).toStrictEqual(renewed);
+
+  await page.reload();
+
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(page).toHaveURL(`/trips/${token}`);
+  await expect(linkBox).toBeVisible();
+  expect(await storedJson(page, STORAGE_KEYS.createdTrips)).toStrictEqual(renewed);
+  expect(await stored(page, STORAGE_KEYS.sharedTripLink)).toBeNull();
+});
+
+test("E2E-18: a trip shared before opens its trip page from Settings", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { trip: SOLO, sharedTripLink: linkOf(trip) });
+
+  await page.goto("/settings");
+
+  await expect(mainLink(page, "Manage participants")).toBeVisible();
+  await expect(mainLink(page, "View balances")).toBeVisible();
+  await mainLink(page, "View shared trip").click();
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(shareHeading(page)).toBeVisible();
+});

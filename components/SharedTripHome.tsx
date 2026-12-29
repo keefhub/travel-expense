@@ -13,11 +13,13 @@ export default function SharedTripHome({
   trip,
   memberName,
   storageWarning,
+  sharePanel,
 }: {
   shareToken: string;
   trip: SharedTripDetails;
   memberName: string | null;
   storageWarning?: string | null;
+  sharePanel?: React.ReactNode;
 }) {
   const base = `/trips/${shareToken}`;
   const role = memberName === null ? "creator" : "participant";
@@ -59,6 +61,7 @@ export default function SharedTripHome({
           )
         )}
       </nav>
+      {sharePanel && <div className="card">{sharePanel}</div>}
       <Link href="/trip/new" className="btn-secondary">
         New trip
       </Link>
