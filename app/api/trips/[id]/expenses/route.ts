@@ -4,6 +4,7 @@ import { readAmount, readBody, readDate, readText } from "@/lib/requestBody";
 import type { ShareInput } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
+import { loadTripPeople, withCurrentNames } from "@/lib/tripPeople";
 
 export async function POST(
   request: Request,
@@ -110,35 +111,23 @@ export async function POST(
     const payerParticipantId = body.payerParticipantId as string | null;
 
     // Referential validation against this trip's participants.
-    const referencedIds = Array.from(
-      new Set(
-        [payerParticipantId, ...shares.map((s) => s.participantId)].filter(
-          (pid): pid is string => pid !== null
-        )
-      )
-    );
+    const people = await loadTripPeople(db, id);
+    const referencedIds = [
+      payerParticipantId,
+      ...shares.map((s) => s.participantId),
+    ];
 
-    const foundParticipants = await db.participant.findMany({
-      where: { id: { in: referencedIds }, tripId: id },
-    });
-
-    if (foundParticipants.length !== referencedIds.length) {
+    if (!referencedIds.every(people.isCurrent)) {
       return Response.json({ error: "Invalid expense data." }, { status: 400 });
     }
 
-    const nameById = new Map(foundParticipants.map((p) => [p.id, p.name]));
-
     // Resolve name snapshots.
-    const payerName =
-      payerParticipantId === null
-        ? "Trip creator"
-        : nameById.get(payerParticipantId)!;
+    const payerName = people.nameOf(payerParticipantId);
 
     const shareRows = shares.map((s) => ({
       participantId: s.participantId,
       participantIdSnapshot: s.participantId,
-      name:
-        s.participantId === null ? "Trip creator" : nameById.get(s.participantId)!,
+      name: people.nameOf(s.participantId),
       amount: s.amount,
     }));
 
@@ -163,23 +152,25 @@ export async function POST(
       include: { shares: true },
     });
 
+    const shown = withCurrentNames(people, expense);
+
     return Response.json(
       {
         expense: {
-          id: expense.id,
-          tripId: expense.tripId,
-          amount: expense.amount,
-          currency: expense.currency,
-          category: expense.category,
-          date: expense.date.toISOString().slice(0, 10),
-          paymentMethod: expense.paymentMethod,
-          location: expense.location,
-          ...(expense.description !== null
-            ? { description: expense.description }
+          id: shown.id,
+          tripId: shown.tripId,
+          amount: shown.amount,
+          currency: shown.currency,
+          category: shown.category,
+          date: shown.date.toISOString().slice(0, 10),
+          paymentMethod: shown.paymentMethod,
+          location: shown.location,
+          ...(shown.description !== null
+            ? { description: shown.description }
             : {}),
-          payerParticipantId: expense.payerParticipantIdSnapshot,
-          payerName: expense.payerName,
-          shares: expense.shares.map((s) => ({
+          payerParticipantId: shown.payerParticipantIdSnapshot,
+          payerName: shown.payerName,
+          shares: shown.shares.map((s) => ({
             participantId: s.participantIdSnapshot,
             name: s.name,
             amount: s.amount,

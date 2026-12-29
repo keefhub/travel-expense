@@ -10,6 +10,11 @@ import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 import { isDepartedShare } from "@/lib/tripLedger";
 import { withTripLock } from "@/lib/tripLock";
+import {
+  loadTripPeople,
+  withCurrentNames,
+  type TripPeople,
+} from "@/lib/tripPeople";
 
 function serialize(expense: {
   id: string;
@@ -70,7 +75,12 @@ export async function GET(
       return Response.json({ error: "Expense not found." }, { status: 404 });
     }
 
-    return Response.json({ expense: serialize(expense) }, { status: 200 });
+    const people = await loadTripPeople(db, id);
+
+    return Response.json(
+      { expense: serialize(withCurrentNames(people, expense)) },
+      { status: 200 }
+    );
   } catch (error) {
     console.error("GET /api/trips/[id]/expenses/[expenseId] failed:", error);
     return Response.json(
@@ -132,12 +142,9 @@ async function writeSplit(
   tx: Prisma.TransactionClient,
   existing: { id: string; shares: ExpenseShare[] },
   split: SplitChange,
-  nameById: Map<string, string>
+  people: TripPeople
 ) {
   const { payerParticipantId, shares } = split;
-  const nameOf = (participantId: string | null) =>
-    participantId === null ? "Trip creator" : nameById.get(participantId)!;
-
   const departed = existing.shares.filter(isDepartedShare);
   const departedIds = new Set(departed.map((s) => s.participantIdSnapshot));
   const shareRows = shares
@@ -147,7 +154,7 @@ async function writeSplit(
     .map((s) => ({
       participantId: s.participantId,
       participantIdSnapshot: s.participantId,
-      name: nameOf(s.participantId),
+      name: people.nameOf(s.participantId),
       amount: s.amount,
     }));
 
@@ -160,7 +167,7 @@ async function writeSplit(
     data: {
       payerParticipantId,
       payerParticipantIdSnapshot: payerParticipantId,
-      payerName: nameOf(payerParticipantId),
+      payerName: people.nameOf(payerParticipantId),
       shares: { create: shareRows },
     },
     include: { shares: true },
@@ -193,10 +200,7 @@ export async function PATCH(
       const split = parseSplit(body);
       if (split === null) return invalidExpense();
 
-      const participants = await tx.participant.findMany({
-        where: { tripId: id },
-      });
-      const nameById = new Map(participants.map((p) => [p.id, p.name]));
+      const people = await loadTripPeople(tx, id);
 
       const departed = existing.shares.filter(isDepartedShare).map((s) => ({
         participantId: s.participantIdSnapshot!,
@@ -208,7 +212,11 @@ export async function PATCH(
         return invalidExpense();
       }
 
-      const check = checkSplitChange(departed, split, [...nameById.keys()]);
+      const check = checkSplitChange(
+        departed,
+        split,
+        people.participants.map((p) => p.id)
+      );
       if (!check.ok) return refuse(check.reason);
 
       // The split must still sum to the expense's stored amount, which this
@@ -222,9 +230,12 @@ export async function PATCH(
         return invalidExpense();
       }
 
-      const updated = await writeSplit(tx, existing, split, nameById);
+      const updated = await writeSplit(tx, existing, split, people);
 
-      return Response.json({ expense: serialize(updated) }, { status: 200 });
+      return Response.json(
+        { expense: serialize(withCurrentNames(people, updated)) },
+        { status: 200 }
+      );
     });
   } catch (error) {
     console.error("PATCH /api/trips/[id]/expenses/[expenseId] failed:", error);

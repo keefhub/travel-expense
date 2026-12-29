@@ -1,7 +1,8 @@
 // Server only: a trip's balances, from what is stored.
 import type { Prisma, Trip } from "@prisma/client";
-import { getTripBalances } from "@/lib/balances";
+import { compareBalanceLines, getTripBalances } from "@/lib/balances";
 import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
+import { loadTripPeople } from "@/lib/tripPeople";
 import type { TripBalancesResult } from "@/lib/types";
 
 // A share whose person has left the trip: the live link is gone and the
@@ -23,6 +24,7 @@ export async function loadTripBalances(
   const expenses = await client.expense.findMany({
     where: { tripId: trip.id },
     include: { shares: { orderBy: { id: "asc" } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
 
   const rates = await client.exchangeRate.findMany({
@@ -54,10 +56,23 @@ export async function loadTripBalances(
     amount: s.amount,
   }));
 
-  return getTripBalances(
+  const result = getTripBalances(
     balanceExpenses,
     trip.currency,
     rates.map((r) => ({ currency: r.currency, rate: r.rate })),
     balanceSettlements
   );
+
+  // Netting and matching use the stored names, so a rename cannot change who
+  // owes whom. Only the finished lines take the current names.
+  const people = await loadTripPeople(client, trip.id);
+  const lines = result.lines
+    .map((line) => ({
+      ...line,
+      fromName: people.nameOf(line.fromId, line.fromName),
+      toName: people.nameOf(line.toId, line.toName),
+    }))
+    .sort(compareBalanceLines);
+
+  return { ...result, lines };
 }

@@ -71,6 +71,13 @@ function convertExpense(
   return { shareCents, creditCents };
 }
 
+// The order balance lines are listed in.
+export function compareBalanceLines(a: BalanceLine, b: BalanceLine): number {
+  return (
+    a.fromName.localeCompare(b.fromName) || a.toName.localeCompare(b.toName)
+  );
+}
+
 // Matches creditors with debtors, largest first, into the fewest lines.
 function matchDebts(
   netCents: Map<string, number>,
@@ -104,10 +111,7 @@ function matchDebts(
     if (!(debtors[j].cents > 0)) j += 1;
   }
 
-  lines.sort(
-    (a, b) =>
-      a.fromName.localeCompare(b.fromName) || a.toName.localeCompare(b.toName)
-  );
+  lines.sort(compareBalanceLines);
 
   return lines;
 }

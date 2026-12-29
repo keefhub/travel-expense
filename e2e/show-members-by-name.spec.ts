@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import { test, expect, type APIRequestContext, type APIResponse } from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import { localDatabase } from "./support/database";
 import {
@@ -330,6 +330,324 @@ test("E2E-09: the migration remembers members who had already left", async ({ re
       { participantId: ben.participantId, tripId: trip.id, name: "Ben" },
     ]);
     expect(await stored()).toEqual(before);
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+const JSON_HEADERS = { "content-type": "application/json" };
+
+interface Share {
+  participantId: string | null;
+  amount: number;
+}
+
+interface ExpenseReply {
+  id: string;
+  payerName: string;
+  shares: { participantId: string | null; name: string; amount: number }[];
+}
+
+function newExpense(amount: number, payerParticipantId: string | null, shares: Share[]) {
+  return {
+    amount,
+    currency: "JPY",
+    category: "Food",
+    date: "2026-10-02",
+    paymentMethod: "Cash",
+    location: "Tokyo",
+    payerParticipantId,
+    shares,
+  };
+}
+
+function postExpense(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  data: ReturnType<typeof newExpense>
+) {
+  return request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: { ...JSON_HEADERS, ...asCreator(trip) },
+    data,
+  });
+}
+
+async function expenseOf(response: APIResponse, status: number): Promise<ExpenseReply> {
+  expect(response.status()).toBe(status);
+  return ((await response.json()) as { expense: ExpenseReply }).expense;
+}
+
+async function record(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  amount: number,
+  payer: string | null,
+  shares: Share[]
+): Promise<ExpenseReply> {
+  return expenseOf(await postExpense(request, trip, newExpense(amount, payer, shares)), 201);
+}
+
+async function readExpense(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  expenseId: string
+): Promise<ExpenseReply> {
+  const response = await request.get(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+    headers: asCreator(trip),
+  });
+  return expenseOf(response, 200);
+}
+
+function changeSplit(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  expenseId: string,
+  payerParticipantId: string | null,
+  shares: Share[]
+) {
+  return request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+    headers: { ...JSON_HEADERS, ...asCreator(trip) },
+    data: { payerParticipantId, shares },
+  });
+}
+
+async function balanceLines(request: APIRequestContext, trip: CreatedSharedTrip) {
+  const response = await request.get(`/api/trips/${trip.id}/balances`, {
+    headers: asCreator(trip),
+  });
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as {
+    balances: { lines: { fromName: string; toName: string; amount: number }[] };
+  };
+  return body.balances.lines.map(({ fromName, toName, amount }) => ({ fromName, toName, amount }));
+}
+
+async function settle(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  fromId: string | null,
+  toId: string | null,
+  amount: number
+): Promise<void> {
+  const response = await request.post(`/api/trips/${trip.id}/settlements`, {
+    headers: { ...JSON_HEADERS, ...asCreator(trip) },
+    data: { fromId, toId, amount },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function renameOk(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  participantId: string,
+  headers: Record<string, string>,
+  name: string
+): Promise<void> {
+  const response = await rename(request, trip, participantId, headers, { name });
+  expect(response.status()).toBe(200);
+}
+
+/** The payer name and, per share, the name and amount, in name order. */
+function namesOn(expense: ExpenseReply) {
+  return {
+    payerName: expense.payerName,
+    shares: expense.shares
+      .map(({ name, amount }) => ({ name, amount }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+test("E2E-10: a renamed member shows by the new name on an expense and in balances", async ({
+  request,
+}) => {
+  const trip = await createTrip(request, T);
+  const ben = await join(request, trip, "Ben");
+  const split = [
+    { participantId: null, amount: 500 },
+    { participantId: ben.participantId, amount: 500 },
+  ];
+  const { id } = await record(request, trip, 1000, ben.participantId, split);
+  await renameOk(request, trip, ben.participantId, asMember(ben), "Benji");
+
+  const named = {
+    payerName: "Benji",
+    shares: [
+      { name: "Amira", amount: 500 },
+      { name: "Benji", amount: 500 },
+    ],
+  };
+  const lines = [{ fromName: "Amira", toName: "Benji", amount: 500 }];
+
+  expect(namesOn(await readExpense(request, trip, id))).toEqual(named);
+  expect(await balanceLines(request, trip)).toEqual(lines);
+
+  const saved = await changeSplit(request, trip, id, ben.participantId, split);
+  expect(namesOn(await expenseOf(saved, 200))).toEqual(named);
+  expect(namesOn(await readExpense(request, trip, id))).toEqual(named);
+  expect(await balanceLines(request, trip)).toEqual(lines);
+});
+
+test("E2E-11: an older trip's creator takes a name everywhere and can be settled with", async ({
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const alex = await join(request, trip, "Alex");
+  const { id } = await record(request, trip, 1000, null, [
+    { participantId: null, amount: 500 },
+    { participantId: alex.participantId, amount: 500 },
+  ]);
+  await settle(request, trip, alex.participantId, null, 200);
+  expect(await balanceLines(request, trip)).toEqual([
+    { fromName: "Alex", toName: "Trip creator", amount: 300 },
+  ]);
+
+  await renameOk(request, trip, CREATOR, asCreator(trip), "Amira");
+
+  expect(namesOn(await readExpense(request, trip, id))).toEqual({
+    payerName: "Amira",
+    shares: [
+      { name: "Alex", amount: 500 },
+      { name: "Amira", amount: 500 },
+    ],
+  });
+  expect(await balanceLines(request, trip)).toEqual([
+    { fromName: "Alex", toName: "Amira", amount: 300 },
+  ]);
+
+  await settle(request, trip, alex.participantId, null, 300);
+  expect(await balanceLines(request, trip)).toEqual([]);
+});
+
+test("E2E-12: a new expense stores the creator's name, or Trip creator when unnamed", async ({
+  request,
+}) => {
+  const named = await createTrip(request, T);
+  await join(request, named, "Ben");
+  const unnamed = await createTrip(request);
+
+  const db = await localDatabase();
+  try {
+    for (const [trip, name] of [
+      [named, "Amira"],
+      [unnamed, "Trip creator"],
+    ] as const) {
+      const reply = await record(request, trip, 1000, null, [
+        { participantId: null, amount: 1000 },
+      ]);
+      expect(namesOn(reply)).toEqual({ payerName: name, shares: [{ name, amount: 1000 }] });
+
+      const stored = await db.expense.findUniqueOrThrow({
+        where: { id: reply.id },
+        include: { shares: true },
+      });
+      expect(stored.payerName).toBe(name);
+      expect(stored.shares.map((share) => share.name)).toEqual([name]);
+    }
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("E2E-13: a member who left shows by their last name", async ({ request }) => {
+  const trip = await createTrip(request, T);
+  const ben = await join(request, trip, "Ben");
+  const { id } = await record(request, trip, 1000, ben.participantId, [
+    { participantId: null, amount: 500 },
+    { participantId: ben.participantId, amount: 500 },
+  ]);
+  await renameOk(request, trip, ben.participantId, asMember(ben), "Benji");
+  await removeMember(request, trip, ben);
+
+  expect(namesOn(await readExpense(request, trip, id))).toEqual({
+    payerName: "Benji",
+    shares: [
+      { name: "Amira", amount: 500 },
+      { name: "Benji", amount: 500 },
+    ],
+  });
+  expect(await balanceLines(request, trip)).toEqual([
+    { fromName: "Amira", toName: "Benji", amount: 500 },
+  ]);
+});
+
+test("E2E-14: a rename does not change who owes whom", async ({ request }) => {
+  const trip = await createTrip(request, T);
+  const ann = await join(request, trip, "Ann");
+  const bob = await join(request, trip, "Bob");
+  const cat = await join(request, trip, "Cat");
+  const dan = await join(request, trip, "Dan");
+  await record(request, trip, 100, ann.participantId, [
+    { participantId: cat.participantId, amount: 100 },
+  ]);
+  await record(request, trip, 100, bob.participantId, [
+    { participantId: dan.participantId, amount: 100 },
+  ]);
+
+  await renameOk(request, trip, ann.participantId, asMember(ann), "Zed");
+
+  expect(await balanceLines(request, trip)).toEqual([
+    { fromName: "Cat", toName: "Zed", amount: 100 },
+    { fromName: "Dan", toName: "Bob", amount: 100 },
+  ]);
+});
+
+test("E2E-15: someone only on a settlement is still named in balances", async ({ request }) => {
+  const trip = await createTrip(request, T);
+  const ana = await join(request, trip, "Ana");
+  const ben = await join(request, trip, "Ben");
+  const { id } = await record(request, trip, 1000, ana.participantId, [
+    { participantId: ben.participantId, amount: 1000 },
+  ]);
+  await settle(request, trip, ben.participantId, ana.participantId, 1000);
+  const changed = await changeSplit(request, trip, id, ana.participantId, [
+    { participantId: ana.participantId, amount: 1000 },
+  ]);
+  expect(changed.status()).toBe(200);
+
+  expect(await balanceLines(request, trip)).toEqual([
+    { fromName: "Ana", toName: "Ben", amount: 1000 },
+  ]);
+});
+
+test("E2E-16: the creator's record cannot be a payer or a share", async ({ request }) => {
+  const trip = await createTrip(request, T);
+  const db = await localDatabase();
+  try {
+    const [recordId] = await creatorRecordIds(db, trip.id);
+    expect(recordId).toBeDefined();
+
+    const refused = [
+      newExpense(1000, recordId, [{ participantId: null, amount: 1000 }]),
+      newExpense(1000, null, [{ participantId: recordId, amount: 1000 }]),
+      newExpense(1000, CREATOR, [{ participantId: null, amount: 1000 }]),
+    ];
+    for (const data of refused) {
+      const response = await postExpense(request, trip, data);
+      expect(response.status(), JSON.stringify(data)).toBe(400);
+      expect(await response.json()).toEqual({ error: "Invalid expense data." });
+    }
+    expect(await db.expense.count({ where: { tripId: trip.id } })).toBe(0);
+
+    const { id } = await record(request, trip, 1000, null, [
+      { participantId: null, amount: 1000 },
+    ]);
+    const stored = () =>
+      db.expense.findUniqueOrThrow({
+        where: { id },
+        include: { shares: { orderBy: { id: "asc" } } },
+      });
+    const before = await stored();
+
+    const changes: [string | null, Share[]][] = [
+      [recordId, [{ participantId: null, amount: 1000 }]],
+      [null, [{ participantId: recordId, amount: 1000 }]],
+    ];
+    for (const [payer, shares] of changes) {
+      const response = await changeSplit(request, trip, id, payer, shares);
+      expect(response.status(), JSON.stringify({ payer, shares })).toBe(409);
+      expect(((await response.json()) as { code: string }).code).toBe("members-changed");
+      expect(await stored()).toEqual(before);
+    }
   } finally {
     await db.$disconnect();
   }
