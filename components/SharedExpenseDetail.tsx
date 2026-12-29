@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare (same reason as
 // components/ManageParticipants.tsx and components/SharedExpenseForm.tsx).
 import type { JSX } from "react";
-import { useRouter } from "next/navigation";
-import { getSharedTripLink, getJoinedTrips } from "@/lib/storage";
-import { findJoinedTrip } from "@/lib/join";
-import { getParticipants, type ParticipantAuth } from "@/lib/participants";
+import { getParticipants } from "@/lib/participants";
+import type { TripViewer } from "@/lib/membership";
+import type { TripFailure, TripResult } from "@/lib/tripApi";
+import { TRIP_ERRORS } from "@/lib/tripErrors";
 import {
   TRIP_CREATOR_ID,
   buildAttributionOptions,
@@ -16,18 +16,26 @@ import {
   toSharesPayload,
   getSharedExpense,
   updateSharedExpenseAttribution,
-  type AttributionOption,
   type SplitMethod,
 } from "@/lib/sharedExpenses";
-import type { SharedExpense } from "@/lib/types";
+import type { ParticipantSummary, SharedExpense } from "@/lib/types";
 import AttributionFields from "@/components/AttributionFields";
+import TripLoadState from "@/components/TripLoadState";
+import { useSharedTrip } from "@/hooks/useSharedTrip";
 
-// The viewing device's role on this shared trip, resolved from localStorage on
-// mount (same resolution as components/ManageParticipants.tsx).
-type ResolvedContext = {
-  tripId: string;
-  auth: ParticipantAuth;
+type DetailData = {
+  expense: SharedExpense;
+  participants: ParticipantSummary[];
 };
+
+// Whether a failure confirms that this device is out of the trip.
+function isOut({ kind }: TripFailure): boolean {
+  return (
+    kind !== "no-reply" &&
+    kind !== "server-error" &&
+    TRIP_ERRORS[kind].leaves !== null
+  );
+}
 
 // View-only for every field the expense was recorded with; only the payer and
 // the split can be changed here, by swapping AttributionFields in behind the
@@ -39,114 +47,106 @@ export default function SharedExpenseDetail({
   token: string;
   expenseId: string;
 }): JSX.Element | null {
-  const router = useRouter();
+  const load = useCallback(
+    async (viewer: TripViewer): Promise<TripResult<DetailData>> => {
+      const [expense, participants] = await Promise.all([
+        getSharedExpense(viewer.tripId, expenseId, viewer.auth),
+        getParticipants(viewer.tripId, viewer.auth),
+      ]);
 
+      // A confirmed refusal from either read wins; otherwise the expense's.
+      if (!participants.ok && isOut(participants.failure)) {
+        if (expense.ok || !isOut(expense.failure)) return participants;
+      }
+      if (!expense.ok) return expense;
+      if (!participants.ok) return participants;
+
+      return {
+        ok: true,
+        data: { expense: expense.data, participants: participants.data },
+      };
+    },
+    [expenseId]
+  );
+  const { state, reload, setData, reportFailure } = useSharedTrip(token, load);
+
+  if (state.status === "ready") {
+    return (
+      <ExpenseView
+        key={state.data.expense.id}
+        viewer={state.viewer}
+        data={state.data}
+        setData={setData}
+        reportFailure={reportFailure}
+      />
+    );
+  }
+
+  return (
+    <TripLoadState heading="Expense details" state={state} onRetry={reload} />
+  );
+}
+
+// Mounted only once the expense is loaded, so its state starts from that data.
+function ExpenseView({
+  viewer,
+  data,
+  setData,
+  reportFailure,
+}: {
+  viewer: TripViewer;
+  data: DetailData;
+  setData(data: DetailData): void;
+  reportFailure(failure: TripFailure): boolean;
+}): JSX.Element {
   // A synchronous in-flight guard, not state: it is checked and set before any
   // await so a double-tap on "Save split" on a slow connection cannot fire two
   // PATCH requests (same guard shape as components/SharedExpenseForm.tsx).
   // Reset in a finally, so a retry after a failed save is still possible.
   const savingRef = useRef(false);
 
-  const [context, setContext] = useState<ResolvedContext | null>(null);
-  const [loadState, setLoadState] = useState<"loading" | "error" | "ready">(
-    "loading"
-  );
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [expense, setExpense] = useState<SharedExpense | null>(null);
-  const [options, setOptions] = useState<AttributionOption[]>([]);
+  const { expense, participants } = data;
+  const [options] = useState(() => buildAttributionOptions(participants));
+  // The edit-mode state starts from the loaded expense, filtered to the options
+  // that still exist: a departed member keeps their name and amount in the
+  // view-mode split list (from the expense's own snapshots), but is never
+  // offered as a selectable option.
+  const [initial] = useState(() => {
+    const currentIds = options.map((o) => o.id);
+    const loadedPayerId = expense.payerParticipantId ?? TRIP_CREATOR_ID;
+    const payerStillCurrent = currentIds.includes(loadedPayerId);
+    const loadedSelected = expense.shares
+      .map((s) => s.participantId ?? TRIP_CREATOR_ID)
+      .filter((id) => currentIds.includes(id));
+    const loadedAmounts: Record<string, string> = {};
+    expense.shares.forEach((s) => {
+      const id = s.participantId ?? TRIP_CREATOR_ID;
+      if (currentIds.includes(id)) loadedAmounts[id] = s.amount.toFixed(2);
+    });
+    return {
+      payerId: payerStillCurrent ? loadedPayerId : options[0].id,
+      payerNeedsReselection: !payerStillCurrent,
+      selectedIds: loadedSelected.length > 0 ? loadedSelected : currentIds,
+      exactAmounts: loadedAmounts,
+    };
+  });
   const [editing, setEditing] = useState(false);
-  const [payerId, setPayerId] = useState("");
+  const [payerId, setPayerId] = useState(initial.payerId);
   // True only when the loaded expense's payer is no longer among the trip's
   // current participants. Blocks "Save split" until the user explicitly picks a
   // new payer, so a departed payer is never silently swapped for "Trip creator"
   // without the user noticing.
-  const [payerNeedsReselection, setPayerNeedsReselection] = useState(false);
+  const [payerNeedsReselection, setPayerNeedsReselection] = useState(
+    initial.payerNeedsReselection
+  );
+  // "exact": the persisted shares are always reconstructable as an exact split,
+  // and there is no stored record of which method originally created them.
   const [splitMethod, setSplitMethod] = useState<SplitMethod>("exact");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [exactAmounts, setExactAmounts] = useState<Record<string, string>>({});
+  const [selectedIds, setSelectedIds] = useState(initial.selectedIds);
+  const [exactAmounts, setExactAmounts] = useState(initial.exactAmounts);
   const [splitError, setSplitError] = useState<string | undefined>(undefined);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    async function loadDetail() {
-      const sharedLink = getSharedTripLink();
-
-      let resolved: ResolvedContext | null = null;
-
-      if (sharedLink !== null && sharedLink.shareToken === token) {
-        resolved = {
-          tripId: sharedLink.tripId,
-          auth: { role: "creator", token: sharedLink.creatorToken },
-        };
-      } else {
-        const joined = findJoinedTrip(getJoinedTrips(), token);
-        if (joined !== null) {
-          resolved = {
-            tripId: joined.tripId,
-            auth: { role: "participant", token: joined.participantToken },
-          };
-        }
-      }
-
-      if (resolved === null) {
-        router.replace("/");
-        return;
-      }
-
-      setContext(resolved);
-
-      const [expenseResult, participantsResult] = await Promise.all([
-        getSharedExpense(resolved.tripId, expenseId, resolved.auth),
-        getParticipants(resolved.tripId, resolved.auth),
-      ]);
-
-      if (!expenseResult.ok) {
-        setLoadError(expenseResult.error);
-        setLoadState("error");
-        return;
-      }
-
-      if (!participantsResult.ok) {
-        setLoadError(participantsResult.error);
-        setLoadState("error");
-        return;
-      }
-
-      setExpense(expenseResult.expense);
-
-      const opts = buildAttributionOptions(participantsResult.participants);
-      setOptions(opts);
-
-      // Initialize the edit-mode state from the loaded expense, filtered to the
-      // options that still exist: a departed member keeps their name and amount
-      // in the view-mode split list above (it comes from the expense's own
-      // snapshots), but is never offered as a selectable option here.
-      const currentIds = opts.map((o) => o.id);
-      const loadedPayerId =
-        expenseResult.expense.payerParticipantId ?? TRIP_CREATOR_ID;
-      const payerStillCurrent = currentIds.includes(loadedPayerId);
-      setPayerId(payerStillCurrent ? loadedPayerId : opts[0].id);
-      setPayerNeedsReselection(!payerStillCurrent);
-      const loadedSelected = expenseResult.expense.shares
-        .map((s) => s.participantId ?? TRIP_CREATOR_ID)
-        .filter((id) => currentIds.includes(id));
-      setSelectedIds(loadedSelected.length > 0 ? loadedSelected : currentIds);
-      const loadedAmounts: Record<string, string> = {};
-      expenseResult.expense.shares.forEach((s) => {
-        const id = s.participantId ?? TRIP_CREATOR_ID;
-        if (currentIds.includes(id)) loadedAmounts[id] = s.amount.toFixed(2);
-      });
-      setExactAmounts(loadedAmounts);
-      // splitMethod stays at its initial value, "exact": the persisted shares are
-      // always reconstructable as an exact split, and there is no stored record
-      // of which method was originally used to create them.
-
-      setLoadState("ready");
-    }
-
-    loadDetail();
-  }, [token, expenseId, router]);
 
   function handleSplitMethodChange(method: SplitMethod) {
     setSplitMethod(method);
@@ -162,8 +162,6 @@ export default function SharedExpenseDetail({
   }
 
   async function handleSaveAttribution() {
-    if (context === null || expense === null) return;
-
     // Checked before validateAttribution: a departed payer that was never
     // re-selected must block saving even when the split itself is valid.
     if (payerNeedsReselection) {
@@ -201,19 +199,21 @@ export default function SharedExpenseDetail({
 
     try {
       const result = await updateSharedExpenseAttribution(
-        context.tripId,
-        expenseId,
+        viewer.tripId,
+        expense.id,
         payerPayload,
         shares,
-        context.auth
+        viewer.auth
       );
 
       if (!result.ok) {
-        setSaveError(result.error);
+        if (!reportFailure(result.failure)) {
+          setSaveError(result.failure.message);
+        }
         return;
       }
 
-      setExpense(result.expense);
+      setData({ ...data, expense: result.data });
       setEditing(false);
       setSaveError(null);
     } finally {
@@ -221,22 +221,6 @@ export default function SharedExpenseDetail({
       setIsSaving(false);
     }
   }
-
-  if (context === null || loadState === "loading") return null;
-
-  if (loadState === "error") {
-    return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">Expense details</h1>
-        <p role="alert">{loadError}</p>
-      </div>
-    );
-  }
-
-  // The plan's ready branch is conditioned on `loadState === "ready" && expense
-  // !== null`; this guard is that condition, and it is what lets the render
-  // below treat `expense` as loaded.
-  if (expense === null) return null;
 
   return (
     <div className="flex flex-col gap-6 p-4">

@@ -1,68 +1,34 @@
+import {
+  REPLY_TIMEOUT_MS,
+  tripRequest,
+  type ParticipantAuth,
+  type TripResult,
+} from "@/lib/tripApi";
 import type { ParticipantSummary } from "@/lib/types";
-import type { ParticipantAuth } from "@/lib/tripApi";
 
 export type { ParticipantAuth };
-
-export type ParticipantsResult =
-  | { ok: true; participants: ParticipantSummary[] }
-  | { ok: false; error: string };
-
-export type RemoveParticipantResult =
-  | { ok: true }
-  | { ok: false; error: string };
-
-const FRIENDLY_ERROR =
-  "Could not reach the server. Check your connection and try again.";
-
-function authHeaders(auth: ParticipantAuth): Record<string, string> {
-  return auth.role === "creator"
-    ? { "x-creator-token": auth.token }
-    : { "x-participant-token": auth.token };
-}
 
 export async function getParticipants(
   tripId: string,
   auth: ParticipantAuth
-): Promise<ParticipantsResult> {
-  try {
-    const response = await fetch(`/api/trips/${tripId}/participants`, {
-      headers: authHeaders(auth),
-    });
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    const data = (await response.json()) as {
-      participants: ParticipantSummary[];
-    };
-
-    return { ok: true, participants: data.participants };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<ParticipantSummary[]>> {
+  const result = await tripRequest<{ participants: ParticipantSummary[] }>(
+    `/api/trips/${tripId}/participants`,
+    { auth, timeoutMs: REPLY_TIMEOUT_MS }
+  );
+  if (!result.ok) return result;
+  return { ok: true, data: result.data.participants };
 }
 
 export async function removeParticipant(
   tripId: string,
   participantId: string,
   auth: ParticipantAuth
-): Promise<RemoveParticipantResult> {
-  try {
-    const response = await fetch(
-      `/api/trips/${tripId}/participants/${participantId}`,
-      {
-        method: "DELETE",
-        headers: authHeaders(auth),
-      }
-    );
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    return { ok: true };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<null>> {
+  const result = await tripRequest<unknown>(
+    `/api/trips/${tripId}/participants/${participantId}`,
+    { method: "DELETE", auth }
+  );
+  if (!result.ok) return result;
+  return { ok: true, data: null };
 }

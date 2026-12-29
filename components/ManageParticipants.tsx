@@ -1,26 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare (same reason as
 // components/TripSwitcher.tsx).
 import type { JSX } from "react";
 import type { ParticipantSummary } from "@/lib/types";
-import { getSharedTripLink, getJoinedTrips, saveJoinedTrips } from "@/lib/storage";
-import { findJoinedTrip } from "@/lib/join";
 import { getParticipants, removeParticipant } from "@/lib/participants";
-import type { ParticipantAuth } from "@/lib/participants";
+import { forgetMembership, type TripViewer } from "@/lib/membership";
+import type { TripResult } from "@/lib/tripApi";
+import { useSharedTrip } from "@/hooks/useSharedTrip";
 import ConfirmParticipantAction from "@/components/ConfirmParticipantAction";
+import TripLoadState from "@/components/TripLoadState";
 
-type ResolvedRole =
-  | { kind: "creator"; tripId: string; token: string }
-  | {
-      kind: "participant";
-      tripId: string;
-      token: string;
-      myParticipantId: string;
-    };
+function loadParticipants(
+  viewer: TripViewer
+): Promise<TripResult<ParticipantSummary[]>> {
+  return getParticipants(viewer.tripId, viewer.auth);
+}
 
 export default function ManageParticipants({
   token,
@@ -28,109 +26,53 @@ export default function ManageParticipants({
   token: string;
 }): JSX.Element | null {
   const router = useRouter();
-  const [role, setRole] = useState<ResolvedRole | null>(null);
-  const [loadState, setLoadState] = useState<"loading" | "error" | "ready">(
-    "loading"
+  const { state, reload, setData, reportFailure } = useSharedTrip(
+    token,
+    loadParticipants
   );
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [participants, setParticipants] = useState<ParticipantSummary[]>([]);
   const [confirmTarget, setConfirmTarget] = useState<{
     id: string;
     name: string;
     actionLabel: "Remove" | "Leave";
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Every id removed here, so a slower second reply cannot bring one back.
+  const removedRef = useRef(new Set<string>());
 
-  useEffect(() => {
-    async function loadParticipants() {
-      const sharedLink = getSharedTripLink();
+  if (state.status !== "ready") {
+    return (
+      <TripLoadState heading="Participants" state={state} onRetry={reload} />
+    );
+  }
 
-      let resolved: ResolvedRole | null = null;
-
-      if (sharedLink !== null && sharedLink.shareToken === token) {
-        resolved = {
-          kind: "creator",
-          tripId: sharedLink.tripId,
-          token: sharedLink.creatorToken,
-        };
-      } else {
-        const joined = findJoinedTrip(getJoinedTrips(), token);
-        if (joined !== null) {
-          resolved = {
-            kind: "participant",
-            tripId: joined.tripId,
-            token: joined.participantToken,
-            myParticipantId: joined.participantId,
-          };
-        }
-      }
-
-      if (resolved === null) {
-        router.replace("/");
-        return;
-      }
-
-      setRole(resolved);
-
-      const auth: ParticipantAuth =
-        resolved.kind === "creator"
-          ? { role: "creator", token: resolved.token }
-          : { role: "participant", token: resolved.token };
-
-      const result = await getParticipants(resolved.tripId, auth);
-
-      if (!result.ok) {
-        setLoadError(result.error);
-        setLoadState("error");
-        return;
-      }
-
-      setParticipants(result.participants);
-      setLoadState("ready");
-    }
-
-    loadParticipants();
-  }, [token, router]);
+  const { viewer, data: participants } = state;
 
   async function handleConfirm() {
-    if (role === null || confirmTarget === null) return;
+    if (confirmTarget === null) return;
+    const removedId = confirmTarget.id;
 
-    const auth: ParticipantAuth =
-      role.kind === "creator"
-        ? { role: "creator", token: role.token }
-        : { role: "participant", token: role.token };
-
-    const result = await removeParticipant(role.tripId, confirmTarget.id, auth);
+    const result = await removeParticipant(
+      viewer.tripId,
+      removedId,
+      viewer.auth
+    );
+    setConfirmTarget(null);
 
     if (!result.ok) {
-      setActionError(result.error);
-      setConfirmTarget(null);
+      if (!reportFailure(result.failure)) {
+        setActionError(result.failure.message);
+      }
       return;
     }
 
     setActionError(null);
+    removedRef.current.add(removedId);
+    setData(participants.filter((p) => !removedRef.current.has(p.id)));
 
-    const removedId = confirmTarget.id;
-    setParticipants((prev) => prev.filter((p) => p.id !== removedId));
-    setConfirmTarget(null);
-
-    if (role.kind === "participant" && removedId === role.myParticipantId) {
-      saveJoinedTrips(
-        getJoinedTrips().filter((jt) => jt.shareToken !== token)
-      );
+    if (viewer.role === "participant" && removedId === viewer.optionId) {
+      forgetMembership(viewer.tripId, viewer.auth.token);
       router.push("/");
     }
-  }
-
-  if (role === null || loadState === "loading") return null;
-
-  if (loadState === "error") {
-    return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">Participants</h1>
-        <p role="alert">{loadError}</p>
-      </div>
-    );
   }
 
   return (
@@ -144,7 +86,7 @@ export default function ManageParticipants({
         {participants.map((p) => (
           <li key={p.id} className="flex items-center justify-between gap-2 py-2">
             <span>{p.name}</span>
-            {role.kind === "creator" && (
+            {viewer.role === "creator" && (
               <button
                 type="button"
                 className="btn-text danger"
@@ -155,7 +97,7 @@ export default function ManageParticipants({
                 Remove
               </button>
             )}
-            {role.kind === "participant" && role.myParticipantId === p.id && (
+            {viewer.role === "participant" && viewer.optionId === p.id && (
               <button
                 type="button"
                 className="btn-text danger"

@@ -732,3 +732,297 @@ test("E2E-18 [guard]: the creator's older link is invalid and adds nobody", asyn
   );
   expect(stored).toEqual(link);
 });
+
+async function removeFromTrip(
+  request: APIRequestContext,
+  trip: SharedTrip,
+  participant: Participant
+) {
+  const response = await request.delete(
+    `/api/trips/${trip.id}/participants/${participant.participantId}`,
+    { headers: asCreator(trip) }
+  );
+  expect(response.status()).toBe(200);
+}
+
+// An expense of 1200 recorded by the creator. Returns its id.
+async function addExpense(
+  request: APIRequestContext,
+  trip: SharedTrip,
+  shares: { participantId: string | null; amount: number }[] = [
+    { participantId: null, amount: 1200 },
+  ]
+): Promise<string> {
+  const response = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: 1200,
+      currency: "JPY",
+      category: "Food",
+      date: "2026-01-02",
+      paymentMethod: "Cash",
+      location: "Tokyo",
+      payerParticipantId: null,
+      shares,
+    },
+  });
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { expense: { id: string } }).expense.id;
+}
+
+const heading = (page: Page, name: string) =>
+  page.getByRole("heading", { name, exact: true });
+
+async function storedLink(page: Page): Promise<unknown> {
+  return page.evaluate(
+    (key) => JSON.parse(window.localStorage.getItem(key) ?? "null") as unknown,
+    STORAGE_KEYS.sharedTripLink
+  );
+}
+
+// What a removed member's screen shows in place of the trip.
+async function expectRemoved(page: Page, title: string) {
+  await expect(alertWith(page, REMOVED_TEXT)).toHaveText(REMOVED_TEXT);
+  await expect(heading(page, title)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
+}
+
+test("E2E-19: a member removed while adding an expense is told, and nothing is saved", async ({
+  page,
+  request,
+}) => {
+  const { trip, alex, entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.accept();
+  });
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+  await page.getByLabel("Amount", { exact: true }).fill("500");
+  await page.getByLabel("Category").selectOption("Food");
+  await page.getByLabel("Date").fill("2026-01-02");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Tokyo");
+  await removeFromTrip(request, trip, alex);
+
+  await page.getByRole("button", { name: "Save expense" }).click();
+
+  await expectRemoved(page, "Record an expense");
+  await expect(page.getByRole("button", { name: "Save expense" })).toHaveCount(0);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveCount(0);
+  expect(await storedJoined(page)).toHaveLength(0);
+
+  await page.getByRole("link", { name: "Back to home" }).click();
+  await expect(page.getByLabel("Destination country")).toBeVisible();
+  expect(dialogs).toEqual([]);
+
+  const balances = await request.get(`/api/trips/${trip.id}/balances`, {
+    headers: asCreator(trip),
+  });
+  expect(balances.status()).toBe(200);
+  expect(await balances.json()).toMatchObject({ balances: { lines: [] } });
+});
+
+test("E2E-20: a removed member opening the participants is told, and the device forgets the trip", async ({
+  page,
+  request,
+}) => {
+  const { trip, alex, entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  await removeFromTrip(request, trip, alex);
+
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+
+  await expectRemoved(page, "Participants");
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(0);
+  await expect(page.getByText("Alex")).toHaveCount(0);
+  await expect(page.getByText("Trip creator")).toHaveCount(0);
+  expect(await storedJoined(page)).toHaveLength(0);
+
+  await page.reload();
+  await expect(page).toHaveURL("/");
+});
+
+test("E2E-21: a removed member is told on the new-expense and expense screens, one trip at a time", async ({
+  page,
+  request,
+}) => {
+  const first = await alexTrip(request);
+  const second = await alexTrip(request);
+  const expenseId = await addExpense(request, second.trip);
+  await removeFromTrip(request, first.trip, first.alex);
+  await removeFromTrip(request, second.trip, second.alex);
+  await seedOnce(page, {
+    [STORAGE_KEYS.joinedTrips]: [first.entry, second.entry],
+  });
+
+  await page.goto(`/trips/${first.trip.shareToken}/expenses/new`);
+
+  await expectRemoved(page, "Record an expense");
+  await expect(page.getByRole("button", { name: "Save expense" })).toHaveCount(0);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveCount(0);
+  expect((await storedJoined(page)).map((joined) => joined.tripId)).toEqual([
+    second.trip.id,
+  ]);
+
+  await page.goto(`/trips/${second.trip.shareToken}/expenses/${expenseId}`);
+
+  await expectRemoved(page, "Expense details");
+  await expect(page.getByRole("button", { name: "Edit split" })).toHaveCount(0);
+  await expect(page.getByText(/1200/)).toHaveCount(0);
+  expect(await storedJoined(page)).toHaveLength(0);
+});
+
+test("E2E-22: a member removed while editing a split is told, and the split is unchanged", async ({
+  page,
+  request,
+}) => {
+  const { trip, alex, entry } = await alexTrip(request);
+  const expenseId = await addExpense(request, trip, [
+    { participantId: null, amount: 1000 },
+    { participantId: alex.participantId, amount: 200 },
+  ]);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  const readShares = async () => {
+    const response = await request.get(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+      headers: asCreator(trip),
+    });
+    expect(response.status()).toBe(200);
+    return ((await response.json()) as { expense: { shares: unknown } }).expense.shares;
+  };
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await page.getByRole("button", { name: "Edit split" }).click();
+  // A split that would differ from the stored one if it were saved.
+  await page.getByRole("radio", { name: "Even" }).check();
+  await removeFromTrip(request, trip, alex);
+  const before = await readShares();
+
+  await page.getByRole("button", { name: "Save split" }).click();
+
+  await expectRemoved(page, "Expense details");
+  await expect(page.getByRole("button", { name: "Save split" })).toHaveCount(0);
+  expect(await storedJoined(page)).toHaveLength(0);
+  expect(await readShares()).toEqual(before);
+});
+
+test("E2E-23: a member already removed who chooses Leave is told they were removed", async ({
+  page,
+  request,
+}) => {
+  const { trip, alex, entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+  await expectListedOnce(page, "Alex");
+  await removeFromTrip(request, trip, alex);
+
+  await page.getByRole("button", { name: "Leave" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Leave" }).click();
+
+  await expectRemoved(page, "Participants");
+  expect(await storedJoined(page)).toHaveLength(0);
+});
+
+test("E2E-24: the participants screen keeps the trip when the request fails, and Retry loads it", async ({
+  page,
+  request,
+}) => {
+  const { trip, entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  let aborting = true;
+  await page.route("**/api/trips/*/participants", (route) =>
+    aborting ? route.abort() : route.continue()
+  );
+
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+
+  await expect(alertWith(page, NO_REPLY_TEXT)).toHaveText(NO_REPLY_TEXT);
+  await expect(heading(page, "Participants")).toBeVisible();
+  await expect(retryButton(page)).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  aborting = false;
+  await retryButton(page).click();
+
+  await expectListedOnce(page, "Alex");
+});
+
+test("E2E-25: the new-expense and expense screens keep the trip when the server fails, and Retry loads them", async ({
+  page,
+  request,
+}) => {
+  const { trip, entry } = await alexTrip(request);
+  const expenseId = await addExpense(request, trip);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  const failure = { status: 500, json: { error: "x" } };
+  let failingParticipants = true;
+  let failingExpense = false;
+  await page.route("**/api/trips/*/participants", (route) =>
+    failingParticipants ? route.fulfill(failure) : route.continue()
+  );
+  await page.route("**/api/trips/*/expenses/*", (route) =>
+    failingExpense ? route.fulfill(failure) : route.continue()
+  );
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+
+  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
+  await expect(heading(page, "Record an expense")).toBeVisible();
+  await expect(retryButton(page)).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  failingParticipants = false;
+  await retryButton(page).click();
+
+  await expect(page.getByLabel("Amount", { exact: true })).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  failingExpense = true;
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+
+  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
+  await expect(heading(page, "Expense details")).toBeVisible();
+  await expect(retryButton(page)).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  failingExpense = false;
+  await retryButton(page).click();
+
+  await expect(page.getByText("JPY 1200.00")).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+});
+
+test("E2E-26: the creator of a deleted trip is told it is gone and keeps the link", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const link = await seedCreator(page, trip, trip.shareToken);
+  const deleted = await request.delete(`/api/trips/${trip.id}`, { headers: asCreator(trip) });
+  expect(deleted.status()).toBe(200);
+
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+
+  await expect(alertWith(page, GONE_TEXT)).toHaveText(GONE_TEXT);
+  await expect(heading(page, "Participants")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
+  expect(await storedLink(page)).toEqual(link);
+});
+
+test("E2E-27: a creator whose token is refused is never told they were removed", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const link = await seedCreator(page, { ...trip, creatorToken: "wrong" }, trip.shareToken);
+
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+
+  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
+  await expect(retryButton(page)).toBeVisible();
+  await expect(page.getByText(/removed/i)).toHaveCount(0);
+  expect(await storedLink(page)).toEqual(link);
+});
