@@ -191,3 +191,39 @@ budget 1500, rates `[{USD, 0.9}]`. "Choose Japan" means selecting it under `Dest
   - `npx playwright test e2e/safe-country-change.spec.ts -g "E2E-19|E2E-2[0-2]"` → 4 passed
 - **Stop-if:** the rate form is not the only screen that stores an exchange rate on the device.
 - **Notes:** Move the form's validate-and-save into `submitExchangeRate`; keep no second copy. In feature 007 add a note: a rate is refused when the trip currency has changed since the screen opened. In `REFERENCE.md` update the lines for `lib/trip.ts`, `lib/currency.ts`, `TripEditForm.tsx` and `ExchangeRateForm.tsx`.
+
+### Step 3 — thermos fix (B3): A first-run form never replaces a saved trip
+
+- **Tests:** none
+- **Depends on:** Step 2
+- **Files:**
+  - change `lib/trip.ts`
+  - change `components/TripSetupForm.tsx`
+  - change `REFERENCE.md`
+  - add `e2e/safety-batch-thermos-b3.spec.ts`
+- **Risk:** high — a form left open from before a trip existed must not replace that trip and leave its rates beside another currency.
+- **Verify:**
+  - `npm run typecheck` → passes
+  - `npm run lint:new` → passes
+  - `npx playwright test e2e/safety-batch-thermos-b3.spec.ts --workers=1` → 2 passed
+  - `npx playwright test e2e/safe-country-change.spec.ts e2e/warn-before-affecting-friends.spec.ts e2e/016-generate-shareable-trip-link.spec.ts e2e/safety-batch-acceptance.spec.ts --workers=1` → all passed
+- **Stop-if:** `submitTripSetup` has a user other than the default `submit` of `components/TripSetupForm.tsx`, or an existing test needs a change to pass.
+- **Notes:** This Step replaces decision D16, and with it the "Not covered (D16)" line of `impact.md`; neither is edited. The rule lives in `submitTripSetup` only, not in the trip builder it shares with `submitTripEdit` and `submitNewTrip`. Reuse `getTrip` from `lib/storage.ts` and the form's existing error alert; add no `storage` listener and no second read in `app/page.tsx`. The new test file is self-contained: it opens `/` with no trip, and storage is changed only after the form is on screen.
+- **Done when:**
+  - `submitTripSetup` in `lib/trip.ts` takes `getSavedTrip: () => Trip | null` in its `deps` and, for valid values, answers `{ status: "trip-exists" }` without calling `saveTrip` when that returns a trip. Invalid values still answer `invalid`.
+  - `lib/trip.ts` types that answer as `SubmitTripSetupResult = SubmitTripResult | { status: "trip-exists" }`, and `SubmitTripResult` itself has no new member.
+  - `lib/trip.ts` exports `TRIP_ALREADY_SET_UP_MESSAGE` with exactly `A trip was already set up in another tab. Reload the page to see it.`
+  - `components/TripSetupForm.tsx` passes `getTrip` from `lib/storage.ts` as `getSavedTrip` in the deps of `submit`, whose type includes it.
+  - On `trip-exists` the form shows that message in its existing `saveError` alert, clears the field errors, keeps every typed value, does not call `onSaved` and answers `"again"`.
+  - On that path nothing on the device is written: the stored trip, exchange rates, expenses and shared trip link stay as they were.
+  - `submitNewTrip` and `submitTripEdit` do not call `submitTripSetup` or read the new rule, so "New trip" (after its confirmation) and trip settings save as before; `app/trip/new/page.tsx`, `components/TripEditForm.tsx` and `app/page.tsx` are unchanged.
+  - With no saved trip, first-run setup saves the trip and calls `onSaved` as before.
+  - The `trip.ts` and `TripSetupForm.tsx` entries in `REFERENCE.md` say that first-run setup refuses to replace a saved trip.
+  - `e2e/safety-batch-thermos-b3.spec.ts` has a test that opens the setup form, fills it, then stores a trip with another currency and a rate, submits, and expects the message in an alert, the typed values still in the form, and the stored trip and rates unchanged.
+  - It has a test titled `[guard]` in which no trip is stored and submitting the form creates one.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-29 | Step 3 added: thermos fix B3, replacing D16 (no earlier rule, test row, decision or Step changed) |
