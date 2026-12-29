@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { SharedTripLink, Trip } from "@/lib/types";
 import { getSharedTripLink } from "@/lib/storage";
 import {
@@ -9,40 +9,45 @@ import {
   generateShareLink,
   regenerateShareLink,
 } from "@/lib/sharedTrip";
+import ConfirmPanel from "@/components/ConfirmPanel";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
 export default function ShareTripLink({ trip }: { trip: Trip }) {
   const [link, setLink] = useState<SharedTripLink | null>(() =>
     getSharedTripLink(),
   );
-  const [isPending, setIsPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const inFlight = useRef(false);
+  const { pending: isPending, run } = useSubmitOnce();
 
-  async function handleGenerate() {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setIsPending(true);
+  function handleInvite() {
     setError(null);
-    try {
+    // Another tab may have shared the trip since this one was opened.
+    const stored = getSharedTripLink();
+    if (stored) {
+      setLink(stored);
+    } else {
+      setConfirming(true);
+    }
+  }
+
+  function handleShare() {
+    run(async () => {
       const result = await generateShareLink(trip);
       if (result.ok) {
         setLink(result.link);
       } else {
         setError(result.error);
       }
-    } finally {
-      inFlight.current = false;
-      setIsPending(false);
-    }
+      setConfirming(false);
+      return "again" as const;
+    });
   }
 
-  async function handleRegenerate() {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setIsPending(true);
-    setError(null);
-    try {
+  function handleRegenerate() {
+    run(async () => {
+      setError(null);
       const result = await regenerateShareLink(link as SharedTripLink);
       if (result.ok) {
         setLink(result.link);
@@ -50,10 +55,8 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
       } else {
         setError(result.error);
       }
-    } finally {
-      inFlight.current = false;
-      setIsPending(false);
-    }
+      return "again" as const;
+    });
   }
 
   async function handleCopy() {
@@ -73,14 +76,30 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
 
         {error && <p role="alert">{error}</p>}
 
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={isPending}
-          onClick={handleGenerate}
-        >
-          Invite friends
-        </button>
+        {confirming ? (
+          <ConfirmPanel
+            title="Share this trip?"
+            headingLevel={3}
+            confirmLabel="Share trip"
+            tone="primary"
+            pending={isPending}
+            error={null}
+            onConfirm={handleShare}
+            onCancel={() => setConfirming(false)}
+          >
+            <p>Expenses you have already recorded stay private to you. Friends will not see them.</p>
+            <p>Your dashboard will not include shared expenses.</p>
+          </ConfirmPanel>
+        ) : (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={isPending}
+            onClick={handleInvite}
+          >
+            Invite friends
+          </button>
+        )}
       </div>
     );
   }

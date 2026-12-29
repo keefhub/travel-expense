@@ -174,6 +174,12 @@
     color: var(--danger);
   }
 
+  .btn-text:disabled {
+    color: var(--muted);
+    cursor: default;
+    text-decoration: none;
+  }
+
   /* Inline navigational text link (e.g. "Edit trip", "Back to home"). --accent-text, not --accent:
      see the note on that token above. */
   .link {

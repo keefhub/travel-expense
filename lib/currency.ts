@@ -1,3 +1,4 @@
+import type { SaveResult } from "@/lib/storage";
 import type { Expense, ExchangeRate } from "@/lib/types";
 
 export interface CurrencyTotal {
@@ -48,6 +49,43 @@ export function setExchangeRate(
 ): ExchangeRate[] {
   const withoutCurrency = rates.filter((r) => r.currency !== currency);
   return [...withoutCurrency, { currency, rate }];
+}
+
+export type SubmitRateResult =
+  | { status: "invalid"; error: string }
+  | { status: "currency-changed" }
+  | { status: "storage-error"; error: string }
+  | { status: "saved" };
+
+// A rate is stored only while the trip currency it was typed against is still
+// the saved one, so it can never be read as a rate into another currency.
+export function submitExchangeRate(
+  currency: string,
+  rateInput: string,
+  shownTripCurrency: string,
+  deps: {
+    getSavedTripCurrency: () => string | null;
+    getExchangeRates: () => ExchangeRate[];
+    saveExchangeRates: (rates: ExchangeRate[]) => SaveResult;
+  }
+): SubmitRateResult {
+  const { error } = validateExchangeRateInput(currency, rateInput, shownTripCurrency);
+  if (error) {
+    return { status: "invalid", error };
+  }
+
+  if (deps.getSavedTripCurrency() !== shownTripCurrency) {
+    return { status: "currency-changed" };
+  }
+
+  const result = deps.saveExchangeRates(
+    setExchangeRate(deps.getExchangeRates(), currency, Number(rateInput.trim()))
+  );
+  if (!result.ok) {
+    return { status: "storage-error", error: result.error };
+  }
+
+  return { status: "saved" };
 }
 
 export interface ConvertedTotalsResult {

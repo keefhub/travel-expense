@@ -4,20 +4,112 @@ import type {
   TripBalancesResult,
 } from "@/lib/types";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
-import type { ParticipantAuth } from "@/lib/participants";
+import {
+  REPLY_TIMEOUT_MS,
+  tripRequest,
+  type ParticipantAuth,
+  type TripResult,
+} from "@/lib/tripApi";
 
 export interface BalanceExpenseInput {
   amount: number;
   currency: string;
   payerId: string | null; // null = trip creator, same convention as SharedExpense.payerParticipantId
   payerName: string;
-  shares: { id: string | null; name: string; amount: number }[];
+  shares: {
+    id: string | null;
+    name: string;
+    amount: number;
+    departed?: boolean; // the person has left the trip
+  }[];
 }
 
 export interface BalanceSettlementInput {
   fromId: string | null; // null = trip creator, same convention as BalanceExpenseInput.payerId
   toId: string | null; // null = trip creator
   amount: number; // trip-currency; a settlement is never expressed in another currency
+}
+
+// One expense in trip-currency cents: what each share owes, in share order, and
+// what the payer is credited.
+function convertExpense(
+  expense: BalanceExpenseInput,
+  rate: number
+): { shareCents: number[]; creditCents: number } {
+  const convertedTotalCents = Math.round(expense.amount * rate * 100);
+  const originalTotalCents = Math.round(expense.amount * 100);
+
+  // A departed share converts on its own rounding, so what that person owes
+  // does not depend on the other shares. The last current share takes what
+  // is left of the converted total.
+  const shareCents = expense.shares.map((share) =>
+    originalTotalCents === 0
+      ? 0
+      : Math.round(
+          (Math.round(share.amount * 100) / originalTotalCents) *
+            convertedTotalCents
+        )
+  );
+  const remainderIndex = expense.shares.findLastIndex(
+    (share) => !share.departed
+  );
+  if (remainderIndex !== -1) {
+    const othersCents = shareCents.reduce(
+      (sum, cents, index) => (index === remainderIndex ? sum : sum + cents),
+      0
+    );
+    shareCents[remainderIndex] = convertedTotalCents - othersCents;
+  }
+
+  // With every share departed, nobody can take a remainder, so the payer is
+  // credited only what those shares add up to.
+  const allDeparted = expense.shares.length > 0 && remainderIndex === -1;
+  const creditCents = allDeparted
+    ? shareCents.reduce((sum, cents) => sum + cents, 0)
+    : convertedTotalCents;
+
+  return { shareCents, creditCents };
+}
+
+// Matches creditors with debtors, largest first, into the fewest lines.
+function matchDebts(
+  netCents: Map<string, number>,
+  names: Map<string, string>
+): BalanceLine[] {
+  const creditors = Array.from(netCents.entries())
+    .filter(([, cents]) => cents > 0)
+    .map(([id, cents]) => ({ id, name: names.get(id)!, cents }))
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+
+  const debtors = Array.from(netCents.entries())
+    .filter(([, cents]) => cents < 0)
+    .map(([id, cents]) => ({ id, name: names.get(id)!, cents: -cents }))
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+
+  const lines: BalanceLine[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < creditors.length && j < debtors.length) {
+    const amountCents = Math.min(creditors[i].cents, debtors[j].cents);
+    lines.push({
+      fromId: debtors[j].id,
+      fromName: debtors[j].name,
+      toId: creditors[i].id,
+      toName: creditors[i].name,
+      amount: amountCents / 100,
+    });
+    creditors[i].cents -= amountCents;
+    debtors[j].cents -= amountCents;
+    if (!(creditors[i].cents > 0)) i += 1;
+    if (!(debtors[j].cents > 0)) j += 1;
+  }
+
+  lines.sort(
+    (a, b) =>
+      a.fromName.localeCompare(b.fromName) || a.toName.localeCompare(b.toName)
+  );
+
+  return lines;
 }
 
 export function getTripBalances(
@@ -53,30 +145,13 @@ export function getTripBalances(
       expense.currency === tripCurrency
         ? 1
         : rates.find((r) => r.currency === expense.currency)!.rate;
-    const convertedTotalCents = Math.round(expense.amount * rate * 100);
-    const originalTotalCents = Math.round(expense.amount * 100);
+    const { creditCents, shareCents } = convertExpense(expense, rate);
 
     const payerId = expense.payerId ?? TRIP_CREATOR_ID;
-    addNet(payerId, expense.payerName, convertedTotalCents);
+    addNet(payerId, expense.payerName, creditCents);
 
-    let assignedCents = 0;
     expense.shares.forEach((share, index) => {
-      const shareId = share.id ?? TRIP_CREATOR_ID;
-      const isLast = index === expense.shares.length - 1;
-      let shareCents: number;
-      if (isLast) {
-        shareCents = convertedTotalCents - assignedCents;
-      } else {
-        const originalShareCents = Math.round(share.amount * 100);
-        shareCents =
-          originalTotalCents === 0
-            ? 0
-            : Math.round(
-                (originalShareCents / originalTotalCents) * convertedTotalCents
-              );
-        assignedCents += shareCents;
-      }
-      addNet(shareId, share.name, -shareCents);
+      addNet(share.id ?? TRIP_CREATOR_ID, share.name, -shareCents[index]);
     });
   }
 
@@ -88,81 +163,59 @@ export function getTripBalances(
     addNet(toId, names.get(toId) ?? "", -cents);
   }
 
-  const creditors = Array.from(netCents.entries())
-    .filter(([, cents]) => cents > 0)
-    .map(([id, cents]) => ({ id, name: names.get(id)!, cents }))
-    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
-
-  const debtors = Array.from(netCents.entries())
-    .filter(([, cents]) => cents < 0)
-    .map(([id, cents]) => ({ id, name: names.get(id)!, cents: -cents }))
-    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
-
-  const lines: BalanceLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < creditors.length && j < debtors.length) {
-    const amountCents = Math.min(creditors[i].cents, debtors[j].cents);
-    lines.push({
-      fromId: debtors[j].id,
-      fromName: debtors[j].name,
-      toId: creditors[i].id,
-      toName: creditors[i].name,
-      amount: amountCents / 100,
-    });
-    creditors[i].cents -= amountCents;
-    debtors[j].cents -= amountCents;
-    if (!(creditors[i].cents > 0)) i += 1;
-    if (!(debtors[j].cents > 0)) j += 1;
-  }
-
-  lines.sort(
-    (a, b) =>
-      a.fromName.localeCompare(b.fromName) || a.toName.localeCompare(b.toName)
-  );
+  const lines = matchDebts(netCents, names);
 
   return { lines, isComplete: true, missingCurrencies: [] };
 }
 
-export type TripBalancesFetchResult =
-  | { ok: true; balances: TripBalancesResult; tripCurrency: string }
-  | { ok: false; error: string };
+export type PaymentDecision =
+  | { ok: true; action: "record" | "repeat" }
+  | { ok: false; reason: "key-reused" | "balance-changed" };
 
-const FRIENDLY_ERROR =
-  "Could not reach the server. Check your connection and try again.";
+// `stored` is the settlement already holding the request's retry key.
+export function decidePayment(
+  payment: BalanceSettlementInput,
+  stored: BalanceSettlementInput | null,
+  balances: TripBalancesResult
+): PaymentDecision {
+  const amountCents = Math.round(payment.amount * 100);
 
-function authHeaders(auth: ParticipantAuth): Record<string, string> {
-  return auth.role === "creator"
-    ? { "x-creator-token": auth.token }
-    : { "x-participant-token": auth.token };
+  if (stored !== null) {
+    const same =
+      stored.fromId === payment.fromId &&
+      stored.toId === payment.toId &&
+      Math.round(stored.amount * 100) === amountCents;
+    return same
+      ? { ok: true, action: "repeat" }
+      : { ok: false, reason: "key-reused" };
+  }
+
+  const line = balances.lines.find(
+    (l) =>
+      l.fromId === (payment.fromId ?? TRIP_CREATOR_ID) &&
+      l.toId === (payment.toId ?? TRIP_CREATOR_ID)
+  );
+  const outstandingCents =
+    line === undefined ? 0 : Math.round(line.amount * 100);
+
+  return amountCents > outstandingCents
+    ? { ok: false, reason: "balance-changed" }
+    : { ok: true, action: "record" };
 }
+
+export type TripBalancesData = {
+  balances: TripBalancesResult;
+  tripCurrency: string;
+};
 
 export async function fetchTripBalances(
   tripId: string,
   auth: ParticipantAuth
-): Promise<TripBalancesFetchResult> {
-  try {
-    const response = await fetch(`/api/trips/${tripId}/balances`, {
-      headers: authHeaders(auth),
-    });
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    const data = (await response.json()) as {
-      balances: TripBalancesResult;
-      tripCurrency: string;
-    };
-
-    return {
-      ok: true,
-      balances: data.balances,
-      tripCurrency: data.tripCurrency,
-    };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<TripBalancesData>> {
+  return tripRequest<TripBalancesData>(`/api/trips/${tripId}/balances`, {
+    auth,
+    timeoutMs: REPLY_TIMEOUT_MS,
+  });
 }
 
 export type SettlementAmountValidation =
@@ -194,39 +247,17 @@ export interface SettleBalanceInput {
   fromId: string | null;
   toId: string | null;
   amount: number;
+  retryKey?: string;
 }
-
-export type SettleBalanceResult =
-  | { ok: true; balances: TripBalancesResult; tripCurrency: string }
-  | { ok: false; error: string };
 
 export async function settleBalance(
   tripId: string,
   input: SettleBalanceInput,
   auth: ParticipantAuth
-): Promise<SettleBalanceResult> {
-  try {
-    const response = await fetch(`/api/trips/${tripId}/settlements`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders(auth) },
-      body: JSON.stringify(input),
-    });
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    const data = (await response.json()) as {
-      balances: TripBalancesResult;
-      tripCurrency: string;
-    };
-
-    return {
-      ok: true,
-      balances: data.balances,
-      tripCurrency: data.tripCurrency,
-    };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<TripBalancesData>> {
+  return tripRequest<TripBalancesData>(`/api/trips/${tripId}/settlements`, {
+    method: "POST",
+    auth,
+    body: input,
+  });
 }

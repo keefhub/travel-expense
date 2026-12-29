@@ -84,6 +84,8 @@ model Settlement {
   fromId    String?
   toId      String?
   amount    Float
+  retryKey  String?
   createdAt DateTime @default(now())
+  @@unique([tripId, retryKey])
   @@index([tripId])
 }

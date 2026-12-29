@@ -3,12 +3,17 @@ import type {
   SharedExpense,
   SharedExpenseShare,
 } from "@/lib/types";
-import type { ParticipantAuth } from "@/lib/participants";
+import {
+  REPLY_TIMEOUT_MS,
+  tripRequest,
+  type ParticipantAuth,
+  type TripResult,
+} from "@/lib/tripApi";
 
 export const TRIP_CREATOR_ID = "__creator__";
 // Never collides with a Prisma cuid. Represents the trip creator (who has no
 // Participant row) in the attribution UI and domain layer. Converted to/from `null`
-// only inside the three fetch wrappers below — nowhere else in this module.
+// only inside the fetch wrappers below — nowhere else in this module.
 
 export interface AttributionOption {
   id: string; // TRIP_CREATOR_ID, or a real Participant.id
@@ -24,6 +29,74 @@ export function buildAttributionOptions(
     { id: TRIP_CREATOR_ID, name: "Trip creator" },
     ...participants.map((p) => ({ id: p.id, name: p.name })),
   ];
+}
+
+// Structurally identical to the plan's `{ participantId: string | null; amount: number }`
+// (a `SharedExpenseShare` without the server-supplied `name` snapshot), expressed via
+// Pick so the input shape stays tied to the shared type.
+export type ShareInput = Pick<SharedExpenseShare, "participantId" | "amount">;
+
+// The payer and whole split a split change sends.
+export type SplitChange = {
+  payerParticipantId: string | null;
+  shares: ShareInput[];
+};
+
+// A departed share names someone who is no longer an option (the creator, null,
+// always is).
+export function partitionShares(
+  shares: SharedExpenseShare[],
+  options: AttributionOption[]
+): { departed: SharedExpenseShare[]; current: SharedExpenseShare[] } {
+  const ids = new Set(options.map((o) => o.id));
+  const departed: SharedExpenseShare[] = [];
+  const current: SharedExpenseShare[] = [];
+  for (const share of shares) {
+    const isCurrent = ids.has(share.participantId ?? TRIP_CREATOR_ID);
+    (isCurrent ? current : departed).push(share);
+  }
+  return { departed, current };
+}
+
+// What is left of the total for the other shares, computed in cents.
+export function remainingAmount(
+  total: number,
+  fixedShares: { amount: number }[]
+): number {
+  const fixedCents = fixedShares.reduce(
+    (sum, s) => sum + Math.round(s.amount * 100),
+    0
+  );
+  return (Math.round(total * 100) - fixedCents) / 100;
+}
+
+// Whether a new split may replace the stored one: every departed share must be
+// carried unchanged, and everyone else named must still be on the trip.
+export function checkSplitChange(
+  departed: { participantId: string; amount: number }[],
+  change: SplitChange,
+  currentIds: string[]
+): { ok: true } | { ok: false; reason: "members-changed" } {
+  const refused = { ok: false, reason: "members-changed" } as const;
+  const current = new Set(currentIds);
+  const isCurrent = (id: string | null) => id === null || current.has(id);
+  const departedIds = new Set(departed.map((s) => s.participantId));
+
+  const carried = departed.every((stored) =>
+    change.shares.some(
+      (s) =>
+        s.participantId === stored.participantId &&
+        Math.round(s.amount * 100) === Math.round(stored.amount * 100)
+    )
+  );
+  if (!carried || !isCurrent(change.payerParticipantId)) return refused;
+
+  const known = change.shares.every(
+    (s) =>
+      isCurrent(s.participantId) ||
+      (s.participantId !== null && departedIds.has(s.participantId))
+  );
+  return known ? { ok: true } : refused;
 }
 
 export function calculateEvenSplit(
@@ -86,9 +159,11 @@ export function validateAttribution(
   selectedIds: string[],
   splitMethod: SplitMethod,
   totalAmount: number,
-  exactAmounts: Record<string, string>
+  exactAmounts: Record<string, string>,
+  allowEmpty = false
 ): { errors: { split?: string } } {
   if (selectedIds.length === 0) {
+    if (allowEmpty) return { errors: {} };
     return {
       errors: { split: "Select at least one participant for the split." },
     };
@@ -103,11 +178,6 @@ export function validateAttribution(
 
   return { errors: {} };
 }
-
-// Structurally identical to the plan's `{ participantId: string | null; amount: number }`
-// (a `SharedExpenseShare` without the server-supplied `name` snapshot), expressed via
-// Pick so the input shape stays tied to the shared type.
-type ShareInput = Pick<SharedExpenseShare, "participantId" | "amount">;
 
 export function toSharesPayload(
   selectedIds: string[],
@@ -140,61 +210,36 @@ export interface CreateSharedExpensePayload {
   shares: ShareInput[];
 }
 
-export type SharedExpenseResult =
-  | { ok: true; expense: SharedExpense }
-  | { ok: false; error: string };
-
-const FRIENDLY_ERROR =
-  "Could not reach the server. Check your connection and try again.";
-
-function authHeaders(auth: ParticipantAuth): Record<string, string> {
-  return auth.role === "creator"
-    ? { "x-creator-token": auth.token }
-    : { "x-participant-token": auth.token };
+async function expenseRequest(
+  path: string,
+  options: Parameters<typeof tripRequest>[1]
+): Promise<TripResult<SharedExpense>> {
+  const result = await tripRequest<{ expense: SharedExpense }>(path, options);
+  if (!result.ok) return result;
+  return { ok: true, data: result.data.expense };
 }
 
 export async function createSharedExpense(
   tripId: string,
   payload: CreateSharedExpensePayload,
   auth: ParticipantAuth
-): Promise<SharedExpenseResult> {
-  try {
-    const response = await fetch(`/api/trips/${tripId}/expenses`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders(auth) },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    const data = (await response.json()) as { expense: SharedExpense };
-    return { ok: true, expense: data.expense };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<SharedExpense>> {
+  return expenseRequest(`/api/trips/${tripId}/expenses`, {
+    method: "POST",
+    auth,
+    body: payload,
+  });
 }
 
 export async function getSharedExpense(
   tripId: string,
   expenseId: string,
   auth: ParticipantAuth
-): Promise<SharedExpenseResult> {
-  try {
-    const response = await fetch(`/api/trips/${tripId}/expenses/${expenseId}`, {
-      headers: authHeaders(auth),
-    });
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    const data = (await response.json()) as { expense: SharedExpense };
-    return { ok: true, expense: data.expense };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<SharedExpense>> {
+  return expenseRequest(`/api/trips/${tripId}/expenses/${expenseId}`, {
+    auth,
+    timeoutMs: REPLY_TIMEOUT_MS,
+  });
 }
 
 export async function updateSharedExpenseAttribution(
@@ -203,21 +248,10 @@ export async function updateSharedExpenseAttribution(
   payerParticipantId: string | null,
   shares: ShareInput[],
   auth: ParticipantAuth
-): Promise<SharedExpenseResult> {
-  try {
-    const response = await fetch(`/api/trips/${tripId}/expenses/${expenseId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", ...authHeaders(auth) },
-      body: JSON.stringify({ payerParticipantId, shares }),
-    });
-
-    if (!response.ok) {
-      return { ok: false, error: FRIENDLY_ERROR };
-    }
-
-    const data = (await response.json()) as { expense: SharedExpense };
-    return { ok: true, expense: data.expense };
-  } catch {
-    return { ok: false, error: FRIENDLY_ERROR };
-  }
+): Promise<TripResult<SharedExpense>> {
+  return expenseRequest(`/api/trips/${tripId}/expenses/${expenseId}`, {
+    method: "PATCH",
+    auth,
+    body: { payerParticipantId, shares },
+  });
 }

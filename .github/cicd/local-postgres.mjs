@@ -1,6 +1,6 @@
-// CI only: lets the Neon driver in lib/db.ts talk to an ordinary Postgres, so the app needs no test-only code.
+// Tests only: lets the Neon driver in lib/db.ts talk to an ordinary Postgres, so the app needs no test-only code.
 // The driver tunnels Postgres through a WebSocket. For a localhost DATABASE_URL this swaps that socket for plain TCP.
-// Load it with NODE_OPTIONS="--import <absolute path to this file>". It does nothing for any other host.
+// playwright.config.ts loads it into the test server. It does nothing for any other host.
 import net from "node:net";
 
 const target = URL.parse(process.env.DATABASE_URL ?? "");

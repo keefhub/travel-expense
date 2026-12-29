@@ -1,85 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
-import type { JoinedTrip } from "@/lib/types";
-import { getJoinedTrips, saveJoinedTrips } from "@/lib/storage";
-import { resolveTripByToken, findJoinedTrip } from "@/lib/join";
 import JoinedTripSummary from "@/components/JoinedTripSummary";
+import TripLoadState from "@/components/TripLoadState";
+import { useSharedTrip } from "@/hooks/useSharedTrip";
+import { loadMembership, type TripViewer } from "@/lib/membership";
+import { UNREACHABLE_MESSAGE, type TripResult } from "@/lib/tripApi";
+import type { JoinedTrip } from "@/lib/types";
 
-type ViewState =
-  | { status: "loading" }
-  | { status: "offline" }
-  | { status: "gone" }
-  | { status: "found"; joinedTrip: JoinedTrip };
+function isParticipant(viewer: TripViewer): boolean {
+  return viewer.role === "participant";
+}
+
+async function loadTrip(viewer: TripViewer): Promise<TripResult<JoinedTrip>> {
+  // Unreachable behind isParticipant; it narrows the viewer's type.
+  if (viewer.role !== "participant") {
+    return {
+      ok: false,
+      failure: { kind: "server-error", message: UNREACHABLE_MESSAGE },
+    };
+  }
+  return loadMembership(viewer);
+}
 
 export default function SharedTripView({ token }: { token: string }) {
-  const router = useRouter();
-  const [state, setState] = useState<ViewState>({ status: "loading" });
+  const { state, reload } = useSharedTrip(token, loadTrip, isParticipant);
 
-  useEffect(() => {
-    async function loadTrip() {
-      const result = await resolveTripByToken(token);
-
-      if (!result.ok) {
-        if (result.reason === "offline") {
-          setState({ status: "offline" });
-          return;
-        }
-
-        saveJoinedTrips(
-          getJoinedTrips().filter((trip) => trip.shareToken !== token)
-        );
-        setState({ status: "gone" });
-        return;
-      }
-
-      const local = findJoinedTrip(getJoinedTrips(), token);
-      if (local === null) {
-        router.replace("/");
-        return;
-      }
-
-      const updated: JoinedTrip = { ...local, trip: result.trip };
-      saveJoinedTrips(
-        getJoinedTrips().map((trip) =>
-          trip.shareToken === token ? updated : trip
-        )
-      );
-      setState({ status: "found", joinedTrip: updated });
-    }
-
-    loadTrip();
-  }, [token, router]);
-
-  if (state.status === "loading") {
-    return null;
+  if (state.status === "ready") {
+    return <JoinedTripSummary joinedTrip={state.data} />;
   }
 
-  if (state.status === "offline") {
-    return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">Trip</h1>
-        <p>
-          Viewing this trip requires an internet connection. Check your
-          connection and try again.
-        </p>
-      </div>
-    );
-  }
-
-  if (state.status === "gone") {
-    return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">Trip</h1>
-        <p>This trip is no longer available.</p>
-        <Link href="/" className="link self-start">
-          Back to home
-        </Link>
-      </div>
-    );
-  }
-
-  return <JoinedTripSummary joinedTrip={state.joinedTrip} />;
+  return <TripLoadState heading="Trip" state={state} onRetry={reload} />;
 }

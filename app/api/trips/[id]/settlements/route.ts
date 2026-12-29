@@ -1,7 +1,23 @@
 import { db } from "@/lib/db";
-import { getTripBalances } from "@/lib/balances";
-import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
+import { requireTripMember } from "@/lib/tripAccess";
+import { decidePayment } from "@/lib/balances";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
+import { loadTripBalances } from "@/lib/tripLedger";
+import { withTripLock } from "@/lib/tripLock";
+import { refuse } from "@/lib/tripErrors";
+
+const MAX_RETRY_KEY_LENGTH = 100;
+
+function invalidSettlement(): Response {
+  return Response.json({ error: "Invalid settlement." }, { status: 400 });
+}
+
+function invalidAmount(): Response {
+  return Response.json(
+    { error: "Enter a valid amount greater than zero." },
+    { status: 400 }
+  );
+}
 
 export async function POST(
   request: Request,
@@ -11,166 +27,83 @@ export async function POST(
   try {
     rawBody = await request.json();
   } catch {
-    return Response.json({ error: "Invalid settlement." }, { status: 400 });
+    return invalidSettlement();
   }
 
   try {
     const body = (rawBody ?? {}) as Record<string, unknown>;
     const { id } = await params;
 
-    const trip = await db.trip.findUnique({ where: { id } });
+    return await withTripLock(db, id, async (tx) => {
+      const access = await requireTripMember(tx, request, id);
+      if (!access.ok) return access.response;
+      const { trip } = access;
 
-    if (!trip) {
-      return Response.json({ error: "Trip not found." }, { status: 404 });
-    }
+      const { fromId, toId, retryKey } = body;
 
-    const creatorToken = request.headers.get("x-creator-token");
-    const participantToken = request.headers.get("x-participant-token");
+      if (fromId !== null && (typeof fromId !== "string" || fromId === "")) {
+        return invalidSettlement();
+      }
 
-    let authorized =
-      creatorToken !== null && creatorToken === trip.creatorToken;
+      if (toId !== null && (typeof toId !== "string" || toId === "")) {
+        return invalidSettlement();
+      }
 
-    if (!authorized && participantToken !== null) {
-      const match = await db.participant.findFirst({
-        where: { tripId: id, participantToken },
-      });
+      if ((fromId ?? TRIP_CREATOR_ID) === (toId ?? TRIP_CREATOR_ID)) {
+        return invalidSettlement();
+      }
 
-      authorized = match !== null;
-    }
+      if (
+        typeof body.amount !== "number" ||
+        !Number.isFinite(body.amount) ||
+        Math.round(body.amount * 100) <= 0
+      ) {
+        return invalidAmount();
+      }
 
-    if (!authorized) {
-      return Response.json({ error: "Not authorized." }, { status: 403 });
-    }
+      if (
+        retryKey !== undefined &&
+        (typeof retryKey !== "string" ||
+          retryKey === "" ||
+          retryKey.length > MAX_RETRY_KEY_LENGTH)
+      ) {
+        return invalidSettlement();
+      }
 
-    if (
-      body.fromId !== null &&
-      (typeof body.fromId !== "string" || body.fromId === "")
-    ) {
-      return Response.json({ error: "Invalid settlement." }, { status: 400 });
-    }
+      const payment = {
+        fromId,
+        toId,
+        amount: Math.round(body.amount * 100) / 100,
+      };
 
-    if (
-      body.toId !== null &&
-      (typeof body.toId !== "string" || body.toId === "")
-    ) {
-      return Response.json({ error: "Invalid settlement." }, { status: 400 });
-    }
+      const stored =
+        retryKey === undefined
+          ? null
+          : await tx.settlement.findUnique({
+              where: { tripId_retryKey: { tripId: id, retryKey } },
+            });
 
-    const fromKey = (body.fromId as string | null) ?? TRIP_CREATOR_ID;
-    const toKey = (body.toId as string | null) ?? TRIP_CREATOR_ID;
+      let balances = await loadTripBalances(tx, trip);
 
-    if (fromKey === toKey) {
-      return Response.json({ error: "Invalid settlement." }, { status: 400 });
-    }
+      const decision = decidePayment(payment, stored, balances);
+      if (!decision.ok) {
+        return decision.reason === "key-reused"
+          ? invalidSettlement()
+          : refuse("balance-changed");
+      }
 
-    if (
-      typeof body.amount !== "number" ||
-      !Number.isFinite(body.amount) ||
-      (body.amount as number) <= 0
-    ) {
+      if (decision.action === "record") {
+        await tx.settlement.create({
+          data: { tripId: id, ...payment, retryKey },
+        });
+        balances = await loadTripBalances(tx, trip);
+      }
+
       return Response.json(
-        { error: "Enter a valid amount greater than zero." },
-        { status: 400 }
+        { balances, tripCurrency: trip.currency },
+        { status: 200 }
       );
-    }
-
-    // `orderBy` on shares is required, not cosmetic: getTripBalances assigns
-    // any rounding remainder to whichever share is last in the array it gets,
-    // and Postgres guarantees no row order without an explicit ORDER BY.
-    const expenses = await db.expense.findMany({
-      where: { tripId: id },
-      include: { shares: { orderBy: { id: "asc" } } },
     });
-
-    const rates = await db.exchangeRate.findMany({ where: { tripId: id } });
-
-    const existingSettlements = await db.settlement.findMany({
-      where: { tripId: id },
-    });
-
-    // Read the snapshot columns rather than the live foreign keys: a departed
-    // participant's FK is null but their snapshot survives.
-    const balanceExpenses: BalanceExpenseInput[] = expenses.map((expense) => ({
-      amount: expense.amount,
-      currency: expense.currency,
-      payerId: expense.payerParticipantIdSnapshot,
-      payerName: expense.payerName,
-      shares: expense.shares.map((share) => ({
-        id: share.participantIdSnapshot,
-        name: share.name,
-        amount: share.amount,
-      })),
-    }));
-
-    const priorSettlements: BalanceSettlementInput[] = existingSettlements.map(
-      (s) => ({
-        fromId: s.fromId,
-        toId: s.toId,
-        amount: s.amount,
-      })
-    );
-
-    const ratePairs = rates.map((r) => ({ currency: r.currency, rate: r.rate }));
-
-    const currentBalances = getTripBalances(
-      balanceExpenses,
-      trip.currency,
-      ratePairs,
-      priorSettlements
-    );
-
-    const matchingLine = currentBalances.lines.find(
-      (line) => line.fromId === fromKey && line.toId === toKey
-    );
-    const requestedAmount = body.amount as number;
-
-    const amountCents = Math.round(requestedAmount * 100);
-    const outstandingCents =
-      matchingLine === undefined ? 0 : Math.round(matchingLine.amount * 100);
-
-    if (amountCents <= 0) {
-      return Response.json(
-        { error: "Enter a valid amount greater than zero." },
-        { status: 400 }
-      );
-    }
-
-    if (amountCents > outstandingCents) {
-      return Response.json(
-        { error: "This amount is more than the outstanding balance." },
-        { status: 400 }
-      );
-    }
-
-    const amount = amountCents / 100;
-
-    await db.settlement.create({
-      data: {
-        tripId: id,
-        fromId: body.fromId as string | null,
-        toId: body.toId as string | null,
-        amount,
-      },
-    });
-
-    const updatedBalances = getTripBalances(
-      balanceExpenses,
-      trip.currency,
-      ratePairs,
-      [
-        ...priorSettlements,
-        {
-          fromId: body.fromId as string | null,
-          toId: body.toId as string | null,
-          amount,
-        },
-      ]
-    );
-
-    return Response.json(
-      { balances: updatedBalances, tripCurrency: trip.currency },
-      { status: 200 }
-    );
   } catch (error) {
     console.error("POST /api/trips/[id]/settlements failed:", error);
     return Response.json(

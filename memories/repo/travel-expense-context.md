@@ -26,7 +26,7 @@ status file.
 
 ## Stack
 
-Next.js 16.3.3 (App Router) · React 19.2.8 · TypeScript 5 `strict` · Tailwind CSS v4 (CSS-first,
+Next.js 16.5.3 (App Router) · React 19.2.8 · TypeScript 5 `strict` · Tailwind CSS v4 (CSS-first,
 tokens in `app/globals.css`) · ESLint 9 flat config · `@playwright/test` in `e2e/`, no unit-test
 runner · path alias `@/*` → repo root.
 

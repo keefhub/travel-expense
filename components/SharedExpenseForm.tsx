@@ -1,180 +1,128 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare (same reason as
 // components/ManageParticipants.tsx and components/AttributionFields.tsx).
 import type { JSX } from "react";
 import { useRouter } from "next/navigation";
-import { getSharedTripLink, getJoinedTrips, getTrip } from "@/lib/storage";
-import { findJoinedTrip } from "@/lib/join";
-import { getParticipants, type ParticipantAuth } from "@/lib/participants";
+import { loadParticipants } from "@/lib/participants";
+import type { TripViewer } from "@/lib/membership";
+import type { TripFailure } from "@/lib/tripApi";
+import type { ParticipantSummary, Trip } from "@/lib/types";
 import {
   TRIP_CREATOR_ID,
   buildAttributionOptions,
   validateAttribution,
   toSharesPayload,
   createSharedExpense,
-  type AttributionOption,
   type SplitMethod,
 } from "@/lib/sharedExpenses";
 import { getSupportedCurrencies } from "@/lib/countries";
 import { getAllCategories } from "@/lib/categories";
+import { localToday } from "@/lib/localDate";
 import {
+  getInitialExpenseFormValues,
   validateExpenseForm,
   PAYMENT_METHODS,
   type ExpenseFormValues,
 } from "@/lib/expenses";
 import AttributionFields from "@/components/AttributionFields";
+import TripLoadState from "@/components/TripLoadState";
+import { useSharedTrip } from "@/hooks/useSharedTrip";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
-// The viewing device's role on this shared trip, resolved from localStorage on
-// mount. Mirrors components/ManageParticipants.tsx's own ResolvedRole, plus the
-// two trip facts this form needs (the date range validateExpenseForm checks
-// against, and the currency the new expense defaults to).
-type ResolvedContext = {
-  tripId: string;
-  auth: ParticipantAuth;
-  myOptionId: string;
-  tripDates: { startDate: string; endDate: string };
-  tripCurrency: string;
-};
+// The creator needs the local trip for its dates and currency.
+function canRecord(viewer: TripViewer): boolean {
+  return viewer.role === "participant" || viewer.localTrip !== null;
+}
 
 export default function SharedExpenseForm({
   token,
 }: {
   token: string;
 }): JSX.Element | null {
+  const { state, reload, reportFailure } = useSharedTrip(
+    token,
+    loadParticipants,
+    canRecord
+  );
+
+  if (state.status === "ready") {
+    const { viewer, data } = state;
+    const trip =
+      viewer.role === "participant" ? viewer.joined.trip : viewer.localTrip;
+    if (trip !== null) {
+      return (
+        <ExpenseEntry
+          key={token}
+          token={token}
+          viewer={viewer}
+          trip={trip}
+          participants={data}
+          reportFailure={reportFailure}
+        />
+      );
+    }
+  }
+
+  return (
+    <TripLoadState heading="Record an expense" state={state} onRetry={reload} />
+  );
+}
+
+// Mounted only once the trip is loaded, so its state starts from that data.
+function ExpenseEntry({
+  token,
+  viewer,
+  trip,
+  participants,
+  reportFailure,
+}: {
+  token: string;
+  viewer: TripViewer;
+  trip: Pick<Trip, "startDate" | "endDate" | "currency">;
+  participants: ParticipantSummary[];
+  reportFailure(failure: TripFailure): boolean;
+}): JSX.Element {
   const router = useRouter();
 
-  // A synchronous in-flight guard, not state: it is checked and set before any
-  // await so a double-tap on "Save expense" on a slow connection cannot fire two
-  // POST requests and create two Expense rows (same guard as
-  // components/ShareTripLink.tsx). Reset in a finally, so a retry after a failed
-  // save is still possible.
-  const submittingRef = useRef(false);
-
-  const [context, setContext] = useState<ResolvedContext | null>(null);
-  const [loadState, setLoadState] = useState<"loading" | "error" | "ready">(
-    "loading"
+  const [options] = useState(() => buildAttributionOptions(participants));
+  // The snapshot isDirty is measured against. It already holds the trip
+  // currency, so an untouched form is not dirty.
+  const [initialValues] = useState(() =>
+    getInitialExpenseFormValues(trip, localToday())
   );
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [options, setOptions] = useState<AttributionOption[]>([]);
-  const [values, setValues] = useState<ExpenseFormValues>({
-    amount: "",
-    currency: "",
-    category: "",
-    date: new Date().toISOString().slice(0, 10),
-    paymentMethod: "",
-    location: "",
-    description: "",
-  });
-  // The snapshot isDirty is measured against. Seeded from the same initial
-  // values object the form started from (same line as
-  // components/ExpenseForm.tsx) so the two cannot drift apart on the first
-  // render, and it stays settable so the mount effect can re-snapshot after it
-  // hydrates the currency.
-  const [initialValues, setInitialValues] =
-    useState<ExpenseFormValues>(values);
-  const [payerId, setPayerId] = useState("");
+  const [values, setValues] = useState<ExpenseFormValues>(initialValues);
+  const [payerId, setPayerId] = useState(viewer.optionId);
   const [splitMethod, setSplitMethod] = useState<SplitMethod>("even");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    options.map((o) => o.id)
+  );
   const [exactAmounts, setExactAmounts] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<
     Partial<Record<keyof ExpenseFormValues, string>>
   >({});
   const [splitError, setSplitError] = useState<string | undefined>(undefined);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { pending, run } = useSubmitOnce();
 
   // Tracks the seven base fields only, exactly as components/ExpenseForm.tsx
   // tracks its own seven — attribution selections are not part of this check.
   const isDirty = JSON.stringify(values) !== JSON.stringify(initialValues);
   useUnsavedChangesWarning(isDirty);
 
-  useEffect(() => {
-    async function loadContext() {
-      const sharedLink = getSharedTripLink();
-
-      let resolved: ResolvedContext | null = null;
-
-      if (sharedLink !== null && sharedLink.shareToken === token) {
-        const localTrip = getTrip();
-        if (localTrip !== null) {
-          resolved = {
-            tripId: sharedLink.tripId,
-            auth: { role: "creator", token: sharedLink.creatorToken },
-            myOptionId: TRIP_CREATOR_ID,
-            tripDates: {
-              startDate: localTrip.startDate,
-              endDate: localTrip.endDate,
-            },
-            tripCurrency: localTrip.currency,
-          };
-        }
-      } else {
-        const joined = findJoinedTrip(getJoinedTrips(), token);
-        if (joined !== null) {
-          resolved = {
-            tripId: joined.tripId,
-            auth: { role: "participant", token: joined.participantToken },
-            myOptionId: joined.participantId,
-            tripDates: {
-              startDate: joined.trip.startDate,
-              endDate: joined.trip.endDate,
-            },
-            tripCurrency: joined.trip.currency,
-          };
-        }
-      }
-
-      if (resolved === null) {
-        router.replace("/");
-        return;
-      }
-
-      setContext(resolved);
-      // Hydrate the resolved currency into the form and re-snapshot the
-      // baseline with the same change in the same pass. The form's initial
-      // currency is "" while the resolved trip currency is not, so hydrating
-      // `values` alone would leave the two differing by construction and pin
-      // isDirty to true — firing the leave warning on a form the user has not
-      // touched, including on the load-error branch, which contradicts
-      // features/011.unsaved-expense-warning.md scenario 1.
-      setValues((v) => ({ ...v, currency: resolved.tripCurrency }));
-      setInitialValues((v) => ({ ...v, currency: resolved.tripCurrency }));
-
-      const result = await getParticipants(resolved.tripId, resolved.auth);
-
-      if (!result.ok) {
-        setLoadError(result.error);
-        setLoadState("error");
-        return;
-      }
-
-      const opts = buildAttributionOptions(result.participants);
-      setOptions(opts);
-      setPayerId(resolved.myOptionId);
-      setSelectedIds(opts.map((o) => o.id));
-      setLoadState("ready");
-    }
-
-    loadContext();
-  }, [token, router]);
-
   function handleSplitMethodChange(method: SplitMethod) {
     setSplitMethod(method);
     if (method === "exact") setExactAmounts({});
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (context === null) return;
-
+  async function save(): Promise<"done" | "again"> {
     const categoryNames = getAllCategories().map((c) => c.name);
     const { errors: fieldErrors } = validateExpenseForm(
       values,
-      context.tripDates,
+      { startDate: trip.startDate, endDate: trip.endDate },
       categoryNames
     );
 
@@ -193,15 +141,11 @@ export default function SharedExpenseForm({
       setErrors(fieldErrors);
       setSplitError(attributionErrors.split);
       setSaveError(null);
-      return;
+      return "again";
     }
 
     setErrors({});
     setSplitError(undefined);
-
-    if (submittingRef.current) return;
-    submittingRef.current = true;
-    setIsSubmitting(true);
 
     const trimmedDescription = values.description.trim();
     const payload = {
@@ -221,34 +165,26 @@ export default function SharedExpenseForm({
       ),
     };
 
-    try {
-      const result = await createSharedExpense(
-        context.tripId,
-        payload,
-        context.auth
-      );
+    const result = await createSharedExpense(
+      viewer.tripId,
+      payload,
+      viewer.auth
+    );
 
-      if (!result.ok) {
-        setSaveError(result.error);
-        return;
+    if (!result.ok) {
+      if (!reportFailure(result.failure)) {
+        setSaveError(result.failure.message);
       }
-
-      router.push(`/trips/${token}/expenses/${result.expense.id}`);
-    } finally {
-      submittingRef.current = false;
-      setIsSubmitting(false);
+      return "again";
     }
+
+    router.push(`/trips/${token}/expenses/${result.data.id}`);
+    return "done";
   }
 
-  if (context === null || loadState === "loading") return null;
-
-  if (loadState === "error") {
-    return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">Record an expense</h1>
-        <p role="alert">{loadError}</p>
-      </div>
-    );
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    run(save);
   }
 
   return (
@@ -368,7 +304,7 @@ export default function SharedExpenseForm({
 
       {saveError && <p role="alert">{saveError}</p>}
 
-      <button type="submit" className="btn-primary" disabled={isSubmitting}>
+      <button type="submit" className="btn-primary" disabled={pending}>
         Save expense
       </button>
     </form>

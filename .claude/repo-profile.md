@@ -116,3 +116,59 @@ Because the implementer is a smaller model, plans written here carry more of the
 that a strong model would resolve it correctly by inference is a plan defect in this repo, not an
 implementer error — the gates will keep catching it, but every caught defect is a wasted
 implement→fail→review→fix cycle that a tighter plan would have avoided.
+
+---
+
+# Factory runs (agents-assemble)
+
+The sections below are for work built with the factory (`npm run factory`). For that work they replace the sections of
+the same subject above. Shared rules: `node_modules/agents-assemble/docs/workflow-profile.md`.
+
+## Branches
+
+- Base branch: `master`. Protected: `master`, `main`. Work on a feature branch; a human merges the pull request.
+- The pull request description follows `.github/pull_request_template.md`.
+- Where `gh pr` is refused (a Claude cloud session), use `gh api` REST: `repos/{owner}/{repo}/pulls`.
+
+## Factory verification commands
+
+`npm run typecheck`, `npm run lint:new`, `npm run build`, `npx playwright test e2e/<slug>.spec.ts -g "<E2E-id regex>"`, and
+`npm run -s verify -- <command>` for a digest. Success is exit 0.
+
+## Environment
+
+- `DATABASE_URL` points at a throwaway Postgres on `localhost`. Never run a test, a migration or a build with it pointing
+  anywhere else.
+- `npx prisma generate` and `npx prisma migrate deploy` after `npm ci`.
+- After changing `prisma/schema.prisma`: write the migration with
+  `npx prisma migrate dev --create-only --name <name>`, then `npx prisma migrate deploy` and `npx prisma generate`.
+
+## Factory behavioral gate
+
+- Playwright starts `next dev` on `http://localhost:3000` itself, so tests always run the current code. With a `localhost`
+  database it first applies pending migrations and lets the Neon driver reach plain Postgres
+  (`.github/cicd/local-postgres.mjs`).
+- Nothing is mocked by default. A test may stub one response with `page.route` to show a failure.
+- The two facts under "Behavioral gate" above (seed local storage first, the second `role="alert"`) hold here too.
+- Pure logic in `lib/` may be tested by importing it in a Playwright spec, without a browser.
+
+## Feature docs
+
+- Standing context: `docs/features/OVERVIEW.md`, which points to `features/OVERVIEW.md` sections 1 to 3.
+- Design system: [design.md](../design.md). Reference: [REFERENCE.md](../REFERENCE.md).
+
+## Layers
+
+| Layer | Covers |
+| --- | --- |
+| `page` | `app/**/page.tsx`, `app/layout.tsx` |
+| `controller` | `app/api/**/route.ts` |
+| `business` | `lib/**`, except the files below |
+| `data-access` | `lib/db.ts`, `lib/storage.ts`, `prisma/**` |
+| `ui` | `components/**`, `hooks/**` |
+| `e2e` | `e2e/**`, `playwright.config.ts` |
+| `tooling` | `.github/**`, `.claude/**`, `package.json`, `next.config.ts`, `prisma.config.ts` |
+
+## Factory gate risk tiers
+
+**High-risk paths** (a Step touching one is `Risk: high`): the list in `.claude/check-task.local.sh`.

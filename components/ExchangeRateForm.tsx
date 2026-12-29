@@ -5,13 +5,17 @@ import type { Trip } from "@/lib/types";
 import {
   getExpenses,
   getExchangeRates,
+  getTrip,
+  isStorageAvailable,
   saveExchangeRates,
 } from "@/lib/storage";
 import {
-  validateExchangeRateInput,
-  setExchangeRate,
+  submitExchangeRate,
   getCurrenciesNeedingRates,
 } from "@/lib/currency";
+
+const CURRENCY_CHANGED_MESSAGE =
+  "The trip currency has changed, so this rate was not saved. Reload the page to enter a rate for the new currency.";
 
 function RateInput({
   currency,
@@ -29,28 +33,26 @@ function RateInput({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const { error: validationError } = validateExchangeRateInput(
-      currency,
-      rateInput,
-      tripCurrency,
-    );
-    if (validationError) {
-      setError(validationError);
-      setSaved(false);
-      return;
+    const result = submitExchangeRate(currency, rateInput, tripCurrency, {
+      // Broken storage reads as "no trip", so let the save report it instead.
+      getSavedTripCurrency: () =>
+        isStorageAvailable() ? (getTrip()?.currency ?? null) : tripCurrency,
+      getExchangeRates,
+      saveExchangeRates,
+    });
+    setSaved(result.status === "saved");
+    switch (result.status) {
+      case "invalid":
+      case "storage-error":
+        setError(result.error);
+        break;
+      case "currency-changed":
+        setError(CURRENCY_CHANGED_MESSAGE);
+        break;
+      case "saved":
+        setError(null);
+        break;
     }
-
-    const result = saveExchangeRates(
-      setExchangeRate(getExchangeRates(), currency, Number(rateInput.trim())),
-    );
-    if (!result.ok) {
-      setError(result.error);
-      setSaved(false);
-      return;
-    }
-
-    setError(null);
-    setSaved(true);
   }
 
   return (

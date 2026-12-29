@@ -1,122 +1,131 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import { useRouter } from "next/navigation";
 import JoinedTripSummary from "@/components/JoinedTripSummary";
+import TripLoadState from "@/components/TripLoadState";
 import type { JoinedTrip, SharedTripSummary } from "@/lib/types";
-import { getJoinedTrips } from "@/lib/storage";
-import {
-  findJoinedTrip,
-  validateJoinName,
-  resolveTripByToken,
-  joinTrip,
-} from "@/lib/join";
+import { getJoinedTrips, getSharedTripLink } from "@/lib/storage";
+import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
+import { resolveViewer } from "@/lib/membership";
+import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
+import { TRIP_ERRORS } from "@/lib/tripErrors";
+
+type ViewState =
+  | { status: "loading" }
+  | { status: "invalid" }
+  | Extract<SharedTripState<never>, { status: "failed" }>
+  | { status: "ready"; trip: SharedTripSummary }
+  | { status: "joined"; joinedTrip: JoinedTrip };
 
 export default function JoinTrip({ token }: { token: string }) {
-  const [status, setStatus] = useState<
-    "loading" | "invalid" | "offline" | "ready" | "joined"
-  >("loading");
-  const [trip, setTrip] = useState<SharedTripSummary | null>(null);
-  const [joinedTrip, setJoinedTrip] = useState<JoinedTrip | null>(null);
+  const router = useRouter();
+  const [view, setView] = useState<ViewState>({ status: "loading" });
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
-  const [isPending, setIsPending] = useState(false);
-  const inFlightRef = useRef(false);
-
-  useEffect(() => {
-    async function initializeJoin() {
-      // Check if already joined
-      const existingJoin = findJoinedTrip(getJoinedTrips(), token);
-      if (existingJoin) {
-        setJoinedTrip(existingJoin);
-        setStatus("joined");
+  const { pending, run } = useSubmitOnce();
+  const resolveLink = useCallback(
+    async (isNewest: () => boolean) => {
+      // A device that already holds this trip is sent to it, never joined again.
+      const viewer = resolveViewer(token);
+      if (viewer !== null) {
+        router.replace(viewer.role === "creator" ? "/" : `/trips/${token}`);
         return;
       }
 
-      // Try to resolve the trip
-      const resolveResult = await resolveTripByToken(token);
-      if (resolveResult.ok) {
-        setTrip(resolveResult.trip);
-        setStatus("ready");
-      } else if (resolveResult.reason === "offline") {
-        setStatus("offline");
-      } else {
-        setStatus("invalid");
+      const result = await resolveTripByToken(token);
+      if (!isNewest()) return;
+
+      if (!result.ok) {
+        const { kind } = result.failure;
+        setView(
+          kind === "link-invalid"
+            ? { status: "invalid" }
+            : { status: "failed", kind }
+        );
+        return;
       }
-    }
 
-    initializeJoin();
-  }, [token]);
+      // The same trip held under another link, the creator's or a member's.
+      const trip = result.data;
+      if (getSharedTripLink()?.tripId === trip.id) {
+        router.replace("/");
+        return;
+      }
+      const held = getJoinedTrips().find((entry) => entry.tripId === trip.id);
+      if (held !== undefined) {
+        router.replace(`/trips/${held.shareToken}`);
+        return;
+      }
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+      setView({ status: "ready", trip });
+    },
+    [token, router]
+  );
+  const { reload } = useNewestRead(resolveLink);
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    setIsPending(true);
-
-    const validation = validateJoinName(name);
-    if (validation.error) {
-      setNameError(validation.error);
-      setSubmitError(null);
-      inFlightRef.current = false;
-      setIsPending(false);
-      return;
-    }
-
-    setNameError(null);
-    try {
-      const result = await joinTrip(token, name);
-      if (result.ok) {
-        setJoinedTrip(result.joined);
-        setStatus("joined");
-        if (!result.persisted) {
-          setStorageWarning(
-            "This device could not remember that you joined. If you leave this page, use the link again to rejoin."
-          );
-        }
-      } else {
-        setSubmitError(result.error);
+    run(async () => {
+      const validation = validateJoinName(name);
+      if (validation.error) {
+        setNameError(validation.error);
+        setSubmitError(null);
+        return "again";
       }
-    } finally {
-      inFlightRef.current = false;
-      setIsPending(false);
-    }
+
+      setNameError(null);
+      const result = await joinTrip(token, name);
+      if (!result.ok) {
+        setSubmitError(result.failure.message);
+        return "again";
+      }
+
+      setView({ status: "joined", joinedTrip: result.data.joined });
+      if (!result.data.persisted) {
+        setStorageWarning(
+          "This device could not remember that you joined. If you leave this page, use the link again to rejoin."
+        );
+      }
+      return "done";
+    });
   }
 
-  if (status === "loading") {
+  if (view.status === "loading") {
     return null;
   }
 
-  if (status === "invalid") {
+  if (view.status === "invalid") {
     return (
       <div className="flex flex-col gap-4 p-4">
         <h1 className="text-xl font-semibold">Join a trip</h1>
-        <p>This link isn&apos;t valid or the trip is no longer available.</p>
+        <p role="alert">{TRIP_ERRORS["link-invalid"].message}</p>
       </div>
     );
   }
 
-  if (status === "offline") {
+  if (view.status === "failed") {
     return (
-      <div className="flex flex-col gap-4 p-4">
-        <h1 className="text-xl font-semibold">Join a trip</h1>
-        <p>
-          Joining a trip requires an internet connection. Check your connection
-          and try again.
-        </p>
-      </div>
+      <TripLoadState
+        heading="Join a trip"
+        state={view}
+        onRetry={reload}
+      />
     );
   }
 
-  if (status === "ready") {
+  if (view.status === "ready") {
+    const { trip } = view;
     return (
       <div className="flex flex-col gap-4 p-4">
         <h1 className="text-xl font-semibold">Join a trip</h1>
         <p>
-          You are joining a trip to {trip!.destinationCountry}, {trip!.startDate}{" "}
-          to {trip!.endDate}.
+          You are joining a trip to {trip.destinationCountry}, {trip.startDate}{" "}
+          to {trip.endDate}.
         </p>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
@@ -134,7 +143,7 @@ export default function JoinTrip({ token }: { token: string }) {
           <button
             type="submit"
             className="btn-primary"
-            disabled={isPending}
+            disabled={pending}
           >
             Join
           </button>
@@ -143,10 +152,9 @@ export default function JoinTrip({ token }: { token: string }) {
     );
   }
 
-  // status === "joined"
   return (
     <JoinedTripSummary
-      joinedTrip={joinedTrip!}
+      joinedTrip={view.joinedTrip}
       storageWarning={storageWarning}
     />
   );

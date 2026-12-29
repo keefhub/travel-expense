@@ -152,3 +152,67 @@ that nobody runs. There is still no unit-test runner.
 ## Progress tracking
 
 Progress is derived from `git log` (commit message prefixes), not a separate status file — a status file can drift from what's actually committed; git history cannot.
+
+# The factory (agents-assemble)
+
+A second way to build, for work the user asks to ship "with the factory". It is
+[agents-assemble](https://github.com/keefhub/agents-assemble), installed as a dev dependency; its skills are in
+`node_modules/agents-assemble/skills/` (start with `ship-this/SKILL.md`) and its commands run as
+`npm run factory -- <command>`. Everything it writes goes under `docs/features/<slug>/` and `docs/requirements/`.
+
+- **Which one to use.** The numbered `features/NNN.*.md` files use the pipeline above. The factory is used when the
+  user names it. Never run both on the same work.
+- **Session rule.** "One feature per session" is a rule of the pipeline above. A factory goal is one unit of work,
+  however many slices it has: one session, one branch, one pull request.
+
+## Layout
+
+[REFERENCE.md](REFERENCE.md) section 4 is the file map. In short: `app/` holds pages and API routes, `components/` the
+UI, `lib/` data and domain logic, `hooks/` React hooks, `prisma/` the schema and migrations, `e2e/` the Playwright specs.
+
+## Domain facts
+
+- A mobile-first travel expense tracker for small groups of friends, on the public internet, with no accounts. A trip has
+  a handful of people and at most a few hundred expenses. Do not design for large scale or many tenants.
+- A trip that was never shared (a solo trip) lives only in the browser's local storage. A shared trip lives in Postgres
+  (Neon, connected through Vercel) and is reached through `app/api/`.
+- There is no sign-in. The creator token and the participant token kept in the browser are the only proof of who someone
+  is. Losing one locks that person out for good.
+
+## Invariants
+
+1. Never discard a stored creator or participant token unless the server has confirmed that the trip or the membership is
+   gone.
+2. A money amount is never shown under a currency it was not entered in or converted to with a rate for that pair.
+3. Every trip API route checks a creator or participant token before it reads or changes anything.
+4. A database change is an additive migration in `prisma/migrations/`, safe for the code already live. A merged
+   migration is never edited.
+5. Data already in a user's local storage must still load after any change to its shape.
+
+## Conventions
+
+- Follow [design.md](design.md) for anything visible, and the nearest existing file for structure and naming.
+- API routes return `{ error }` with a proper status. Client code shows a plain sentence, never a raw error.
+- TypeScript is strict. No `any`, no silenced lint or type rule.
+
+## Never violate
+
+- The invariants above, and every rule of the `CLAUDE.md` and `AGENTS.md` sections before them that is not about the
+  numbered pipeline.
+- A new dependency, environment variable or outside service needs the user's approval.
+- Never `git add -A`, `git add .` or `git commit -a`. Never commit or push to `master`. Never force push.
+- Playwright is the only test runner. A test is never skipped, loosened or deleted to pass.
+- No secret in the repo, in a page or in a log. Never read or edit `.env*`.
+
+## Implementation order (factory)
+
+Slices built by the factory, appended by its workers. The numbered features keep their own table above.
+
+| Order | Feature story | Why it goes here |
+| ----- | ------------- | ---------------- |
+| 1     | `docs/features/patched-framework-fresh-install/story.md` | Every later slice is built and tested on the patched release |
+| 2     | `docs/features/keep-trip-access/story.md` | Settles what counts as a confirmed removal or deletion, which the next slice relies on |
+| 3     | `docs/features/warn-before-affecting-friends/story.md` | Its delete path ends in members being told, which slice 2 provides |
+| 4     | `docs/features/record-shared-money-once/story.md` | Carries the only migration; its routes reuse slice 2's membership rule |
+| 5     | `docs/features/safe-country-change/story.md` | Solo only, independent of the shared-trip slices |
+| 6     | `docs/features/reliable-expense-entry/story.md` | Small independent fixes to the two expense forms and one route |

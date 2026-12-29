@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
-
-type ShareInput = { participantId: string | null; amount: number };
+import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
+import type { ShareInput } from "@/lib/sharedExpenses";
+import { requireTripMember } from "@/lib/tripAccess";
+import { refuse } from "@/lib/tripErrors";
 
 export async function POST(
   request: Request,
@@ -17,29 +19,8 @@ export async function POST(
   try {
     const { id } = await params;
 
-    const trip = await db.trip.findUnique({ where: { id } });
-
-    if (!trip) {
-      return Response.json({ error: "Trip not found." }, { status: 404 });
-    }
-
-    const creatorToken = request.headers.get("x-creator-token");
-    const participantToken = request.headers.get("x-participant-token");
-
-    let authorized =
-      creatorToken !== null && creatorToken === trip.creatorToken;
-
-    if (!authorized && participantToken !== null) {
-      const match = await db.participant.findFirst({
-        where: { tripId: id, participantToken },
-      });
-
-      authorized = match !== null;
-    }
-
-    if (!authorized) {
-      return Response.json({ error: "Not authorized." }, { status: 403 });
-    }
+    const access = await requireTripMember(db, request, id);
+    if (!access.ok) return access.response;
 
     const body = (rawBody ?? {}) as Record<string, unknown>;
 
@@ -50,6 +31,10 @@ export async function POST(
       body.amount <= 0
     ) {
       return Response.json({ error: "Invalid expense data." }, { status: 400 });
+    }
+
+    if (body.amount > MAX_EXPENSE_AMOUNT) {
+      return refuse("expense-amount-too-large");
     }
 
     if (typeof body.currency !== "string" || body.currency.trim() === "") {

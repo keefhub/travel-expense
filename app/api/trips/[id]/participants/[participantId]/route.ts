@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { requireTripMember } from "@/lib/tripAccess";
+import { withTripLock } from "@/lib/tripLock";
 
 export async function DELETE(
   request: Request,
@@ -7,36 +9,30 @@ export async function DELETE(
   try {
     const { id, participantId } = await params;
 
-    const trip = await db.trip.findUnique({ where: { id } });
+    return await withTripLock(db, id, async (tx) => {
+      const access = await requireTripMember(tx, request, id);
+      if (!access.ok) return access.response;
 
-    if (!trip) {
-      return Response.json({ error: "Trip not found." }, { status: 404 });
-    }
+      const target = await tx.participant.findUnique({
+        where: { id: participantId },
+      });
 
-    const target = await db.participant.findUnique({
-      where: { id: participantId },
+      if (!target || target.tripId !== id) {
+        return Response.json({ error: "Participant not found." }, { status: 404 });
+      }
+
+      // A participant may remove only themselves.
+      if (
+        access.member.role === "participant" &&
+        access.member.participantId !== target.id
+      ) {
+        return Response.json({ error: "Not authorized." }, { status: 403 });
+      }
+
+      await tx.participant.delete({ where: { id: participantId } });
+
+      return Response.json({ ok: true }, { status: 200 });
     });
-
-    if (!target || target.tripId !== id) {
-      return Response.json({ error: "Participant not found." }, { status: 404 });
-    }
-
-    const creatorToken = request.headers.get("x-creator-token");
-    const participantToken = request.headers.get("x-participant-token");
-
-    const isCreator =
-      creatorToken !== null && creatorToken === trip.creatorToken;
-    const isSelf =
-      participantToken !== null &&
-      participantToken === target.participantToken;
-
-    if (!isCreator && !isSelf) {
-      return Response.json({ error: "Not authorized." }, { status: 403 });
-    }
-
-    await db.participant.delete({ where: { id: participantId } });
-
-    return Response.json({ ok: true }, { status: 200 });
   } catch (error) {
     console.error(
       "DELETE /api/trips/[id]/participants/[participantId] failed:",

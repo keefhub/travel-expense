@@ -25,6 +25,8 @@ export default function AttributionFields(props: {
   exactAmounts: Record<string, string>;
   onExactAmountsChange: (amounts: Record<string, string>) => void;
   error?: string;
+  // Shares that cannot change; totalAmount is then what they leave.
+  fixedShares?: { name: string; amount: number }[];
 }): JSX.Element {
   return (
     <div className="flex flex-col gap-4">
@@ -123,6 +125,15 @@ export default function AttributionFields(props: {
             );
           });
         })()}
+        {props.fixedShares?.map((share, index) => (
+          <div
+            key={index}
+            className="flex items-center justify-between gap-2"
+          >
+            <span>{share.name}</span>
+            <span className="font-mono">{share.amount.toFixed(2)}</span>
+          </div>
+        ))}
       </div>
 
       {props.error && <p role="alert">{props.error}</p>}

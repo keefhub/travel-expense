@@ -1,0 +1,86 @@
+// The confirmed refusals of the trip routes. A device may forget a trip only on
+// a reply carrying one of these codes with that code's status.
+
+import { EXPENSE_LIMIT_MESSAGE } from "./expenses";
+
+export type TripErrorCode =
+  | "trip-gone"
+  | "not-a-member"
+  | "link-invalid"
+  | "balance-changed"
+  | "members-changed"
+  | "expense-amount-too-large";
+
+export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
+
+// How a confirmed refusal says this device is out of the trip.
+export type TripExit = "removed" | "deleted";
+
+export const TRIP_ERRORS: Record<
+  TripErrorCode,
+  {
+    status: number;
+    error: string;
+    message: string;
+    leaves: TripExit | null;
+  }
+> = {
+  "trip-gone": {
+    status: 404,
+    error: "Trip not found.",
+    message: "This trip is no longer available.",
+    leaves: "deleted",
+  },
+  "not-a-member": {
+    status: 403,
+    error: "Not authorized.",
+    message: "You have been removed from this trip.",
+    leaves: "removed",
+  },
+  "link-invalid": {
+    status: 404,
+    error: "This link isn't valid.",
+    message: "This link isn't valid or the trip is no longer available.",
+    leaves: null,
+  },
+  "balance-changed": {
+    status: 409,
+    error: "This balance has changed. Nothing was recorded.",
+    message: "This balance has changed. Nothing was recorded.",
+    leaves: null,
+  },
+  "members-changed": {
+    status: 409,
+    error:
+      "The people on this trip have changed. Nothing was saved. Check the split and save again.",
+    message:
+      "The people on this trip have changed. Nothing was saved. Check the split and save again.",
+    leaves: null,
+  },
+  "expense-amount-too-large": {
+    status: 400,
+    error: EXPENSE_LIMIT_MESSAGE,
+    message: EXPENSE_LIMIT_MESSAGE,
+    leaves: null,
+  },
+};
+
+// How a failed request says this device is out of the trip, or null when it says
+// nothing about that. Takes any failure kind, including no reply at all.
+export function leavesTrip(failure: {
+  kind: TripFailureKind;
+}): TripExit | null {
+  const { kind } = failure;
+  if (kind === "no-reply" || kind === "server-error") return null;
+  return TRIP_ERRORS[kind].leaves;
+}
+
+export function leftMessage(reason: TripExit): string {
+  const code = reason === "removed" ? "not-a-member" : "trip-gone";
+  return TRIP_ERRORS[code].message;
+}
+
+export function refuse(code: TripErrorCode): Response {
+  const { error, status } = TRIP_ERRORS[code];
+  return Response.json({ error, code }, { status });
+}

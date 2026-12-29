@@ -3,7 +3,15 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { Trip } from "@/lib/types";
-import { getTrip, getExpenses, resetAppData } from "@/lib/storage";
+import {
+  SAVE_ERROR_MESSAGE,
+  getTrip,
+  getExpenses,
+  getJoinedTrips,
+  getSharedTripLink,
+  isStorageAvailable,
+  resetAppData,
+} from "@/lib/storage";
 import { formatExpensesAsCsv } from "@/lib/export";
 import ExchangeRateForm from "@/components/ExchangeRateForm";
 import ResetAppDataConfirm from "@/components/ResetAppDataConfirm";
@@ -11,6 +19,19 @@ import ShareTripLink from "@/components/ShareTripLink";
 import ThemeToggle from "@/components/ThemeToggle";
 
 type TripSnapshot = Trip | null | undefined;
+
+// What the reset warning on screen was rendered with.
+interface ResetWarning {
+  sharedTripId: string | null;
+  hasJoinedTrips: boolean;
+}
+
+function readResetWarning(): ResetWarning {
+  return {
+    sharedTripId: getSharedTripLink()?.tripId ?? null,
+    hasJoinedTrips: getJoinedTrips().length > 0,
+  };
+}
 
 function createTripStore() {
   let cached: TripSnapshot;
@@ -50,7 +71,7 @@ export default function SettingsPage() {
   const router = useRouter();
   const [store] = useState(createTripStore);
   const trip = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
-  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resetWarning, setResetWarning] = useState<ResetWarning | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 
@@ -64,25 +85,36 @@ export default function SettingsPage() {
     return null;
   }
 
-  if (confirmingReset) {
+  if (resetWarning) {
     return (
-      <div className="flex flex-col gap-4">
-        <ResetAppDataConfirm
-          onConfirm={() => {
-            const result = resetAppData();
-            if (result.ok) {
-              router.push("/");
-              return;
-            }
-            setResetError(result.error);
-          }}
-          onCancel={() => {
-            setConfirmingReset(false);
+      <ResetAppDataConfirm
+        shared={resetWarning.sharedTripId !== null}
+        hasJoinedTrips={resetWarning.hasJoinedTrips}
+        error={resetError}
+        onConfirm={() => {
+          // Storage first: broken storage would read as "no link".
+          if (!isStorageAvailable()) {
+            setResetError(SAVE_ERROR_MESSAGE);
+            return;
+          }
+          const current = readResetWarning();
+          if (current.sharedTripId !== resetWarning.sharedTripId) {
+            setResetWarning(current);
             setResetError(null);
-          }}
-        />
-        {resetError && <p role="alert" className="px-4">{resetError}</p>}
-      </div>
+            return;
+          }
+          const result = resetAppData();
+          if (result.ok) {
+            router.push("/");
+            return;
+          }
+          setResetError(result.error);
+        }}
+        onCancel={() => {
+          setResetWarning(null);
+          setResetError(null);
+        }}
+      />
     );
   }
 
@@ -112,7 +144,7 @@ export default function SettingsPage() {
         {exportMessage && <p role="status" className="text-sm text-(--muted)">{exportMessage}</p>}
       </div>
       <div>
-        <button type="button" onClick={() => setConfirmingReset(true)} className="btn-text danger">
+        <button type="button" onClick={() => setResetWarning(readResetWarning())} className="btn-text danger">
           Reset app data
         </button>
       </div>
