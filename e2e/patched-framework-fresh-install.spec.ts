@@ -12,7 +12,7 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 // docs/features/patched-framework-fresh-install: real commands in a copy of the repo that has no
 // .env.local, no node_modules and no build output; then the app itself on the patched release.
@@ -224,7 +224,8 @@ test("E2E-03: lint passes on the patched lint rules", async () => {
   expect(installedRules.version).toBe(RELEASE);
 });
 
-test("E2E-06: a traveller's saved data still loads after the upgrade", async ({ page, request }) => {
+/** A traveller's browser storage, keyed as the app keys it, including a shared trip made and joined now. */
+async function savedBrowserData(request: APIRequestContext) {
   const created = await request.post("/api/trips", {
     data: { destinationCountry: "Italy", currency: "EUR", startDate: "2026-03-01", endDate: "2026-03-10" },
   });
@@ -238,7 +239,7 @@ test("E2E-06: a traveller's saved data still loads after the upgrade", async ({ 
     trip: Record<string, string>;
   };
 
-  const saved = {
+  return {
     "travel-expense:trip": {
       destinationCountry: "Japan",
       currency: "JPY",
@@ -279,6 +280,10 @@ test("E2E-06: a traveller's saved data still loads after the upgrade", async ({ 
       },
     ],
   };
+}
+
+test("E2E-06: a traveller's saved data still loads after the upgrade", async ({ page, request }) => {
+  const saved = await savedBrowserData(request);
   // Seeded once only: later page loads must read what the app left in storage.
   await page.addInitScript((data) => {
     if (window.sessionStorage.getItem("seeded")) return;
