@@ -1,0 +1,61 @@
+# Factory log: undo-a-settlement
+
+Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE worker reports and completion.md. Do not edit.
+
+## Events
+
+| Time | Type | Step | Station | Attempt | Outcome | Model | Tokens in/out/cache read/cache write | Duration |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-29T09:32:54.950Z | dispatch | - | story-write | 1 | done | claude-sonnet-5-6 | 16/8578/289130/61671 | 55.3s |
+| 2026-12-29T21:31:22.479Z | dispatch | - | spec-write | 1 | done | claude-sonnet-5-6 | 42/40913/3041315/205970 | 277.8s |
+| 2026-12-29T21:33:32.414Z | dispatch | - | spec-verify | 1 | pass | claude-sonnet-5-6 | 24/20566/1235144/187689 | 128.5s |
+| 2026-12-29T21:35:36.861Z | dispatch | - | spec-cold-read | 1 | pass | claude-sonnet-5-6 | 20/18826/651440/132306 | 123.2s |
+| 2026-12-29T21:36:14.321Z | dispatch | - | spec-revise | 1 | done | claude-sonnet-5-6 | 10/5415/214804/48410 | 36.3s |
+| 2026-12-29T21:37:36.413Z | dispatch | 1 | tests | 1 | done | claude-sonnet-5-6 | 12/9546/305315/64109 | 74.0s |
+| 2026-12-29T21:37:38.908Z | red | 1 | - | - | fail | - | - | - |
+| 2026-12-29T21:38:17.313Z | dispatch | 1 | tests | 2 | done | claude-sonnet-5-6 | 14/3041/340337/45729 | 37.7s |
+| 2026-12-29T21:44:04.097Z | red | 1 | - | - | pass | - | - | - |
+| 2026-12-29T21:51:22.293Z | dispatch | 1 | implement | 1 | done | claude-sonnet-5-6 | 16/9931/457632/66203 | 437.1s |
+| 2026-12-29T21:57:45.978Z | gate | 1 | - | - | pass | - | - | - |
+| 2026-12-29T21:58:40.626Z | dispatch | 1 | risk-review | 1 | pass | claude-sonnet-5-6 | 16/7485/324540/59357 | 53.6s |
+| 2026-12-29T21:58:40.824Z | commit | 1 | - | 1 | committed | - | - | - |
+| 2026-12-29T22:03:27.547Z | dispatch | 2 | tests | 1 | done | claude-sonnet-5-6 | 16/25265/590301/105539 | 283.4s |
+| 2026-12-29T22:11:38.309Z | red | 2 | - | - | pass | - | - | - |
+| 2026-12-29T22:19:30.964Z | dispatch | 2 | implement | 1 | done | claude-sonnet-5-6 | 22/9966/701877/79127 | 471.9s |
+| 2026-12-29T22:26:25.991Z | gate | 2 | - | - | pass | - | - | - |
+| 2026-12-29T22:27:23.591Z | dispatch | 2 | risk-review | 1 | pass | claude-sonnet-5-6 | 14/8294/323023/71494 | 56.8s |
+| 2026-12-29T22:27:23.755Z | commit | 2 | - | 1 | committed | - | - | - |
+| 2026-12-29T22:27:55.441Z | completion | 2 | - | - | e2e-pass | - | - | - |
+
+## Steps
+
+| Step | Attempts | Outcome |
+| --- | --- | --- |
+| 1 | 2 | committed |
+| 2 | 1 | committed |
+
+## Decisions and deviations
+
+### Step 1
+
+- Decision (implement a1): [auto] `loadBalancesReply` replaces `loadTripBalances`, so there is one function that reads and nets the settlement rows.
+- Decision (implement a1): [auto] A history entry for a person with no member or former-member record uses the name stored on an expense, and shows "Former member" only when no record names them (D10).
+- Decision (implement a1): [auto] The settlements route's field checks moved into a private `readPayment` function, which returns the payment and retry key or a `Response`.
+
+### Step 2
+
+- Decision (implement a1): [auto] `TripBalances` wraps the heading and balances in an inner `div`, so the history sits outside the element that holds the "Balances" heading while keeping the page's spacing.
+- Decision (implement a1): [auto] The balance lines and the incomplete or settled-up messages moved into `BalanceList` and `BalanceSummary` in `components/TripBalances.tsx`.
+- Decision (implement a1): [auto] `SettlementHistory` has its own `useSubmitOnce`, so sending an undo disables the other "Undo" buttons but not "Settle".
+- Decision (implement a1): [auto] A confirmation is shown only while its entry is not undone, so it closes when new data shows the entry undone.
+- Deviation (implement a1): `lib/balances.ts` is listed in the Step's files but needed no change, because `maySettle`, `undoSettlement` and the `settlements` field were already there.
+- Deviation (implement a1): I made no edits to the listed `e2e/` files; the uncommitted changes in `e2e/undo-a-settlement.spec.ts` and `e2e/show-members-by-name.spec.ts`, including the D14 change, were in the working tree before I started.
+
+## Totals
+
+- Events: 20
+- Wall time: 12h 55m 0s (first to last event)
+
+| Model | In | Out | Cache read | Cache write |
+| --- | --- | --- | --- | --- |
+| claude-sonnet-5-6 | 222 | 167826 | 8474858 | 1127604 |

@@ -106,6 +106,54 @@ function HistoryEntry({
   );
 }
 
+// One entry of the history, or the confirmation of its undo in its place.
+function SettlementItem({
+  entry,
+  tripCurrency,
+  viewerId,
+  confirmation,
+  pending,
+  isStale,
+  onAsk,
+  onConfirm,
+  onCancel,
+}: {
+  entry: SharedSettlement;
+  tripCurrency: string;
+  viewerId: string;
+  confirmation: { error: string | null } | null;
+  pending: boolean;
+  isStale: boolean;
+  onAsk: () => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const undone = entry.undoneAt !== undefined;
+  const offersUndo = !undone && maySettle(viewerId, entry);
+
+  return (
+    <li className="px-4 py-3 break-words">
+      {confirmation && !undone ? (
+        <UndoConfirmation
+          entry={entry}
+          tripCurrency={tripCurrency}
+          pending={pending}
+          error={confirmation.error}
+          onConfirm={onConfirm}
+          onCancel={onCancel}
+        />
+      ) : (
+        <HistoryEntry
+          entry={entry}
+          tripCurrency={tripCurrency}
+          disabled={pending || isStale}
+          onUndo={offersUndo ? onAsk : undefined}
+        />
+      )}
+    </li>
+  );
+}
+
 // Every payment recorded on the trip, undone ones included, and the undo of one.
 export default function SettlementHistory({
   settlements,
@@ -148,36 +196,20 @@ export default function SettlementHistory({
         <p className="empty-state">No settlements yet.</p>
       ) : (
         <ul className="list-card">
-          {settlements.map((entry) => {
-            const undone = entry.undoneAt !== undefined;
-            const offersUndo = !undone && maySettle(viewer.optionId, entry);
-
-            return (
-              <li key={entry.id} className="px-4 py-3 break-words">
-                {confirming?.id === entry.id && !undone ? (
-                  <UndoConfirmation
-                    entry={entry}
-                    tripCurrency={tripCurrency}
-                    pending={pending}
-                    error={confirming.error}
-                    onConfirm={() => handleUndo(entry.id)}
-                    onCancel={() => setConfirming(null)}
-                  />
-                ) : (
-                  <HistoryEntry
-                    entry={entry}
-                    tripCurrency={tripCurrency}
-                    disabled={pending || isStale}
-                    onUndo={
-                      offersUndo
-                        ? () => setConfirming({ id: entry.id, error: null })
-                        : undefined
-                    }
-                  />
-                )}
-              </li>
-            );
-          })}
+          {settlements.map((entry) => (
+            <SettlementItem
+              key={entry.id}
+              entry={entry}
+              tripCurrency={tripCurrency}
+              viewerId={viewer.optionId}
+              confirmation={confirming?.id === entry.id ? confirming : null}
+              pending={pending}
+              isStale={isStale}
+              onAsk={() => setConfirming({ id: entry.id, error: null })}
+              onConfirm={() => handleUndo(entry.id)}
+              onCancel={() => setConfirming(null)}
+            />
+          ))}
         </ul>
       )}
     </section>
