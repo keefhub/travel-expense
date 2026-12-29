@@ -152,9 +152,9 @@ test.describe("feature 016 — generate a shareable trip link", () => {
       section.getByRole("button", { name: "Generate new link" }).click(),
     ]);
 
-    const newText = await linkParagraph(page).textContent();
-    expect(newText).not.toBeNull();
-    expect(newText).not.toContain(originalToken);
+    // The reply arrives before the screen shows it, so wait for the redraw.
+    await expect(linkParagraph(page)).not.toContainText(originalToken);
+    await expect(linkParagraph(page)).toContainText("/join/");
 
     // The two tokens' lifecycles genuinely differ, confirmed directly against
     // the API rather than inferred from the UI: creatorToken still authorizes
