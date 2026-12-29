@@ -17,6 +17,13 @@ export interface BalanceExpenseInput {
   currency: string;
   payerId: string | null; // null = trip creator, same convention as SharedExpense.payerParticipantId
   payerName: string;
+  // Several payers; `payerId` and `payerName` are then not netted.
+  payers?: {
+    id: string | null;
+    name: string;
+    amount: number;
+    departed?: boolean;
+  }[];
   shares: {
     id: string | null;
     name: string;
@@ -101,6 +108,35 @@ function convertExpense(
   return withCredit(expense, shareCents, convertedTotalCents);
 }
 
+// Who is credited what. Several payers divide the credit by what each paid. A
+// departed payment converts on its own rounding; with every payer departed, the
+// last one takes what is left.
+function creditPayers(
+  expense: BalanceExpenseInput,
+  creditCents: number,
+  centsPerUnit: number
+): { id: string | null; name: string; cents: number }[] {
+  const { payers } = expense;
+  if (payers === undefined) {
+    const { payerId: id, payerName: name } = expense;
+    return [{ id, name, cents: creditCents }];
+  }
+  const allDeparted = payers.every((p) => p.departed);
+  const units = apportion(
+    payers.map((p, index) => ({
+      amount: p.amount,
+      fixed: p.departed && !(allDeparted && index === payers.length - 1),
+    })),
+    expense.amount,
+    creditCents / centsPerUnit
+  );
+  return payers.map(({ id, name }, index) => ({
+    id,
+    name,
+    cents: units[index] * centsPerUnit,
+  }));
+}
+
 // The order balance lines are listed in.
 export function compareBalanceLines(a: BalanceLine, b: BalanceLine): number {
   return (
@@ -179,14 +215,13 @@ export function getTripBalances(
       expense.currency === tripCurrency
         ? 1
         : rates.find((r) => r.currency === expense.currency)!.rate;
-    const convert =
-      expense.wholeUnits && isWholeUnitCurrency(tripCurrency)
-        ? convertInWholeUnits
-        : convertExpense;
+    const wholeUnits = expense.wholeUnits && isWholeUnitCurrency(tripCurrency);
+    const convert = wholeUnits ? convertInWholeUnits : convertExpense;
     const { creditCents, shareCents } = convert(expense, rate);
 
-    const payerId = expense.payerId ?? TRIP_CREATOR_ID;
-    addNet(payerId, expense.payerName, creditCents);
+    for (const payer of creditPayers(expense, creditCents, wholeUnits ? 100 : 1)) {
+      addNet(payer.id ?? TRIP_CREATOR_ID, payer.name, payer.cents);
+    }
 
     expense.shares.forEach((share, index) => {
       addNet(share.id ?? TRIP_CREATOR_ID, share.name, -shareCents[index]);

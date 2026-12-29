@@ -3,7 +3,7 @@ import type { Prisma, Trip } from "@prisma/client";
 import { compareBalanceLines, getTripBalances } from "@/lib/balances";
 import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
 import { getCurrenciesNeedingRates } from "@/lib/currency";
-import { findExpenses } from "@/lib/expenseRecord";
+import { findExpenses, payersOf, type ExpenseRow } from "@/lib/expenseRecord";
 import { loadTripPeople } from "@/lib/tripPeople";
 import type { TripBalancesResult, TripRates } from "@/lib/types";
 
@@ -62,6 +62,23 @@ export async function loadTripRates(
   return { tripCurrency: trip.currency, rates };
 }
 
+// Given only for an expense with several payers; one payer is netted from
+// `payerId` alone.
+function severalPayersOf(
+  expense: ExpenseRow
+): Pick<BalanceExpenseInput, "payers"> {
+  const payers = payersOf(expense);
+  if (payers.length < 2) return {};
+  return {
+    payers: payers.map((payer) => ({
+      id: payer.participantIdSnapshot,
+      name: payer.name,
+      amount: payer.amount,
+      departed: isDepartedShare(payer),
+    })),
+  };
+}
+
 export async function loadTripBalances(
   client: Prisma.TransactionClient,
   trip: Trip
@@ -83,6 +100,7 @@ export async function loadTripBalances(
     currency: expense.currency,
     payerId: expense.payerParticipantIdSnapshot,
     payerName: expense.payerName,
+    ...severalPayersOf(expense),
     wholeUnits: expense.wholeUnits,
     shares: expense.shares.map((share) => ({
       id: share.participantIdSnapshot,

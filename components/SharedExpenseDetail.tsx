@@ -27,6 +27,7 @@ import { getAllCategories } from "@/lib/categories";
 import { formatAmount, formatMoney } from "@/lib/money";
 import type {
   SharedExpense,
+  SharedExpenseShare,
   SharedTripDetails,
   TripMembers,
 } from "@/lib/types";
@@ -338,6 +339,31 @@ function ExpenseDelete({
   );
 }
 
+// A titled list of people and an amount each.
+function PeopleList({
+  title,
+  people,
+  write,
+}: {
+  title: string;
+  people: SharedExpenseShare[];
+  write(amount: number): string;
+}): JSX.Element {
+  return (
+    <div className="flex flex-col gap-3">
+      <span className="section-title">{title}</span>
+      <ul className="list-card">
+        {people.map((person) => (
+          <li key={person.participantId ?? "creator"} className="row">
+            <span className="min-w-0 break-words">{person.name}</span>
+            <span className="shrink-0 font-mono">{write(person.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // Everything that is stored about the expense.
 function ExpenseSummaryView({
   expense,
@@ -360,22 +386,23 @@ function ExpenseSummaryView({
             label: "Description",
             value: expense.description ?? "No description entered.",
           },
-          { label: "Payer", value: expense.payerName },
+          ...(expense.payers.length === 1
+            ? [{ label: "Payer", value: expense.payerName }]
+            : []),
         ]}
       />
-      <div className="flex flex-col gap-3">
-        <span className="section-title">Split</span>
-        <ul className="list-card">
-          {expense.shares.map((share) => (
-            <li key={share.participantId ?? "creator"} className="row">
-              <span className="min-w-0 break-words">{share.name}</span>
-              <span className="shrink-0 font-mono">
-                {formatAmount(share.amount, expense.currency)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {expense.payers.length > 1 && (
+        <PeopleList
+          title="Paid by"
+          people={expense.payers}
+          write={(amount) => formatMoney(amount, expense.currency)}
+        />
+      )}
+      <PeopleList
+        title="Split"
+        people={expense.shares}
+        write={(amount) => formatAmount(amount, expense.currency)}
+      />
       {expense.editedByName !== undefined && (
         <p className="text-sm text-(--muted)">
           Last edited by {expense.editedByName}.

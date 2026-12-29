@@ -35,6 +35,7 @@ model Participant {
   @@index([tripId])
   expensesPaid     Expense[]      @relation("ExpensePayer")
   expenseShares    ExpenseShare[] @relation("ExpenseShareParticipant")
+  expensePayments  ExpensePayer[] @relation("ExpensePayerRow")
 }
 
 // Someone who left a trip, kept so that what they are on can still name them.
@@ -62,6 +63,7 @@ model Expense {
   payer              Participant?   @relation("ExpensePayer", fields: [payerParticipantId], references: [id], onDelete: SetNull)
   payerName          String
   shares             ExpenseShare[]
+  payers             ExpensePayer[] // rows only when two or more people paid
   editedBy           String?        // who last edited it; null = never
   deletedBy          String?        // who deleted it; set = deleted
   version            Int            @default(0) // raised by each edit
@@ -78,6 +80,20 @@ model ExpenseShare {
   participantId String?
   participantIdSnapshot String?
   participant   Participant? @relation("ExpenseShareParticipant", fields: [participantId], references: [id], onDelete: SetNull)
+  name          String
+  amount        Float
+  @@index([expenseId])
+}
+
+// Who paid what, when more than one person did. The expense's own payer columns
+// hold the first row.
+model ExpensePayer {
+  id            String       @id @default(cuid())
+  expenseId     String
+  expense       Expense      @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  participantId String?
+  participantIdSnapshot String?
+  participant   Participant? @relation("ExpensePayerRow", fields: [participantId], references: [id], onDelete: SetNull)
   name          String
   amount        Float
   @@index([expenseId])

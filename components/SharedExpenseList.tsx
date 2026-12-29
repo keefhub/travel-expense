@@ -45,7 +45,7 @@ export default function SharedExpenseList({ token }: { token: string }) {
                     {expense.date}
                   </span>
                   <span className="text-sm text-(--muted)">
-                    Paid by {expense.payerName}
+                    Paid by {expense.payers.map((p) => p.name).join(", ")}
                   </span>
                 </span>
                 <span className="min-w-0 text-right font-mono font-semibold break-words">

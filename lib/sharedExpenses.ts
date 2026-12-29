@@ -43,6 +43,9 @@ export function buildAttributionOptions(
 // Pick so the input shape stays tied to the shared type.
 export type ShareInput = Pick<SharedExpenseShare, "participantId" | "amount">;
 
+// One person and what they paid.
+export type PayerInput = Pick<SharedExpenseShare, "participantId" | "amount">;
+
 // A share that cannot change, as the split lists it.
 export type FixedShare = Pick<SharedExpenseShare, "name" | "amount"> & {
   currency: string;
@@ -50,9 +53,9 @@ export type FixedShare = Pick<SharedExpenseShare, "name" | "amount"> & {
 
 export const SUM_MISMATCH = "The amounts must add up to the total.";
 
-// The payer and whole split a split change sends.
+// The payers and whole split a split change sends.
 export type SplitChange = {
-  payerParticipantId: string | null;
+  payers: PayerInput[];
   shares: ShareInput[];
 };
 
@@ -88,31 +91,49 @@ export function remainingAmount(
   return (toCents(total) - sumCents(fixedShares)) / 100;
 }
 
-// Whether a new split may replace the stored one: every departed share must be
-// carried unchanged, and everyone else named must still be on the trip. The
-// stored payer may stay, though departed.
+// The payments that cannot change: those of people who have left, on an expense
+// with two or more. A single payer who has left may still be replaced.
+export function fixedPayersOf<T>(
+  stored: T[],
+  isDeparted: (payer: T) => boolean
+): T[] {
+  return stored.length > 1 ? stored.filter(isDeparted) : [];
+}
+
+// Whether a new split may replace the stored one: every departed share and fixed
+// payment must be carried unchanged, and everyone else named must still be on
+// the trip. A sole stored payer may stay, though departed.
 export function checkSplitChange(
   departed: { participantId: string; amount: number }[],
   change: SplitChange,
   currentIds: string[],
-  storedPayerId: string | null = null
+  storedPayers: PayerInput[]
 ): { ok: true } | { ok: false; reason: "members-changed" } {
   const refused = { ok: false, reason: "members-changed" } as const;
   const current = new Set(currentIds);
   const isCurrent = (id: string | null) => id === null || current.has(id);
   const departedIds = new Set(departed.map((s) => s.participantId));
-
-  const carried = departed.every((stored) =>
-    change.shares.some(
+  const fixed = fixedPayersOf(storedPayers, (p) => !isCurrent(p.participantId));
+  const carries = (entries: PayerInput[], stored: PayerInput) =>
+    entries.some(
       (s) =>
         s.participantId === stored.participantId &&
         toCents(s.amount) === toCents(stored.amount)
-    )
+    );
+
+  const carried =
+    departed.every((stored) => carries(change.shares, stored)) &&
+    fixed.every((stored) => carries(change.payers, stored));
+  const fixedPayerIds = new Set(fixed.map((p) => p.participantId));
+  const keepsSolePayer = (id: string | null) =>
+    storedPayers.length === 1 &&
+    change.payers.length === 1 &&
+    storedPayers[0].participantId === id;
+  const payersAllowed = change.payers.every(
+    ({ participantId: id }) =>
+      fixedPayerIds.has(id) || isCurrent(id) || keepsSolePayer(id)
   );
-  const payerAllowed =
-    isCurrent(change.payerParticipantId) ||
-    change.payerParticipantId === storedPayerId;
-  if (!carried || !payerAllowed) return refused;
+  if (!carried || !payersAllowed) return refused;
 
   const known = change.shares.every(
     (s) =>
@@ -126,6 +147,7 @@ export interface ExpenseMoney {
   amount: number;
   currency: string;
   shares: ShareInput[];
+  payers: PayerInput[];
 }
 
 export type ExpenseMoneyRefusal =
@@ -133,19 +155,35 @@ export type ExpenseMoneyRefusal =
   | "below-fixed"
   | "whole-amount"
   | "whole-share"
-  | "sum";
+  | "sum"
+  | "whole-paid"
+  | "paid-sum";
+
+export const isPayerAmount = (value: number): boolean =>
+  Number.isFinite(value) && value > 0;
+
+export const hasAtMostCents = (value: number): boolean =>
+  Number(value.toFixed(2)) === value;
+
+// Each person and their cents, in no particular order.
+const peopleKey = (entries: PayerInput[]): string =>
+  entries
+    .map((s) => `${s.participantId ?? TRIP_CREATOR_ID}:${toCents(s.amount)}`)
+    .sort()
+    .join();
+
+export const samePayers = (a: PayerInput[], b: PayerInput[]): boolean =>
+  peopleKey(a) === peopleKey(b);
 
 // The same amount, currency and shares, by person and cents.
-export function sameMoney(a: ExpenseMoney, b: ExpenseMoney): boolean {
-  const key = ({ shares }: ExpenseMoney) =>
-    shares
-      .map((s) => `${s.participantId ?? TRIP_CREATOR_ID}:${toCents(s.amount)}`)
-      .sort()
-      .join();
+export function sameMoney(
+  a: Omit<ExpenseMoney, "payers">,
+  b: Omit<ExpenseMoney, "payers">
+): boolean {
   return (
     toCents(a.amount) === toCents(b.amount) &&
     a.currency === b.currency &&
-    key(a) === key(b)
+    peopleKey(a.shares) === peopleKey(b.shares)
   );
 }
 
@@ -162,37 +200,82 @@ export function isAmountTooFine(
   return !kept && amountProblem(next.amount, next.currency) !== null;
 }
 
-// The one home of the money rule. `fixed` holds the shares of people who have
-// left, and `stored` is null for a new expense.
+// Whether more of the parts that may change hold a fraction than the total
+// leaves for them: what they divide may itself hold one, which one part carries.
+function tooManyFractions(
+  parts: PayerInput[],
+  fixed: PayerInput[],
+  total: number
+): boolean {
+  const fixedIds = new Set(fixed.map((s) => s.participantId));
+  const fractions = parts.filter(
+    (s) => !fixedIds.has(s.participantId) && !Number.isInteger(s.amount)
+  ).length;
+  const allowed = (toCents(total) - sumCents(fixed)) % 100 === 0 ? 0 : 1;
+  return fractions > allowed;
+}
+
+type PaidMoney = Pick<ExpenseMoney, "amount" | "currency" | "payers">;
+
+// Whether what each person paid is allowed. `stored` is null for a new expense.
+export function checkPaidMoney(
+  next: PaidMoney,
+  stored: PaidMoney | null,
+  fixedPayers: PayerInput[]
+): { ok: true } | { ok: false; reason: "whole-paid" | "paid-sum" } {
+  const unchanged =
+    stored !== null &&
+    toCents(next.amount) === toCents(stored.amount) &&
+    next.currency === stored.currency &&
+    samePayers(next.payers, stored.payers);
+  if (unchanged) return { ok: true };
+  if (
+    isWholeUnitCurrency(next.currency) &&
+    tooManyFractions(next.payers, fixedPayers, next.amount)
+  ) {
+    return { ok: false, reason: "whole-paid" };
+  }
+  return addsUpTo(next.payers, next.amount)
+    ? { ok: true }
+    : { ok: false, reason: "paid-sum" };
+}
+
+// The one home of the money rule. `fixed` holds the shares and payments of
+// people who have left, and `stored` is null for a new expense.
 export function checkExpenseMoney(
   next: ExpenseMoney,
   stored: ExpenseMoney | null,
-  fixed: ShareInput[]
+  fixed: { shares: ShareInput[]; payers: PayerInput[] }
 ): { ok: true } | { ok: false; reason: ExpenseMoneyRefusal } {
   const refuse = (reason: ExpenseMoneyRefusal) =>
     ({ ok: false, reason }) as const;
-  if (stored !== null && sameMoney(next, stored)) return { ok: true };
+  const splitKept = stored !== null && sameMoney(next, stored);
+  const hasFixed = fixed.shares.length > 0 || fixed.payers.length > 0;
 
-  if (fixed.length > 0 && stored !== null && next.currency !== stored.currency) {
+  if (hasFixed && stored !== null && next.currency !== stored.currency) {
     return refuse("currency-fixed");
   }
-  if (toCents(next.amount) < sumCents(fixed)) return refuse("below-fixed");
+  const total = toCents(next.amount);
+  if (
+    (!splitKept && total < sumCents(fixed.shares)) ||
+    total < sumCents(fixed.payers)
+  ) {
+    return refuse("below-fixed");
+  }
 
   if (isAmountTooFine(next, stored)) return refuse("whole-amount");
 
-  if (isWholeUnitCurrency(next.currency)) {
-    const fixedIds = new Set(fixed.map((s) => s.participantId));
-    const fractions = next.shares.filter(
-      (s) => !fixedIds.has(s.participantId) && !Number.isInteger(s.amount)
-    ).length;
-    // What the others divide may itself hold a fraction; one share carries it.
-    const allowed = (toCents(next.amount) - sumCents(fixed)) % 100 === 0 ? 0 : 1;
-    if (fractions > allowed) return refuse("whole-share");
+  if (!splitKept) {
+    if (
+      isWholeUnitCurrency(next.currency) &&
+      tooManyFractions(next.shares, fixed.shares, next.amount)
+    ) {
+      return refuse("whole-share");
+    }
+    if (!addsUpTo(next.shares, next.amount)) return refuse("sum");
   }
 
-  return addsUpTo(next.shares, next.amount)
-    ? { ok: true }
-    : refuse("sum");
+  return checkPaidMoney(next, stored, fixed.payers);
 }
 
 // In whole units for a whole-unit currency (a fraction of the total goes to the
@@ -252,6 +335,24 @@ export function validateExactSplit(
   }
 
   return { valid: true };
+}
+
+// Why the typed payments cannot be saved, or undefined.
+export function validatePayers(
+  ids: string[],
+  amounts: Record<string, string>,
+  allowEmpty: boolean
+): string | undefined {
+  if (ids.length === 0) {
+    return allowEmpty ? undefined : "Choose at least one person who paid";
+  }
+  const typed = ids.map((id) => (amounts[id] ?? "").trim());
+  if (typed.some((raw) => raw === "" || !isPayerAmount(Number(raw)))) {
+    return "Enter an amount above zero for each person who paid";
+  }
+  return typed.every((raw) => hasAtMostCents(Number(raw)))
+    ? undefined
+    : "Amounts paid can have at most 2 decimal places.";
 }
 
 export function validateAttribution(

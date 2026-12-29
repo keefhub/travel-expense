@@ -50,23 +50,26 @@ export async function loadTripPeople(
 
 export type TripPeople = Awaited<ReturnType<typeof loadTripPeople>>;
 
-/** A stored expense row, with the payer and each share under their current name. */
+/** A stored expense row, with each payer and share under their current name. */
 export function withCurrentNames<
   T extends {
     payerParticipantIdSnapshot: string | null;
     payerName: string;
+    payers: { participantIdSnapshot: string | null; name: string }[];
     shares: { participantIdSnapshot: string | null; name: string }[];
   },
 >(people: TripPeople, expense: T): T {
+  const renamed = <R extends T["shares"][number]>(row: R): R => ({
+    ...row,
+    name: people.nameOf(row.participantIdSnapshot, row.name),
+  });
   return {
     ...expense,
     payerName: people.nameOf(
       expense.payerParticipantIdSnapshot,
       expense.payerName
     ),
-    shares: expense.shares.map((share) => ({
-      ...share,
-      name: people.nameOf(share.participantIdSnapshot, share.name),
-    })),
+    payers: expense.payers.map(renamed),
+    shares: expense.shares.map(renamed),
   };
 }

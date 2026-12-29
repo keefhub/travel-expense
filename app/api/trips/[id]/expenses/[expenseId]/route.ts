@@ -7,8 +7,11 @@ import {
   type ExpenseInput,
 } from "@/lib/expenseInput";
 import {
+  EXPENSE_PEOPLE,
   findExpense,
   toExpenseInput,
+  toPayerWrite,
+  toPersonRows,
   toSharedExpense,
   type ExpenseRow,
 } from "@/lib/expenseRecord";
@@ -17,8 +20,10 @@ import { readBody } from "@/lib/requestBody";
 import {
   checkExpenseMoney,
   checkSplitChange,
+  fixedPayersOf,
   sameMoney,
-  type ShareInput,
+  samePayers,
+  type PayerInput,
 } from "@/lib/sharedExpenses";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
@@ -55,29 +60,59 @@ export async function GET(
 }
 
 // Departed rows stay as they are stored; every other row is deleted and the
-// returned ones take their place. Deleted first, so the delete cannot take the
-// new rows with it.
+// entries of `next` for other people are to take their place. Deleted first, so
+// the delete cannot take the new rows with it.
+async function keepDeparted<
+  R extends {
+    id: string;
+    participantId: string | null;
+    participantIdSnapshot: string | null;
+  },
+>(
+  stored: R[],
+  next: PayerInput[],
+  deleteAllBut: (ids: string[]) => Promise<unknown>
+): Promise<{ kept: R[]; added: PayerInput[] }> {
+  const kept = stored.filter(isDepartedShare);
+  const keptIds = new Set(kept.map((row) => row.participantIdSnapshot));
+  await deleteAllBut(kept.map((row) => row.id));
+  const added = next.filter(
+    (s) => s.participantId === null || !keptIds.has(s.participantId)
+  );
+  return { kept, added };
+}
+
+// The payer columns and rows to write for new payers. One payer has no rows.
+async function replacePayers(
+  tx: Prisma.TransactionClient,
+  row: ExpenseRow,
+  payers: PayerInput[],
+  people: TripPeople
+) {
+  const { kept, added } = await keepDeparted(row.payers, payers, (ids) =>
+    tx.expensePayer.deleteMany({
+      where: {
+        expenseId: row.id,
+        id: { notIn: payers.length > 1 ? ids : [] },
+      },
+    })
+  );
+  const { columns, rows } = toPayerWrite(added, people, kept);
+  return { ...columns, payers: { create: rows } };
+}
+
 async function replaceShares(
   tx: Prisma.TransactionClient,
   row: ExpenseRow,
-  shares: ShareInput[],
+  shares: PayerInput[],
   people: TripPeople
 ) {
-  const departed = row.shares.filter(isDepartedShare);
-  const departedIds = new Set(departed.map((s) => s.participantIdSnapshot));
-  await tx.expenseShare.deleteMany({
-    where: { expenseId: row.id, id: { notIn: departed.map((s) => s.id) } },
-  });
-  return shares
-    .filter(
-      (s) => s.participantId === null || !departedIds.has(s.participantId)
-    )
-    .map((s) => ({
-      participantId: s.participantId,
-      participantIdSnapshot: s.participantId,
-      name: people.nameOf(s.participantId),
-      amount: s.amount,
-    }));
+  const { added } = await keepDeparted(row.shares, shares, (ids) =>
+    tx.expenseShare.deleteMany({
+      where: { expenseId: row.id, id: { notIn: ids } },
+    })
+  );
+  return { create: toPersonRows(added, people) };
 }
 
 // Why `next` may not replace what is stored, as the reply to send, or null.
@@ -96,15 +131,22 @@ function refusalOf(
   const departedPeople = new Set(departed.map((s) => s.participantId));
   if (sendsShares && departedPeople.size !== departed.length) return invalidExpense();
 
+  const stored = toExpenseInput(row);
   const split = checkSplitChange(
     departed,
     next,
     people.participants.map((p) => p.id),
-    row.payerParticipantIdSnapshot
+    stored.payers
   );
   if (!split.ok) return refuse(split.reason);
 
-  const money = checkExpenseMoney(next, toExpenseInput(row), departed);
+  const money = checkExpenseMoney(next, stored, {
+    shares: departed,
+    payers: fixedPayersOf(
+      stored.payers,
+      (p) => !people.isCurrent(p.participantId)
+    ),
+  });
   if (money.ok) return null;
   switch (money.reason) {
     case "currency-fixed":
@@ -112,11 +154,13 @@ function refusalOf(
       return refuse("members-changed");
     case "whole-amount":
     case "whole-share":
+    case "whole-paid":
       return Response.json(
         { error: wholeAmountsMessage(next.currency) },
         { status: 400 }
       );
     case "sum":
+    case "paid-sum":
       return invalidExpense();
   }
 }
@@ -129,36 +173,35 @@ async function writeExpense(
   people: TripPeople,
   { sendsShares, editedBy }: { sendsShares: boolean; editedBy: string }
 ): Promise<ExpenseRow> {
-  const { shares, description, payerParticipantId, ...fields } = next;
+  const { shares, description, payers, ...fields } = next;
+  const stored = toExpenseInput(row);
   // A record involving someone who has left keeps the rule it already had.
   const departedInvolved =
     row.shares.some(isDepartedShare) ||
-    !people.isCurrent(row.payerParticipantIdSnapshot);
-  const moneyChanged = !sameMoney(next, toExpenseInput(row));
-  // A payer who has left has no row to point at, so an unchanged payer is left.
-  const payer =
-    payerParticipantId === row.payerParticipantIdSnapshot
-      ? {}
-      : {
-          payerParticipantId,
-          payerParticipantIdSnapshot: payerParticipantId,
-          payerName: people.nameOf(payerParticipantId),
-        };
+    stored.payers.some((p) => !people.isCurrent(p.participantId));
+  const moneyChanged = !sameMoney(next, stored);
+  // A sole payer who stays is left as stored: one who has left has no row to
+  // point at.
+  const payersKept =
+    samePayers(payers, stored.payers) ||
+    (payers.length === 1 &&
+      stored.payers.length === 1 &&
+      payers[0].participantId === stored.payers[0].participantId);
 
   return tx.expense.update({
     where: { id: row.id },
     data: {
       ...fields,
-      ...payer,
+      ...(payersKept ? {} : await replacePayers(tx, row, payers, people)),
       description: description === "" ? null : description,
       wholeUnits: row.wholeUnits || (moneyChanged && !departedInvolved),
       version: row.version + 1,
       editedBy,
       ...(sendsShares
-        ? { shares: { create: await replaceShares(tx, row, shares, people) } }
+        ? { shares: await replaceShares(tx, row, shares, people) }
         : {}),
     },
-    include: { shares: { orderBy: { id: "asc" } } },
+    include: EXPENSE_PEOPLE,
   });
 }
 
@@ -202,6 +245,11 @@ export async function PATCH(
       }
 
       const people = await loadTripPeople(tx, id);
+
+      // A page that sends no `payers` for several would drop all but one.
+      if (body.payers === undefined && stored.payers.length > 1) {
+        return refuse("expense-changed");
+      }
 
       // Already stored, so a request sent again counts as saved.
       if (sameExpenseInput(next, stored)) return expenseReply(row, people);

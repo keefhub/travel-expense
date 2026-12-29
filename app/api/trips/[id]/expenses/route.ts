@@ -1,5 +1,11 @@
 import { db } from "@/lib/db";
-import { findExpenses, toSharedExpense } from "@/lib/expenseRecord";
+import {
+  EXPENSE_PEOPLE,
+  findExpenses,
+  toPayerWrite,
+  toPersonRows,
+  toSharedExpense,
+} from "@/lib/expenseRecord";
 import { invalidExpense, parseExpenseInput } from "@/lib/expenseInput";
 import { wholeAmountsMessage } from "@/lib/money";
 import { readBody } from "@/lib/requestBody";
@@ -59,12 +65,21 @@ export async function POST(
           ? refuse("expense-amount-too-large")
           : invalidExpense();
       }
-      const { description, shares, ...fields } = parsed.input;
-      const { amount, currency, payerParticipantId } = fields;
+      const { description, shares, payers, ...fields } = parsed.input;
+      const { amount, currency } = fields;
 
-      const money = checkExpenseMoney({ amount, currency, shares }, null, []);
+      const money = checkExpenseMoney(
+        { amount, currency, shares, payers },
+        null,
+        { shares: [], payers: [] }
+      );
       if (!money.ok) {
-        if (money.reason !== "whole-amount" && money.reason !== "whole-share") {
+        const { reason } = money;
+        if (
+          reason !== "whole-amount" &&
+          reason !== "whole-share" &&
+          reason !== "whole-paid"
+        ) {
           return invalidExpense();
         }
         return Response.json(
@@ -75,32 +90,22 @@ export async function POST(
 
       // Referential validation against this trip's participants.
       const people = await loadTripPeople(tx, id);
-      const referencedIds = [
-        payerParticipantId,
-        ...shares.map((s) => s.participantId),
-      ];
+      const referencedIds = [...payers, ...shares].map((p) => p.participantId);
 
       if (!referencedIds.every(people.isCurrent)) return invalidExpense();
 
-      // Resolve name snapshots.
-      const shareRows = shares.map((s) => ({
-        participantId: s.participantId,
-        participantIdSnapshot: s.participantId,
-        name: people.nameOf(s.participantId),
-        amount: s.amount,
-      }));
-
+      const paid = toPayerWrite(payers, people);
       const expense = await tx.expense.create({
         data: {
           tripId: id,
           ...fields,
           ...(description !== "" ? { description } : {}),
-          payerParticipantIdSnapshot: payerParticipantId,
-          payerName: people.nameOf(payerParticipantId),
+          ...paid.columns,
           wholeUnits: true,
-          shares: { create: shareRows },
+          shares: { create: toPersonRows(shares, people) },
+          payers: { create: paid.rows },
         },
-        include: { shares: true },
+        include: EXPENSE_PEOPLE,
       });
 
       return Response.json(

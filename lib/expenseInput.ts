@@ -3,7 +3,11 @@ import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
 import { readAmount, readDate, readText } from "@/lib/requestBody";
 import {
   TRIP_CREATOR_ID,
+  hasAtMostCents,
+  isPayerAmount,
   sameMoney,
+  samePayers,
+  type PayerInput,
   type ShareInput,
 } from "@/lib/sharedExpenses";
 
@@ -15,7 +19,7 @@ export interface ExpenseInput {
   paymentMethod: string;
   location: string;
   description: string; // "" = none
-  payerParticipantId: string | null;
+  payers: PayerInput[]; // at least one
   shares: ShareInput[];
   evenSplit: boolean;
 }
@@ -30,7 +34,12 @@ export function invalidExpense(): Response {
   return Response.json({ error: "Invalid expense data." }, { status: 400 });
 }
 
-function readShares(value: unknown): ShareInput[] | null {
+// A list of people and amounts, each person once. Shares and payers are read
+// alike; `isAmount` says which amounts each accepts.
+function readEntries(
+  value: unknown,
+  isAmount: (amount: number) => boolean
+): PayerInput[] | null {
   if (!Array.isArray(value) || value.length === 0) return null;
 
   const items = value as unknown[];
@@ -47,13 +56,39 @@ function readShares(value: unknown): ShareInput[] | null {
       (s.participantId !== null && typeof s.participantId !== "string") ||
       typeof s.amount !== "number" ||
       !Number.isFinite(s.amount) ||
-      s.amount < 0
+      !isAmount(s.amount)
   );
   if (wrong) return null;
 
-  const shares = objects as ShareInput[];
-  const people = shares.map((s) => s.participantId ?? TRIP_CREATOR_ID);
-  return new Set(people).size === people.length ? shares : null;
+  const entries = objects as PayerInput[];
+  const people = entries.map((s) => s.participantId ?? TRIP_CREATOR_ID);
+  return new Set(people).size === people.length ? entries : null;
+}
+
+const readShares = (value: unknown): ShareInput[] | null =>
+  readEntries(value, (amount) => amount >= 0);
+
+// `payers` when sent; else the one payer, named or stored, pays the whole amount.
+function readPayers(
+  body: Record<string, unknown>,
+  amount: number,
+  stored: ExpenseInput | undefined
+): PayerInput[] | null {
+  if (body.payers !== undefined) {
+    const payers = readEntries(body.payers, isPayerAmount);
+    const tooFine =
+      payers !== null &&
+      payers.length > 1 &&
+      !payers.every((p) => hasAtMostCents(p.amount));
+    return tooFine ? null : payers;
+  }
+  const participantId =
+    body.payerParticipantId === undefined
+      ? stored?.payers[0].participantId
+      : body.payerParticipantId;
+  return participantId === null || typeof participantId === "string"
+    ? [{ participantId, amount }]
+    : null;
 }
 
 /** Every field of the expense; one left out of the body keeps its `stored` value. */
@@ -88,13 +123,8 @@ export function parseExpenseInput(
       : body.description;
   if (typeof description !== "string") return INVALID;
 
-  const payerParticipantId =
-    body.payerParticipantId === undefined
-      ? stored?.payerParticipantId
-      : body.payerParticipantId;
-  if (payerParticipantId !== null && typeof payerParticipantId !== "string") {
-    return INVALID;
-  }
+  const payers = readPayers(body, amount, stored);
+  if (payers === null) return INVALID;
 
   // New shares sent without saying how they were divided count as exact.
   const evenSplit =
@@ -113,7 +143,7 @@ export function parseExpenseInput(
       paymentMethod,
       location,
       description: description.trim(),
-      payerParticipantId,
+      payers,
       shares,
       evenSplit,
     },
@@ -129,7 +159,7 @@ export function sameExpenseInput(a: ExpenseInput, b: ExpenseInput): boolean {
     a.paymentMethod === b.paymentMethod &&
     a.location === b.location &&
     a.description.trim() === b.description.trim() &&
-    a.payerParticipantId === b.payerParticipantId &&
+    samePayers(a.payers, b.payers) &&
     a.evenSplit === b.evenSplit
   );
 }

@@ -168,13 +168,23 @@ function fieldErrors(
   return errors;
 }
 
+// The chosen payer pays the whole amount.
+function solePayer(draft: ExpenseDraft, amount: number) {
+  const participantId =
+    draft.payerId === TRIP_CREATOR_ID ? null : draft.payerId;
+  return [{ participantId, amount }];
+}
+
 // The refusal of an edit that departed shares do not allow, if there is one.
 function fixedRefusal(
   next: ExpenseMoney,
   stored: SharedExpense,
   departed: SharedExpense["shares"],
 ): DraftErrors | null {
-  const money = checkExpenseMoney(next, stored, next.shares);
+  const money = checkExpenseMoney(next, stored, {
+    shares: next.shares,
+    payers: [],
+  });
   if (money.ok) return null;
   const { reason } = money;
   if (reason !== "currency-fixed" && reason !== "below-fixed") return null;
@@ -203,9 +213,9 @@ function buildShares(
     ),
   ];
   const money = checkExpenseMoney(
-    { amount, currency, shares },
+    { amount, currency, shares, payers: solePayer(draft, amount) },
     stored ?? null,
-    fixedShares,
+    { shares: fixedShares, payers: [] },
   );
   if (money.ok) return { ok: true, shares };
   return {
@@ -234,8 +244,7 @@ function buildPayload(
     date: draft.date,
     paymentMethod: draft.paymentMethod,
     location: draft.location,
-    payerParticipantId:
-      draft.payerId === TRIP_CREATOR_ID ? null : draft.payerId,
+    payerParticipantId: solePayer(draft, amount)[0].participantId,
   };
   const description = draft.description.trim();
   if (stored && unsentSplit) {
@@ -304,7 +313,12 @@ export function checkDraft(
 
   const errors = fieldErrors(draft, amount, context, stored);
   if (stored && !unsentSplit) {
-    const next = { amount, currency, shares: fixedShares };
+    const next = {
+      amount,
+      currency,
+      shares: fixedShares,
+      payers: solePayer(draft, amount),
+    };
     const refusal = fixedRefusal(next, stored, departed);
     // The currency refusal replaces a field error; the amount one does not.
     if (refusal) {

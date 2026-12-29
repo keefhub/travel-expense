@@ -1,14 +1,80 @@
 // Server only: reads stored expenses. A deleted one is kept but never listed.
-import type { Expense, ExpenseShare, Prisma } from "@prisma/client";
+import type {
+  Expense,
+  ExpensePayer,
+  ExpenseShare,
+  Prisma,
+} from "@prisma/client";
 import type { ExpenseInput } from "@/lib/expenseInput";
+import type { PayerInput } from "@/lib/sharedExpenses";
 import { withCurrentNames, type TripPeople } from "@/lib/tripPeople";
 import type { SharedExpense } from "@/lib/types";
 
-export type ExpenseRow = Expense & { shares: ExpenseShare[] };
+export type ExpenseRow = Expense & {
+  shares: ExpenseShare[];
+  payers: ExpensePayer[];
+};
 
 // Postgres guarantees no order without one, and netting gives a rounding
-// remainder to the last share it is handed.
-const SHARES = { shares: { orderBy: { id: "asc" } } } as const;
+// remainder to the last share or payer it is handed.
+export const EXPENSE_PEOPLE = {
+  shares: { orderBy: { id: "asc" } },
+  payers: { orderBy: { id: "asc" } },
+} as const;
+
+/** A person on an expense with their amount, as a share or payer row holds it. */
+export type PersonRow = Pick<
+  ExpenseShare,
+  "participantId" | "participantIdSnapshot" | "name" | "amount"
+>;
+
+/** Who paid what: the payer rows, else the one payer of the expense's columns. */
+export function payersOf(row: ExpenseRow): PersonRow[] {
+  if (row.payers.length > 0) return row.payers;
+  return [
+    {
+      participantId: row.payerParticipantId,
+      participantIdSnapshot: row.payerParticipantIdSnapshot,
+      name: row.payerName,
+      amount: row.amount,
+    },
+  ];
+}
+
+/** Entries as rows to write. Someone who has left has no row to point at. */
+export function toPersonRows(
+  entries: PayerInput[],
+  people: TripPeople
+): PersonRow[] {
+  return entries.map(({ participantId, amount }) => ({
+    participantId: people.isCurrent(participantId) ? participantId : null,
+    participantIdSnapshot: participantId,
+    name: people.nameOf(participantId),
+    amount,
+  }));
+}
+
+/**
+ * The expense's payer columns and the payer rows to create. `kept` rows are
+ * stored already and come first; a single payer has no rows.
+ */
+export function toPayerWrite(
+  added: PayerInput[],
+  people: TripPeople,
+  kept: PersonRow[] = []
+) {
+  const rows = toPersonRows(added, people);
+  const all = [...kept, ...rows];
+  const [first] = all;
+  return {
+    columns: {
+      payerParticipantId: first.participantId,
+      payerParticipantIdSnapshot: first.participantIdSnapshot,
+      payerName: first.name,
+    },
+    rows: all.length > 1 ? rows : [],
+  };
+}
 
 /** A trip's live expenses, oldest entry first. */
 export function findExpenses(
@@ -17,7 +83,7 @@ export function findExpenses(
 ): Promise<ExpenseRow[]> {
   return client.expense.findMany({
     where: { tripId, deletedBy: null },
-    include: SHARES,
+    include: EXPENSE_PEOPLE,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
 }
@@ -32,7 +98,7 @@ export async function findExpense(
 > {
   const expense = await client.expense.findUnique({
     where: { id: expenseId },
-    include: SHARES,
+    include: EXPENSE_PEOPLE,
   });
   if (expense === null || expense.tripId !== tripId) {
     return { status: "unknown" };
@@ -50,7 +116,10 @@ export function toExpenseInput(row: ExpenseRow): ExpenseInput {
     paymentMethod: row.paymentMethod,
     location: row.location,
     description: row.description ?? "",
-    payerParticipantId: row.payerParticipantIdSnapshot,
+    payers: payersOf(row).map((payer) => ({
+      participantId: payer.participantIdSnapshot,
+      amount: payer.amount,
+    })),
     shares: row.shares.map((share) => ({
       participantId: share.participantIdSnapshot,
       amount: share.amount,
@@ -66,6 +135,12 @@ export function toSharedExpense(
 ): SharedExpense {
   const shown = withCurrentNames(people, row);
   const editedByName = people.actorName(shown.editedBy);
+  const asShare = (person: PersonRow) => ({
+    participantId: person.participantIdSnapshot,
+    name: person.name,
+    amount: person.amount,
+  });
+  const payers = payersOf(shown).map(asShare);
   return {
     id: shown.id,
     tripId: shown.tripId,
@@ -76,13 +151,10 @@ export function toSharedExpense(
     paymentMethod: shown.paymentMethod,
     location: shown.location,
     ...(shown.description !== null ? { description: shown.description } : {}),
-    payerParticipantId: shown.payerParticipantIdSnapshot,
-    payerName: shown.payerName,
-    shares: shown.shares.map((s) => ({
-      participantId: s.participantIdSnapshot,
-      name: s.name,
-      amount: s.amount,
-    })),
+    payerParticipantId: payers[0].participantId,
+    payerName: payers[0].name,
+    payers,
+    shares: shown.shares.map(asShare),
     version: shown.version,
     evenSplit: shown.evenSplit,
     ...(editedByName !== null ? { editedByName } : {}),
