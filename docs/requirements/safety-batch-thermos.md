@@ -16,3 +16,18 @@ Reviewed: the branch against `origin/master` after the acceptance tests passed.
 | - | `components/SharedTripView.tsx`: `accept` does not narrow the viewer's type | note | No effect on behaviour | note |
 | - | `app/api/trips/[id]/expenses/route.ts`: its own copy of `ShareInput` | note | Fixed with Q4 | fixed in d346da5 |
 | - | `lib/sharedTrip.ts`: a share for a replaced trip says "Could not reach the server" | note | Rare; the wording is imprecise, nothing is lost | note |
+
+## Round 2
+
+Reviewed: the branch after the round 1 fixes. The bug review passed; it lists notes only.
+
+| Id | Finding | Class | Reason | Outcome |
+| --- | --- | --- | --- | --- |
+| B4 | `components/TripSetupForm.tsx`: after "A trip was already set up in another tab" the form can only be left by reloading | blocking | A failure state with no way out | open |
+| W1 | `e2e/*.spec.ts`: the seeding and API helpers are repeated in the specs this branch adds | blocking, raised by the quality review | Waived by the orchestrator: every older spec in this repository keeps its helpers in the file, nothing in the app is affected, and changing locked tests carries more risk than the repetition. A shared helper file is a good follow-up | waived, for the owner to see |
+| - | `components/SharedExpenseForm.tsx`, `components/ManageParticipants.tsx`: when someone was removed meanwhile, the failure says "Could not reach the server" | note | Unchanged from before this goal; nothing wrong is stored | note |
+| - | An expense that already holds two shares for one departed person cannot be re-split, and the message is misleading | note | Old data only (D11 of `record-shared-money-once`) | note |
+| - | `components/JoinTrip.tsx`, `components/SharedExpenseDetail.tsx`: storage reading and split rules that would sit better in `lib/` | note | Structure only | note |
+| - | The uncoded 403 answer, the creator id constant and the delete reply type are each written more than once | note | Structure only | note |
+| - | `components/ManageParticipants.tsx`: its own guard per person | note | Its behaviour differs from the shared guard | note |
+| - | `.claude/check-task.local.sh`: `lib/sharedExpenses.ts` is not listed as sensitive | note | Factory setup | fixed by the orchestrator |

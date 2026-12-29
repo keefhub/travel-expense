@@ -4,7 +4,7 @@
 # Sensitive paths (the one list; .claude/repo-profile.md points here), named on the gate's TIER-REASONS line.
 for p in "${changed[@]}"; do
   case "$p" in
-    prisma/* | app/api/* | lib/storage.ts | lib/db.ts | lib/trip.ts | lib/join.ts | lib/sharedTrip.ts | lib/balances.ts | lib/membership.ts | lib/tripAccess.ts | lib/tripApi.ts | lib/tripErrors.ts | lib/tripLedger.ts | lib/tripLock.ts | package.json | prisma.config.ts) high_paths+=("$p") ;;
+    prisma/* | app/api/* | lib/storage.ts | lib/db.ts | lib/trip.ts | lib/join.ts | lib/sharedTrip.ts | lib/balances.ts | lib/membership.ts | lib/sharedExpenses.ts | lib/tripAccess.ts | lib/tripApi.ts | lib/tripErrors.ts | lib/tripLedger.ts | lib/tripLock.ts | package.json | prisma.config.ts) high_paths+=("$p") ;;
   esac
 done
 
