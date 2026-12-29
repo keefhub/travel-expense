@@ -72,7 +72,7 @@ There is no separate `typecheck` script; `npm run build` is what catches type er
 - **Deploys** come from Vercel's Git integration, limited by [vercel.json](vercel.json): only `master` deploys,
   and a change that touches only docs, tests or agent files is skipped. Other branches get no preview.
 - **Production migrations are still applied by hand** (`npx prisma migrate deploy`), before the code that
-  needs them is merged. Neither CI nor the Vercel build runs them.
+  needs them is merged. Neither CI nor `npm run build` runs them.
 
 ## 4. Current file layout
 
