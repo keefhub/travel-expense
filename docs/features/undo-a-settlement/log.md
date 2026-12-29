@@ -34,6 +34,12 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T22:45:15.714Z | commit | 2 | - | 2 | committed | - | - | - |
 | 2026-12-29T22:46:51.902Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 10/9334/269754/118829 | 62.1s |
 | 2026-12-29T22:46:51.910Z | completion | 2 | - | - | review-pass | - | - | - |
+| 2026-12-29T23:13:49.978Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 26/18030/1148144/134256 | 112.5s |
+| 2026-12-29T23:22:23.288Z | dispatch | 3 | implement | 1 | done | claude-sonnet-5-6 | 14/13632/409790/76946 | 510.3s |
+| 2026-12-29T23:29:55.958Z | gate | 3 | - | - | pass | - | - | - |
+| 2026-12-29T23:30:32.385Z | dispatch | 3 | risk-review | 1 | pass | claude-sonnet-5-6 | 14/5338/323720/75502 | 35.7s |
+| 2026-12-29T23:30:32.573Z | commit | 3 | - | 1 | committed | - | - | - |
+| 2026-12-29T23:31:06.049Z | completion | 3 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -41,6 +47,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | --- | --- | --- |
 | 1 | 2 | committed |
 | 2 | 2 | committed |
+| 3 | 1 | committed |
 
 ## Decisions and deviations
 
@@ -60,14 +67,21 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Deviation (implement a1): I made no edits to the listed `e2e/` files; the uncommitted changes in `e2e/undo-a-settlement.spec.ts` and `e2e/show-members-by-name.spec.ts`, including the D14 change, were in the working tree before I started.
 - Decision (fix a2): [auto] The new `SettlementItem` component takes the viewer's id and this entry's confirmation state (or null), and works out for itself whether the entry is undone and whether it offers Undo.
 
+### Step 3
+
+- Decision (implement a1): [auto] DateRangeFields passes onChange one object, { startDate, endDate }, so each form spreads it into its values.
+- Decision (implement a1): [auto] The hook that now holds TripSetupForm's state and submit is named useTripSetup.
+- Decision (implement a1): [auto] leavesTrip casts failure.kind to TripErrorCode after isUnconfirmed, because the required boolean signature does not narrow the type.
+- Decision (implement a1): [auto] In the design's Modules lines I also listed lib/tripErrors.ts as an import of lib/expenseInput.ts, and lib/sharedExpenses.ts and the types of lib/expenseInput.ts as imports of lib/expenseRecord.ts, because the moved code needs them.
+
 ## Totals
 
-- Events: 28
-- Wall time: 13h 13m 57s (first to last event)
+- Events: 34
+- Wall time: 13h 58m 11s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 274 | 202291 | 9794242 | 1468098 |
+| claude-sonnet-5-6 | 328 | 239291 | 11675896 | 1754802 |
 
 ## Completion
 

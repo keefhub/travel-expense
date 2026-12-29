@@ -1,7 +1,11 @@
 import { db } from "@/lib/db";
 import { readBody } from "@/lib/requestBody";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
-import { decidePayment, maySettle } from "@/lib/balances";
+import {
+  decidePayment,
+  maySettle,
+  type BalanceSettlementInput,
+} from "@/lib/balances";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { loadBalancesReply } from "@/lib/tripLedger";
 import { withTripLock } from "@/lib/tripLock";
@@ -21,7 +25,7 @@ function invalidAmount(): Response {
 }
 
 type PaymentRequest = {
-  payment: { fromId: string | null; toId: string | null; amount: number };
+  payment: BalanceSettlementInput;
   retryKey: string | undefined;
 };
 
