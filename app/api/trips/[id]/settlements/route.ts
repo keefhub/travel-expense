@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { requireTripMember } from "@/lib/tripAccess";
 import { getTripBalances } from "@/lib/balances";
 import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
@@ -18,29 +19,9 @@ export async function POST(
     const body = (rawBody ?? {}) as Record<string, unknown>;
     const { id } = await params;
 
-    const trip = await db.trip.findUnique({ where: { id } });
-
-    if (!trip) {
-      return Response.json({ error: "Trip not found." }, { status: 404 });
-    }
-
-    const creatorToken = request.headers.get("x-creator-token");
-    const participantToken = request.headers.get("x-participant-token");
-
-    let authorized =
-      creatorToken !== null && creatorToken === trip.creatorToken;
-
-    if (!authorized && participantToken !== null) {
-      const match = await db.participant.findFirst({
-        where: { tripId: id, participantToken },
-      });
-
-      authorized = match !== null;
-    }
-
-    if (!authorized) {
-      return Response.json({ error: "Not authorized." }, { status: 403 });
-    }
+    const access = await requireTripMember(db, request, id);
+    if (!access.ok) return access.response;
+    const { trip } = access;
 
     if (
       body.fromId !== null &&

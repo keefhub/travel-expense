@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { requireTripMember } from "@/lib/tripAccess";
 
 export async function DELETE(
   request: Request,
@@ -7,11 +8,8 @@ export async function DELETE(
   try {
     const { id, participantId } = await params;
 
-    const trip = await db.trip.findUnique({ where: { id } });
-
-    if (!trip) {
-      return Response.json({ error: "Trip not found." }, { status: 404 });
-    }
+    const access = await requireTripMember(db, request, id);
+    if (!access.ok) return access.response;
 
     const target = await db.participant.findUnique({
       where: { id: participantId },
@@ -21,16 +19,11 @@ export async function DELETE(
       return Response.json({ error: "Participant not found." }, { status: 404 });
     }
 
-    const creatorToken = request.headers.get("x-creator-token");
-    const participantToken = request.headers.get("x-participant-token");
-
-    const isCreator =
-      creatorToken !== null && creatorToken === trip.creatorToken;
-    const isSelf =
-      participantToken !== null &&
-      participantToken === target.participantToken;
-
-    if (!isCreator && !isSelf) {
+    // A participant may remove only themselves.
+    if (
+      access.member.role === "participant" &&
+      access.member.participantId !== target.id
+    ) {
       return Response.json({ error: "Not authorized." }, { status: 403 });
     }
 

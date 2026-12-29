@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { toTripSummary } from "@/lib/tripAccess";
+import { refuse } from "@/lib/tripErrors";
 
 // Helper to resolve a shared trip by token
 async function resolveTrip(token: string) {
@@ -14,19 +16,10 @@ export async function GET(
     const trip = await resolveTrip(token);
 
     if (!trip) {
-      return Response.json({ error: "This link isn't valid." }, { status: 404 });
+      return refuse("link-invalid");
     }
 
-    return Response.json(
-      {
-        id: trip.id,
-        destinationCountry: trip.destinationCountry,
-        currency: trip.currency,
-        startDate: trip.startDate.toISOString().slice(0, 10),
-        endDate: trip.endDate.toISOString().slice(0, 10),
-      },
-      { status: 200 }
-    );
+    return Response.json(toTripSummary(trip), { status: 200 });
   } catch (error) {
     console.error("GET /api/join/[token] failed:", error);
     return Response.json(
@@ -52,7 +45,7 @@ export async function POST(
     const trip = await resolveTrip(token);
 
     if (!trip) {
-      return Response.json({ error: "This link isn't valid." }, { status: 404 });
+      return refuse("link-invalid");
     }
 
     const { name } = (body as Record<string, unknown>) ?? {};
@@ -75,13 +68,7 @@ export async function POST(
       {
         participantId: participant.id,
         participantToken: participant.participantToken,
-        trip: {
-          id: trip.id,
-          destinationCountry: trip.destinationCountry,
-          currency: trip.currency,
-          startDate: trip.startDate.toISOString().slice(0, 10),
-          endDate: trip.endDate.toISOString().slice(0, 10),
-        },
+        trip: toTripSummary(trip),
       },
       { status: 201 }
     );

@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { requireTripCreator } from "@/lib/tripAccess";
 
 export async function DELETE(
   request: Request,
@@ -6,17 +7,8 @@ export async function DELETE(
 ): Promise<Response> {
   try {
     const { id } = await params;
-    const creatorToken = request.headers.get("x-creator-token");
-
-    const trip = await db.trip.findUnique({ where: { id } });
-
-    if (!trip) {
-      return Response.json({ error: "Trip not found." }, { status: 404 });
-    }
-
-    if (!creatorToken || creatorToken !== trip.creatorToken) {
-      return Response.json({ error: "Not authorized." }, { status: 403 });
-    }
+    const access = await requireTripCreator(db, request, id);
+    if (!access.ok) return access.response;
 
     await db.trip.delete({ where: { id } });
 

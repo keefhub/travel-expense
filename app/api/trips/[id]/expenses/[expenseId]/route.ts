@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { requireTripMember } from "@/lib/tripAccess";
 
 type ShareInput = { participantId: string | null; amount: number };
 
@@ -49,11 +50,8 @@ export async function GET(
   try {
     const { id, expenseId } = await params;
 
-    const trip = await db.trip.findUnique({ where: { id } });
-
-    if (!trip) {
-      return Response.json({ error: "Trip not found." }, { status: 404 });
-    }
+    const access = await requireTripMember(db, request, id);
+    if (!access.ok) return access.response;
 
     const expense = await db.expense.findUnique({
       where: { id: expenseId },
@@ -62,24 +60,6 @@ export async function GET(
 
     if (!expense || expense.tripId !== id) {
       return Response.json({ error: "Expense not found." }, { status: 404 });
-    }
-
-    const creatorToken = request.headers.get("x-creator-token");
-    const participantToken = request.headers.get("x-participant-token");
-
-    let authorized =
-      creatorToken !== null && creatorToken === trip.creatorToken;
-
-    if (!authorized && participantToken !== null) {
-      const match = await db.participant.findFirst({
-        where: { tripId: id, participantToken },
-      });
-
-      authorized = match !== null;
-    }
-
-    if (!authorized) {
-      return Response.json({ error: "Not authorized." }, { status: 403 });
     }
 
     return Response.json({ expense: serialize(expense) }, { status: 200 });
@@ -107,34 +87,13 @@ export async function PATCH(
   try {
     const { id, expenseId } = await params;
 
-    const trip = await db.trip.findUnique({ where: { id } });
-
-    if (!trip) {
-      return Response.json({ error: "Trip not found." }, { status: 404 });
-    }
+    const access = await requireTripMember(db, request, id);
+    if (!access.ok) return access.response;
 
     const existing = await db.expense.findUnique({ where: { id: expenseId } });
 
     if (!existing || existing.tripId !== id) {
       return Response.json({ error: "Expense not found." }, { status: 404 });
-    }
-
-    const creatorToken = request.headers.get("x-creator-token");
-    const participantToken = request.headers.get("x-participant-token");
-
-    let authorized =
-      creatorToken !== null && creatorToken === trip.creatorToken;
-
-    if (!authorized && participantToken !== null) {
-      const match = await db.participant.findFirst({
-        where: { tripId: id, participantToken },
-      });
-
-      authorized = match !== null;
-    }
-
-    if (!authorized) {
-      return Response.json({ error: "Not authorized." }, { status: 403 });
     }
 
     const body = (rawBody ?? {}) as Record<string, unknown>;
