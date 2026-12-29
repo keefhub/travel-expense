@@ -3,6 +3,8 @@
 
 export type TripErrorCode = "trip-gone" | "not-a-member" | "link-invalid";
 
+export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
+
 export const TRIP_ERRORS: Record<
   TripErrorCode,
   {
@@ -35,7 +37,7 @@ export const TRIP_ERRORS: Record<
 // How a failed request says this device is out of the trip, or null when it says
 // nothing about that. Takes any failure kind, including no reply at all.
 export function leavesTrip(failure: {
-  kind: "no-reply" | "server-error" | TripErrorCode;
+  kind: TripFailureKind;
 }): "removed" | "deleted" | null {
   const { kind } = failure;
   if (kind === "no-reply" || kind === "server-error") return null;

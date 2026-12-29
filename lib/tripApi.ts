@@ -1,13 +1,17 @@
 // The HTTP client for trip calls. It tells a confirmed refusal apart from a
 // server that could not be asked, and never throws.
-import { TRIP_ERRORS, type TripErrorCode } from "@/lib/tripErrors";
+import {
+  TRIP_ERRORS,
+  type TripErrorCode,
+  type TripFailureKind,
+} from "@/lib/tripErrors";
 
 export type ParticipantAuth =
   | { role: "creator"; token: string }
   | { role: "participant"; token: string };
 
 export type TripFailure = {
-  kind: "no-reply" | "server-error" | TripErrorCode;
+  kind: TripFailureKind;
   message: string;
 };
 

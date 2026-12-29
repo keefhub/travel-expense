@@ -6,19 +6,15 @@ import JoinedTripSummary from "@/components/JoinedTripSummary";
 import TripLoadState from "@/components/TripLoadState";
 import type { JoinedTrip, SharedTripSummary } from "@/lib/types";
 import { getJoinedTrips, getSharedTripLink } from "@/lib/storage";
-import {
-  findJoinedTrip,
-  validateJoinName,
-  resolveTripByToken,
-  joinTrip,
-} from "@/lib/join";
-import type { TripFailure } from "@/lib/tripApi";
+import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
+import { resolveViewer } from "@/lib/membership";
+import type { SharedTripState } from "@/hooks/useSharedTrip";
 import { TRIP_ERRORS } from "@/lib/tripErrors";
 
 type ViewState =
   | { status: "loading" }
   | { status: "invalid" }
-  | { status: "failed"; kind: TripFailure["kind"] }
+  | Extract<SharedTripState<never>, { status: "failed" }>
   | { status: "ready"; trip: SharedTripSummary }
   | { status: "joined"; joinedTrip: JoinedTrip };
 
@@ -40,12 +36,9 @@ export default function JoinTrip({ token }: { token: string }) {
       const current = ++latestRef.current;
 
       // A device that already holds this trip is sent to it, never joined again.
-      if (getSharedTripLink()?.shareToken === token) {
-        router.replace("/");
-        return;
-      }
-      if (findJoinedTrip(getJoinedTrips(), token) !== null) {
-        router.replace(`/trips/${token}`);
+      const viewer = resolveViewer(token);
+      if (viewer !== null) {
+        router.replace(viewer.role === "creator" ? "/" : `/trips/${token}`);
         return;
       }
 

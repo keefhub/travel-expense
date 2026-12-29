@@ -36,6 +36,12 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T02:52:46.602Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 10/4934/171188/80569 | 31.6s |
 | 2026-12-29T02:52:46.756Z | commit | 4 | - | 1 | committed | - | - | - |
 | 2026-12-29T02:53:26.547Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T02:55:12.766Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 8/15984/204793/156171 | 105.4s |
+| 2026-12-29T02:55:12.767Z | completion | 4 | - | - | review-fix | - | - | - |
+| 2026-12-29T02:57:36.409Z | dispatch | 4 | fix | 2 | done | claude-sonnet-5-6 | 14/8540/348952/54238 | 142.8s |
+| 2026-12-29T02:58:25.531Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T02:59:01.654Z | dispatch | 4 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/5550/352967/98819 | 35.3s |
+| 2026-12-29T02:59:01.844Z | commit | 4 | - | 2 | committed | - | - | - |
 
 ## Steps
 
@@ -44,7 +50,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 1 | committed |
 | 2 | 1 | committed |
 | 3 | 1 | committed |
-| 4 | 1 | committed |
+| 4 | 2 | committed |
 
 ## Decisions and deviations
 
@@ -73,12 +79,17 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 
 - Decision (implement a1): [auto] fetchTripBalances and settleBalance share one exported type, TripBalancesData, which replaces the two old result types.
 - Decision (implement a1): [auto] In REFERENCE.md I also added one note on the trip routes' refusal codes and corrected the route entries whose check order or responses Step 1 changed, so the file map does not contradict the code.
+- Decision (fix a2): [auto] `leavesTrip` and `leftMessage` sit beside `TRIP_ERRORS` in `lib/tripErrors.ts`, so the rule and its wording are in one pure module.
+- Decision (fix a2): [auto] `loadParticipants` lives in `lib/participants.ts` and imports `TripViewer` as a type only, so it stays a stable reference and adds no runtime import cycle.
+- Decision (fix a2): [auto] The participant-removal guard is kept per participant id, so a pending removal does not block confirming a different person.
+- Deviation (fix a2): I left the review note on `lib/membership.ts` unfixed: `loadMembership` still saves the summary before the hook checks that the read is the newest. The Contract says `loadMembership` saves on success, and the reviewer found no wrong result today because no route changes a shared trip's summary.
+- Deviation (fix a2): Some edited files are outside Step 4's file list (the hook, `lib/tripErrors.ts` and four components) because the review findings are about code from Steps 2 and 3.
 
 ## Totals
 
-- Events: 30
-- Wall time: 1h 28m 56s (first to last event)
+- Events: 36
+- Wall time: 1h 34m 31s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 300 | 221368 | 10112718 | 1537074 |
+| claude-sonnet-5-6 | 336 | 251442 | 11019430 | 1846302 |
