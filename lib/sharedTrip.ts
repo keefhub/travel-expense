@@ -1,5 +1,9 @@
 import type { Trip, SharedTripLink } from "@/lib/types";
-import { getSharedTripLink, saveSharedTripLink } from "@/lib/storage";
+import {
+  getSharedTripLink,
+  getTrip,
+  saveSharedTripLink,
+} from "@/lib/storage";
 import {
   REPLY_TIMEOUT_MS,
   UNREACHABLE_MESSAGE,
@@ -49,6 +53,17 @@ export async function generateShareLink(trip: Trip): Promise<ShareLinkResult> {
   if (stored) return { ok: true, link: stored };
 
   if (!result.ok) {
+    return { ok: false, error: UNREACHABLE_MESSAGE };
+  }
+
+  // The trip may have been replaced or removed too: the new link is not its link.
+  const current = getTrip();
+  if (
+    !current ||
+    current.destinationCountry !== trip.destinationCountry ||
+    current.startDate !== trip.startDate ||
+    current.endDate !== trip.endDate
+  ) {
     return { ok: false, error: UNREACHABLE_MESSAGE };
   }
 
