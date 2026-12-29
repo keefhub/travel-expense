@@ -35,6 +35,13 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T16:49:23.361Z | gate | 4 | - | - | pass | - | - | - |
 | 2026-12-29T16:49:23.507Z | commit | 4 | - | 1 | committed | - | - | - |
 | 2026-12-29T16:49:56.792Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T16:51:39.861Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 10/15462/289719/141889 | 102.2s |
+| 2026-12-29T16:51:39.862Z | completion | 4 | - | - | review-fix | - | - | - |
+| 2026-12-29T17:02:15.750Z | dispatch | 4 | fix | 2 | done | claude-sonnet-5-6 | 20/11910/578751/57664 | 634.9s |
+| 2026-12-29T17:05:03.029Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T17:05:03.211Z | commit | 4 | - | 2 | committed | - | - | - |
+| 2026-12-29T17:06:59.091Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 14/12119/525535/132269 | 80.6s |
+| 2026-12-29T17:06:59.096Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -43,7 +50,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 1 | committed |
 | 2 | 1 | committed |
 | 3 | 1 | committed |
-| 4 | 1 | committed |
+| 4 | 2 | committed |
 
 ## Decisions and deviations
 
@@ -74,12 +81,33 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Decision (implement a1): [auto] The rate save button is disabled while a save is pending or the data is stale, and keeps its "Save exchange rate" label.
 - Decision (implement a1): [auto] The "Exchange rates" row sits after the balances and participants rows and before "Edit trip details", and it also appears in the creator's Invite friends card on Settings because that card lists the same trip screen rows.
 - Decision (implement a1): [auto] REFERENCE.md also records the edit screen and the details routes, which it did not yet mention.
+- Decision (fix a2): [auto] The select and rate field are disabled by the card's own pending state, so the solo card gets the same behaviour.
+- Decision (fix a2): [auto] RateEditor's form, currency select, settlement warning, empty card, draft state and save state are private components and hooks in the same file.
+- Decision (fix a2): [auto] SharedExchangeRates' save and failure mapping is now a module function, saveSharedRate, that returns the existing RateSaveOutcome type.
+- Decision (fix a2): [auto] TripEditForm's state moved into a useTripEdit hook, and its field card and currency confirmation became private components in the same file.
+- Deviation (fix a2): I added one new test to e2e/keep-trip-details-current.spec.ts, 'a rate save in flight locks the currency and the rate', as the finding asked. No existing test changed.
+- Deviation (fix a2): components/TripEditForm.tsx belongs to Step 2 rather than Step 4; I changed it because the findings file names it.
 
 ## Totals
 
-- Events: 29
-- Wall time: 7h 20m 5s (first to last event)
+- Events: 36
+- Wall time: 7h 37m 7s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 302 | 222979 | 10547807 | 1403959 |
+| claude-sonnet-5-6 | 346 | 262470 | 11941812 | 1735781 |
+
+## Completion
+
+### Summary
+A shared trip's creator edits its details on the trip's own screen and every member sees the change with who made it.
+Members read and set exchange rates on their own screen.
+
+### Verification
+Build passes; the feature's e2e spec and the final feature review pass (second round).
+
+### Manual checks pending
+- Apply the new additive migration (add_trip_editors) to production before merging.
+
+### Follow-ups
+None.
