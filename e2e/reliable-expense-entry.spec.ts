@@ -59,8 +59,12 @@ async function seedSharedTripAsAna(
   page: Page,
   request: APIRequestContext
 ): Promise<string> {
-  const trip = await createSharedTripWithAna(request);
+  return seedAnaDevice(page, await createSharedTripWithAna(request));
+}
 
+// Seeds Ana's device with a trip she has joined. Answers the path of her
+// "Record an expense" screen.
+async function seedAnaDevice(page: Page, trip: SharedTripWithAna): Promise<string> {
   await page.addInitScript(
     (entry) => {
       window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
@@ -344,4 +348,153 @@ test("E2E-10 [guard]: an expense already saved above the limit is still listed a
   const stored = await storedExpenses(page);
   expect(stored).toHaveLength(1);
   expect(stored[0]).toMatchObject({ amount: 2000000000, currency: "USD" });
+});
+
+// Fills either expense form with the "Filled" values and an amount of 30 SGD.
+async function fillThirty(page: Page): Promise<void> {
+  await page.getByLabel("Amount", { exact: true }).fill("30");
+  await page.getByLabel("Currency").selectOption("SGD");
+  await page.getByLabel("Category").selectOption("Food");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Hanoi");
+}
+
+// Clicks "Save expense" twice before the page can re-render.
+async function clickTwiceAtOnce(page: Page): Promise<void> {
+  await page
+    .getByRole("button", { name: "Save expense" })
+    .evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+}
+
+test("E2E-11: tapping Save expense twice on the solo form records one expense", async ({
+  page,
+}) => {
+  await seedSoloTrip(page);
+  await openForm(page, "/expenses/new");
+  await fillThirty(page);
+
+  await clickTwiceAtOnce(page);
+
+  await expect(page).toHaveURL("/");
+  await expect(
+    page.getByRole("link").filter({ hasText: "SGD 30.00" })
+  ).not.toHaveCount(0);
+  expect(await storedExpenses(page)).toHaveLength(1);
+});
+
+test("E2E-12: tapping Save expense twice on the shared form records one expense", async ({
+  page,
+  request,
+}) => {
+  const trip = await createSharedTripWithAna(request);
+  const path = await seedAnaDevice(page, trip);
+  const expensesApi = `/api/trips/${trip.id}/expenses`;
+  const sent: string[] = [];
+  page.on("request", (outgoing) => {
+    const { pathname } = new URL(outgoing.url());
+    if (outgoing.method() === "POST" && pathname === expensesApi) {
+      sent.push(pathname);
+    }
+  });
+
+  await openForm(page, path);
+  await fillThirty(page);
+  // Both are on the split, evenly, as the form opens.
+  await page.getByLabel("Payer").selectOption({ label: "Ana" });
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await expect(page.getByRole("radio", { name: "Even" })).toBeChecked();
+
+  // Holds the request for the page that follows a save.
+  let release = (): void => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = 0;
+  const detailsPrefix = path.replace(/new$/, "");
+  await page.route(
+    (url) => url.pathname.startsWith(detailsPrefix) && url.pathname !== path,
+    async (route) => {
+      held += 1;
+      await released;
+      await route.continue();
+    }
+  );
+
+  const answered = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === expensesApi
+  );
+  await clickTwiceAtOnce(page);
+  expect((await answered).status()).toBe(201);
+  await expect.poll(() => held).toBeGreaterThan(0);
+  // Lets the form render what follows the answer.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      })
+  );
+
+  const save = page.getByRole("button", { name: "Save expense" });
+  await expect(save).toBeDisabled();
+  await save.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(save).toBeDisabled();
+
+  release();
+
+  await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible();
+  expect(sent).toHaveLength(1);
+  const balances = await request.get(`/api/trips/${trip.id}/balances`, {
+    headers: { "x-creator-token": trip.creatorToken },
+  });
+  expect(balances.status()).toBe(200);
+  expect(await balances.json()).toMatchObject({
+    balances: { lines: [{ toName: "Ana", amount: 15 }] },
+  });
+});
+
+test("E2E-13: the solo form saves again after the device could not store the expense", async ({
+  page,
+}) => {
+  await seedSoloTrip(page);
+  await openForm(page, "/expenses/new");
+  await fillThirty(page);
+
+  // Writing the expenses key throws until the flag is cleared.
+  await page.evaluate(() => {
+    const realSetItem = Storage.prototype.setItem;
+    document.documentElement.dataset.failExpenseWrites = "1";
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (
+        key === "travel-expense:expenses" &&
+        document.documentElement.dataset.failExpenseWrites === "1"
+      ) {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      }
+      realSetItem.call(this, key, value);
+    };
+  });
+
+  await page.getByRole("button", { name: "Save expense" }).click();
+
+  await expect(page.locator("form").getByRole("alert")).toHaveText([
+    "Your data could not be saved. Local storage may be full or unavailable.",
+  ]);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("30");
+  expect(await storedExpenses(page)).toEqual([]);
+
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.failExpenseWrites;
+  });
+  await clickTwiceAtOnce(page);
+
+  await expect(page).toHaveURL("/");
+  await expect(
+    page.getByRole("link").filter({ hasText: "SGD 30.00" })
+  ).not.toHaveCount(0);
+  expect(await storedExpenses(page)).toHaveLength(1);
 });

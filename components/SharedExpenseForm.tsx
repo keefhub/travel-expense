@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare (same reason as
 // components/ManageParticipants.tsx and components/AttributionFields.tsx).
@@ -31,6 +31,7 @@ import AttributionFields from "@/components/AttributionFields";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
 // The creator needs the local trip for its dates and currency.
 function canRecord(viewer: TripViewer): boolean {
@@ -87,13 +88,6 @@ function ExpenseEntry({
 }): JSX.Element {
   const router = useRouter();
 
-  // A synchronous in-flight guard, not state: it is checked and set before any
-  // await so a double-tap on "Save expense" on a slow connection cannot fire two
-  // POST requests and create two Expense rows (same guard as
-  // components/ShareTripLink.tsx). Reset in a finally, so a retry after a failed
-  // save is still possible.
-  const submittingRef = useRef(false);
-
   const [options] = useState(() => buildAttributionOptions(participants));
   // The snapshot isDirty is measured against. It already holds the trip
   // currency, so an untouched form is not dirty.
@@ -112,7 +106,7 @@ function ExpenseEntry({
   >({});
   const [splitError, setSplitError] = useState<string | undefined>(undefined);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { pending, run } = useSubmitOnce();
 
   // Tracks the seven base fields only, exactly as components/ExpenseForm.tsx
   // tracks its own seven — attribution selections are not part of this check.
@@ -124,8 +118,7 @@ function ExpenseEntry({
     if (method === "exact") setExactAmounts({});
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function save(): Promise<"done" | "again"> {
     const categoryNames = getAllCategories().map((c) => c.name);
     const { errors: fieldErrors } = validateExpenseForm(
       values,
@@ -148,15 +141,11 @@ function ExpenseEntry({
       setErrors(fieldErrors);
       setSplitError(attributionErrors.split);
       setSaveError(null);
-      return;
+      return "again";
     }
 
     setErrors({});
     setSplitError(undefined);
-
-    if (submittingRef.current) return;
-    submittingRef.current = true;
-    setIsSubmitting(true);
 
     const trimmedDescription = values.description.trim();
     const payload = {
@@ -176,25 +165,26 @@ function ExpenseEntry({
       ),
     };
 
-    try {
-      const result = await createSharedExpense(
-        viewer.tripId,
-        payload,
-        viewer.auth
-      );
+    const result = await createSharedExpense(
+      viewer.tripId,
+      payload,
+      viewer.auth
+    );
 
-      if (!result.ok) {
-        if (!reportFailure(result.failure)) {
-          setSaveError(result.failure.message);
-        }
-        return;
+    if (!result.ok) {
+      if (!reportFailure(result.failure)) {
+        setSaveError(result.failure.message);
       }
-
-      router.push(`/trips/${token}/expenses/${result.data.id}`);
-    } finally {
-      submittingRef.current = false;
-      setIsSubmitting(false);
+      return "again";
     }
+
+    router.push(`/trips/${token}/expenses/${result.data.id}`);
+    return "done";
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    run(save);
   }
 
   return (
@@ -314,7 +304,7 @@ function ExpenseEntry({
 
       {saveError && <p role="alert">{saveError}</p>}
 
-      <button type="submit" className="btn-primary" disabled={isSubmitting}>
+      <button type="submit" className="btn-primary" disabled={pending}>
         Save expense
       </button>
     </form>

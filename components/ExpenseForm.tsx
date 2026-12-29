@@ -8,6 +8,7 @@ import { getAllCategories } from "@/lib/categories";
 import { localToday } from "@/lib/localDate";
 import { getExpenses, saveExpenses } from "@/lib/storage";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import {
   getInitialExpenseFormValues,
   validateExpenseForm,
@@ -31,14 +32,14 @@ export default function ExpenseForm({ trip }: { trip: Trip }) {
   useUnsavedChangesWarning(isDirty);
   const [errors, setErrors] = useState<ExpenseValidationResult["errors"]>({});
   const [saveError, setSaveError] = useState<string | null>(null);
+  const { pending, run } = useSubmitOnce();
 
   const [categories, setCategories] = useState(() => getAllCategories());
   const [showAddCategory, setShowAddCategory] = useState(false);
   const categoryNames = categories.map((c) => c.name);
   const dateWarning = validateExpenseForm(values, trip, categoryNames).warnings.date;
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  function save(): "done" | "again" {
     const result = submitExpense(values, trip, categoryNames, {
       getExpenses,
       saveExpenses,
@@ -47,17 +48,23 @@ export default function ExpenseForm({ trip }: { trip: Trip }) {
     if (result.status === "invalid") {
       setErrors(result.errors);
       setSaveError(null);
-      return;
+      return "again";
     }
     if (result.status === "storage-error") {
       setErrors({});
       setSaveError(result.error);
-      return;
+      return "again";
     }
     setErrors({});
     setSaveError(null);
     window.sessionStorage.setItem(EXPENSE_SAVED_FLAG_KEY, "1");
     router.push("/");
+    return "done";
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    run(save);
   }
 
   return (
@@ -170,7 +177,7 @@ export default function ExpenseForm({ trip }: { trip: Trip }) {
 
         {saveError && <p role="alert">{saveError}</p>}
 
-        <button type="submit" className="btn-primary">
+        <button type="submit" className="btn-primary" disabled={pending}>
           Save expense
         </button>
       </form>
