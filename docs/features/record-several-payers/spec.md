@@ -1,7 +1,7 @@
 # Record A Bill Paid By Several People — Feature Specification
 
 > Story: [story.md](story.md). Impact: [impact.md](impact.md). Design: docs/requirements/shared-money-design.md.
-> Version 2 · 2026-12-29
+> Version 3 · 2026-12-29 (plan correction: where shared test helpers live)
 
 ## 1. Scenarios
 
@@ -206,4 +206,4 @@ In `e2e/record-several-payers.spec.ts`. Trip **S**: Singapore, SGD, 2026-03-01 t
   - `npx playwright test e2e/record-several-payers.spec.ts -g "E2E-(1[2-9]|2[0-8])"` → 17 passed
   - `npx playwright test e2e/020-attribute-an-expense-to-payer-and-split.spec.ts e2e/correct-shared-expenses.spec.ts e2e/record-shared-money-once.spec.ts e2e/reliable-expense-entry.spec.ts e2e/show-members-by-name.spec.ts e2e/shared-money-design.spec.ts --workers=1` → all passed
 - **Stop-if:** an older test that counts tick boxes or selects `#payer` / `Payer` on a one-payer form fails.
-- **Notes:** Take `PersonAmounts` out of `AttributionFields` first and use it for both lists; the split block's heading stays a direct child of its block, which `record-shared-money-once` locates by. `checkDraft` is already long: the payer checks are their own function. `REFERENCE.md` gets the table, `payersOf`, `payers` in the routes, the two components and the payer rules.
+- **Notes:** Take `PersonAmounts` out of `AttributionFields` first and use it for both lists; the split block's heading stays a direct child of its block, which `record-shared-money-once` locates by. `checkDraft` is already long: the payer checks are their own function. `REFERENCE.md` gets the table, `payersOf`, `payers` in the routes, the two components and the payer rules. Test helpers that `record-several-payers` and `correct-shared-expenses` both need (`openEditor`, `saveChanges`, `fillRecordForm`, the `button` locator, the `writeOldExpense` fixture) live once, the UI ones in `e2e/support/sharedTrips.ts` and the database writer in `e2e/support/database.ts`, and both specs import them; no test title, step or assertion changes.
