@@ -31,3 +31,16 @@ Reviewed: the branch after the round 1 fixes. The bug review passed; it lists no
 | - | The uncoded 403 answer, the creator id constant and the delete reply type are each written more than once | note | Structure only | note |
 | - | `components/ManageParticipants.tsx`: its own guard per person | note | Its behaviour differs from the shared guard | note |
 | - | `.claude/check-task.local.sh`: `lib/sharedExpenses.ts` is not listed as sensitive | note | Factory setup | fixed by the orchestrator |
+
+## Round 3
+
+Reviewed: the branch after the round 2 fix. Both reviews passed, with no blocking finding.
+
+| Finding | Class | Outcome |
+| --- | --- | --- |
+| `lib/trip.ts`: the "already set up" message still says to reload, beside the new "Show the trip" button | note | open, wording only |
+| `lib/paymentRetry.ts`: a part payment whose reply is lost, entered again after leaving the balances screen, is a second payment if it still fits the balance. The screen shows the first payment by then | note | open, stated in the story |
+| `e2e/`: repeated helpers (W1) | note | waived in round 2; a shared helper file is a follow-up |
+| `components/SharedExpenseDetail.tsx`, `components/TripSetupForm.tsx`, the expense routes, `lib/sharedTrip.ts`: places where a rule, a type or an answer could have one home | note | open, structure only |
+
+Result: pass
