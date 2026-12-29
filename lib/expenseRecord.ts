@@ -1,5 +1,6 @@
 // Server only: reads stored expenses. A deleted one is kept but never listed.
 import type { Expense, ExpenseShare, Prisma } from "@prisma/client";
+import type { ExpenseInput } from "@/lib/expenseInput";
 import { withCurrentNames, type TripPeople } from "@/lib/tripPeople";
 import type { SharedExpense } from "@/lib/types";
 
@@ -37,6 +38,25 @@ export async function findExpense(
     return { status: "unknown" };
   }
   return { status: expense.deletedBy === null ? "live" : "deleted", expense };
+}
+
+/** A stored row in the shape a request body is read into. */
+export function toExpenseInput(row: ExpenseRow): ExpenseInput {
+  return {
+    amount: row.amount,
+    currency: row.currency,
+    category: row.category,
+    date: row.date,
+    paymentMethod: row.paymentMethod,
+    location: row.location,
+    description: row.description ?? "",
+    payerParticipantId: row.payerParticipantIdSnapshot,
+    shares: row.shares.map((share) => ({
+      participantId: share.participantIdSnapshot,
+      amount: share.amount,
+    })),
+    evenSplit: row.evenSplit,
+  };
 }
 
 /** A stored row as members are told of it. */

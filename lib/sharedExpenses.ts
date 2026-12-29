@@ -5,6 +5,7 @@ import type {
 } from "@/lib/types";
 import { isWholeUnitCurrency, spreadUnits } from "@/lib/money";
 import { UNNAMED_CREATOR } from "@/lib/names";
+import type { EditExpensePayload } from "@/lib/expenseDraft";
 import {
   REPLY_TIMEOUT_MS,
   tripRequest,
@@ -125,7 +126,7 @@ const sumCents = (shares: ShareInput[]): number =>
   shares.reduce((sum, share) => sum + toCents(share.amount), 0);
 
 // The same amount, currency and shares, by person and cents.
-function sameMoney(a: ExpenseMoney, b: ExpenseMoney): boolean {
+export function sameMoney(a: ExpenseMoney, b: ExpenseMoney): boolean {
   const key = ({ shares }: ExpenseMoney) =>
     shares
       .map((s) => `${s.participantId ?? TRIP_CREATOR_ID}:${toCents(s.amount)}`)
@@ -339,16 +340,16 @@ export async function listSharedExpenses(
   return { ok: true, data: result.data.expenses };
 }
 
-export async function updateSharedExpenseAttribution(
+export async function updateSharedExpense(
   tripId: string,
   expenseId: string,
-  payerParticipantId: string | null,
-  shares: ShareInput[],
+  payload: EditExpensePayload,
   auth: ParticipantAuth
 ): Promise<TripResult<SharedExpense>> {
   return expenseRequest(`/api/trips/${tripId}/expenses/${expenseId}`, {
     method: "PATCH",
     auth,
-    body: { payerParticipantId, shares },
+    body: payload,
+    timeoutMs: REPLY_TIMEOUT_MS,
   });
 }

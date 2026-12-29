@@ -17,7 +17,7 @@ const SHARE_ROW =
   "flex min-h-14 items-center justify-between gap-3 border-b border-(--border) py-1.5 last:border-b-0 last:pb-0";
 
 // Fully controlled: payerId, splitMethod, selectedIds and exactAmounts are all
-// owned by the parent (components/SharedExpenseEditor.tsx / SharedExpenseDetail.tsx)
+// owned by the parent (components/SharedExpenseEditor.tsx)
 // and only ever changed through the callbacks below, so this component holds no
 // state of its own. The parent computes the even-split amounts from the same
 // values on every render, so switching split method cannot show a stale amount.

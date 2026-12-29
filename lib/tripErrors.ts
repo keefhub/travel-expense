@@ -14,7 +14,8 @@ export type TripErrorCode =
   | "trip-currency-changed"
   | "rate-needs-confirmation"
   | "expense-not-found"
-  | "expense-deleted";
+  | "expense-deleted"
+  | "expense-changed";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -98,6 +99,12 @@ export const TRIP_ERRORS: Record<
     status: 404,
     error: "This expense has been deleted.",
     message: "This expense has been deleted.",
+    leaves: null,
+  },
+  "expense-changed": {
+    status: 409,
+    error: "This expense has changed. Nothing was saved.",
+    message: "This expense has changed. Nothing was saved.",
     leaves: null,
   },
 };

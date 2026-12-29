@@ -29,6 +29,8 @@ export default function SharedExpenseEditor<Payload>({
   check,
   submitLabel,
   onSave,
+  onSubmitPress,
+  onCancel,
   children,
 }: {
   initialDraft: ExpenseDraft;
@@ -40,6 +42,9 @@ export default function SharedExpenseEditor<Payload>({
   check(draft: ExpenseDraft): DraftCheck<Payload>;
   submitLabel: string;
   onSave(payload: Payload): Promise<SaveOutcome>;
+  onSubmitPress?(): void;
+  // Given when the editor sits inside a screen: adds "Cancel".
+  onCancel?(): void;
   // What the screen puts above the fields.
   children?: ReactNode;
 }): JSX.Element {
@@ -63,6 +68,7 @@ export default function SharedExpenseEditor<Payload>({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    onSubmitPress?.();
     run(async () => {
       const result = check(draft);
       if (!result.ok) {
@@ -79,7 +85,10 @@ export default function SharedExpenseEditor<Payload>({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="page">
+    <form
+      onSubmit={handleSubmit}
+      className={onCancel ? "flex flex-col gap-4" : "page"}
+    >
       {children}
 
       <ExpenseFields
@@ -115,9 +124,16 @@ export default function SharedExpenseEditor<Payload>({
         </p>
       )}
 
-      <button type="submit" className="btn-primary" disabled={pending}>
-        {submitLabel}
-      </button>
+      <div className="flex flex-col gap-2">
+        <button type="submit" className="btn-primary" disabled={pending}>
+          {submitLabel}
+        </button>
+        {onCancel && (
+          <button type="button" className="btn-secondary" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
     </form>
   );
 }

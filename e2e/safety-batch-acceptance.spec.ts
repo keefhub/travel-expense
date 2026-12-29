@@ -601,19 +601,26 @@ test.describe("recording once, with complete splits", () => {
     ];
     for (const [index, page] of pages.entries()) {
       await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
-      await button(page, "Edit split").click();
+      await button(page, "Edit expense").click();
       for (const [name, amount] of Object.entries(splits[index])) await page.getByLabel(`${name} share`).fill(amount);
     }
 
-    await Promise.all(pages.map((page) => button(page, "Save split").click()));
-    for (const page of pages) await expect(button(page, "Edit split")).toBeVisible({ timeout: 30_000 });
+    await Promise.all(pages.map((page) => button(page, "Save changes").click()));
+    for (const page of pages) await expect(button(page, "Edit expense")).toBeVisible({ timeout: 30_000 });
+    // One save wins; the other screen is told its copy was out of date.
+    const changed = "This expense has changed. Nothing was saved.";
+    await expect
+      .poll(async () => (await alertWith(first.page, changed).count()) + (await alertWith(second.page, changed).count()))
+      .toBe(1);
 
     const whole = splits.map((split) =>
       [ana, ben, chen]
         .map((m) => ({ participantId: m.participantId, amount: Number(split[m.name as keyof typeof split]) }))
         .sort((a, b) => a.participantId.localeCompare(b.participantId)),
     );
-    expect(whole).toContainEqual(await storedShares(request, trip, expenseId));
+    // The stored split is the winner's: the one on the screen that was not told.
+    const winner = (await alertWith(first.page, changed).count()) === 0 ? 0 : 1;
+    expect(await storedShares(request, trip, expenseId)).toEqual(whole[winner]);
     await first.context.close();
     await second.context.close();
   });
@@ -627,9 +634,9 @@ test.describe("recording once, with complete splits", () => {
     await seed(page, { [KEYS.joined]: [joinedEntry(trip, ana)] });
 
     await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
-    await button(page, "Edit split").click();
+    await button(page, "Edit expense").click();
     await page.getByLabel("Ana share").fill("1.00");
-    await button(page, "Save split").click();
+    await button(page, "Save changes").click();
     await expect(alertWith(page, "The amounts must add up to the total.")).toBeVisible();
 
     const direct = await request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, {
@@ -652,11 +659,11 @@ test.describe("recording once, with complete splits", () => {
     await seed(page, { [KEYS.joined]: [joinedEntry(trip, ana)] });
 
     await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
-    await button(page, "Edit split").click();
+    await button(page, "Edit expense").click();
     await page.getByLabel("Ana share").fill("4.00");
     await page.getByLabel("Ben share").fill("16.00");
-    await button(page, "Save split").click();
-    await expect(button(page, "Edit split")).toBeVisible();
+    await button(page, "Save changes").click();
+    await expect(button(page, "Edit expense")).toBeVisible();
 
     await page.goto(`/trips/${trip.shareToken}/balances`);
     await expect(page.getByRole("listitem").filter({ hasText: "Ben owes Ana SGD 16.00" })).toBeVisible();

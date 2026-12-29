@@ -933,7 +933,7 @@ test("E2E-24: a new creator is offered by name as payer and in the split", async
   await expectPeople();
 
   await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
-  await page.getByRole("button", { name: "Edit split" }).click();
+  await page.getByRole("button", { name: "Edit expense" }).click();
   await expectPeople();
 });
 

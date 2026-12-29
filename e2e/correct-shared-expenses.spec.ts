@@ -1,4 +1,10 @@
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type Page,
+} from "@playwright/test";
 import { localDatabase } from "./support/database";
 import {
   asCreator,
@@ -498,4 +504,622 @@ test("E2E-13: a payment on a yen fraction is whole or exactly what is owed", asy
   await expect(balanceLine(page, "Alex owes Trip creator")).toHaveCount(0);
   await expect(balanceLine(page, "Blair owes Trip creator JPY 333.34")).toBeVisible();
   expect(posts).toHaveLength(1);
+});
+
+/** An expense with its payer and split chosen, made by API; a share with no member is the creator's. */
+async function makeSplitExpense(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  data: TripData,
+  expense: {
+    amount: number;
+    payer?: Participant;
+    shares: { member?: Participant; amount: number }[];
+    category?: string;
+    description?: string;
+    evenSplit?: boolean;
+  }
+): Promise<string> {
+  const response = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: expense.amount,
+      currency: data.currency,
+      category: expense.category ?? "Food",
+      date: "2026-03-01",
+      paymentMethod: "Cash",
+      location: "Bugis",
+      ...(expense.description !== undefined ? { description: expense.description } : {}),
+      payerParticipantId: expense.payer?.participantId ?? null,
+      shares: expense.shares.map((share) => ({
+        participantId: share.member?.participantId ?? null,
+        amount: share.amount,
+      })),
+      ...(expense.evenSplit !== undefined ? { evenSplit: expense.evenSplit } : {}),
+    },
+  });
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { expense: { id: string } }).expense.id;
+}
+
+/** The trip's one stored row, deleted or not. */
+async function storedExpense(trip: CreatedSharedTrip) {
+  const database = await localDatabase();
+  try {
+    return await database.expense.findFirstOrThrow({
+      where: { tripId: trip.id },
+      include: { shares: { orderBy: { id: "asc" } } },
+    });
+  } finally {
+    await database.$disconnect();
+  }
+}
+
+/** The stored shares by name, in no particular order. */
+const sharesByName = (expense: { shares: { name: string; amount: number }[] }) =>
+  Object.fromEntries(expense.shares.map((share) => [share.name, share.amount]));
+
+/** One labelled row of the details screen. */
+const fieldRow = (page: Page, label: string, value: string) =>
+  page.getByRole("listitem").filter({ hasText: new RegExp(`^${label}\\s*${value}$`) });
+
+const alertWith = (page: Page, text: string) =>
+  page.getByRole("alert").filter({ hasText: text });
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+const editorField = (page: Page, label: string) => page.getByLabel(label, { exact: true });
+
+/** Opens an expense's details on this page's device and presses "Edit expense". */
+async function openEditor(
+  page: Page,
+  trip: CreatedSharedTrip,
+  expenseId: string
+): Promise<void> {
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await button(page, "Edit expense").click();
+  await expect(button(page, "Save changes")).toBeVisible();
+}
+
+/** Saves and waits for the editor to close. */
+async function saveChanges(page: Page): Promise<void> {
+  await button(page, "Save changes").click();
+  await expect(button(page, "Save changes")).toHaveCount(0);
+}
+
+/** Another device: a second browser context with its own storage. */
+async function otherDevice(
+  browser: Browser,
+  data: Parameters<typeof seedDevice>[1]
+): Promise<Page> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await seedDevice(page, data);
+  return page;
+}
+
+test("E2E-14: a departed share with a fraction stays when the amount changes", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, Y);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  await writeOldExpense(trip, Y, 1000, [
+    { amount: 333.33 },
+    { member: { id: alex.participantId, name: "Alex" }, amount: 333.33 },
+    { member: { id: blair.participantId, name: "Blair" }, amount: 333.34 },
+  ]);
+  const { id: expenseId } = await storedExpense(trip);
+  const database = await localDatabase();
+  try {
+    await database.expense.update({ where: { id: expenseId }, data: { evenSplit: true } });
+  } finally {
+    await database.$disconnect();
+  }
+  await removeMember(request, trip, alex);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Amount").fill("1200");
+  await saveChanges(page);
+
+  await expect(splitRow(page, "Alex", "333.33")).toHaveCount(1);
+  await expect(splitRow(page, "Trip creator", "433")).toHaveCount(1);
+  await expect(splitRow(page, "Blair", "433.67")).toHaveCount(1);
+});
+
+test("E2E-16: another member corrects the amount, category and date", async ({
+  page,
+  browser,
+  request,
+}) => {
+  const trip = await createTrip(request, U);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  await seedMember(page, trip, alex, U);
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+  await expect(page.getByRole("checkbox", { name: "Blair", exact: true })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Trip creator", exact: true }).uncheck();
+  await fillRecordForm(page, "30");
+  await button(page, "Save expense").click();
+  await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible();
+  const detailsPath = new URL(page.url()).pathname;
+
+  const blairPage = await otherDevice(browser, {
+    joinedTrips: [joinedEntry(trip, blair, "Blair", U)],
+  });
+  await blairPage.goto(detailsPath);
+  await button(blairPage, "Edit expense").click();
+  await editorField(blairPage, "Amount").fill("40");
+  await editorField(blairPage, "Category").selectOption("Transport");
+  await editorField(blairPage, "Date").fill("2026-03-02");
+  await saveChanges(blairPage);
+
+  const expectDetails = async () => {
+    await expect(blairPage.getByText("USD 40.00")).toBeVisible();
+    await expect(fieldRow(blairPage, "Category", "Transport")).toHaveCount(1);
+    await expect(fieldRow(blairPage, "Date", "2026-03-02")).toHaveCount(1);
+    await expect(blairPage.getByText("Last edited by Blair.")).toBeVisible();
+    await expect(splitRow(blairPage, "Alex", "20.00")).toHaveCount(1);
+    await expect(splitRow(blairPage, "Blair", "20.00")).toHaveCount(1);
+  };
+  const expectList = async () => {
+    await expect(listItems(blairPage)).toHaveCount(1);
+    for (const text of ["USD 40.00", "Transport", "2026-03-02"]) {
+      await expect(listItems(blairPage)).toContainText(text);
+    }
+  };
+  const expectBalance = () =>
+    expect(balanceLine(blairPage, "Blair owes Alex USD 20.00")).toBeVisible();
+
+  await expectDetails();
+  await blairPage.reload();
+  await expectDetails();
+
+  await blairPage.goto(`/trips/${trip.shareToken}/expenses`);
+  await expectList();
+  await blairPage.reload();
+  await expectList();
+
+  await blairPage.goto(`/trips/${trip.shareToken}/balances`);
+  await expectBalance();
+  await blairPage.reload();
+  await expectBalance();
+
+  await blairPage.context().close();
+});
+
+test("E2E-17: every field can change, and an unknown category stays offered", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, U);
+  const expenseId = await makeSplitExpense(request, trip, U, {
+    amount: 30,
+    category: "Souvenirs",
+    description: "Boat",
+    shares: [{ amount: 30 }],
+  });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+
+  await openEditor(page, trip, expenseId);
+  await expect(editorField(page, "Category")).toHaveValue("Souvenirs");
+  await editorField(page, "Date").fill("2026-04-01");
+  await expect(page.getByText("This date is outside your trip dates.")).toBeVisible();
+  await editorField(page, "Payment method").selectOption("Debit Card");
+  await editorField(page, "Location").fill("Hanoi");
+  await editorField(page, "Description (optional)").fill("");
+  await editorField(page, "Currency").selectOption("EUR");
+  await saveChanges(page);
+
+  await expect(page.getByText("EUR 30.00")).toBeVisible();
+  await expect(fieldRow(page, "Category", "Souvenirs")).toHaveCount(1);
+  await expect(fieldRow(page, "Payment method", "Debit Card")).toHaveCount(1);
+  await expect(fieldRow(page, "Location", "Hanoi")).toHaveCount(1);
+  await expect(page.getByText("No description entered.")).toBeVisible();
+});
+
+test("E2E-18: shares that no longer add up are refused", async ({ page, request }) => {
+  const trip = await createTrip(request, U);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  const expenseId = await makeSplitExpense(request, trip, U, {
+    amount: 30,
+    payer: alex,
+    shares: [
+      { member: alex, amount: 15 },
+      { member: blair, amount: 15 },
+    ],
+  });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Amount").fill("40");
+  await button(page, "Save changes").click();
+
+  await expect(page.getByText("The amounts must add up to the total.")).toBeVisible();
+  await expect(editorField(page, "Amount")).toHaveValue("40");
+  expect((await storedExpense(trip)).amount).toBe(30);
+});
+
+test("E2E-19: an edit refuses cents of yen", async ({ page, request }) => {
+  const trip = await createTrip(request, Y);
+  const expenseId = await makeExpense(request, trip, Y, { amount: 1000 });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Amount").fill("1000.50");
+  await button(page, "Save changes").click();
+
+  await expect(page.getByText("JPY amounts are whole numbers.")).toBeVisible();
+  expect(await storedExpense(trip)).toMatchObject({ amount: 1000, version: 0 });
+});
+
+/** USD 30 paid by Alex, split evenly with Blair, then Alex removed; this device is Blair's. */
+async function departedPayer(
+  page: Page,
+  request: APIRequestContext
+): Promise<{ trip: CreatedSharedTrip; expenseId: string }> {
+  const trip = await createTrip(request, U);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  const expenseId = await makeSplitExpense(request, trip, U, {
+    amount: 30,
+    payer: alex,
+    shares: [
+      { member: alex, amount: 15 },
+      { member: blair, amount: 15 },
+    ],
+    evenSplit: true,
+  });
+  await removeMember(request, trip, alex);
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, blair, "Blair", U)] });
+  return { trip, expenseId };
+}
+
+test("E2E-20: a payer who has left stays when only the category changes", async ({
+  page,
+  request,
+}) => {
+  const { trip, expenseId } = await departedPayer(page, request);
+
+  await openEditor(page, trip, expenseId);
+  await expect(editorField(page, "Payer").locator("option:checked")).toHaveText(
+    "Alex (left the trip)"
+  );
+  await editorField(page, "Category").selectOption("Shopping");
+  await saveChanges(page);
+
+  await expect(fieldRow(page, "Category", "Shopping")).toHaveCount(1);
+  await expect(fieldRow(page, "Payer", "Alex")).toHaveCount(1);
+  await expect(splitRow(page, "Alex", "15.00")).toHaveCount(1);
+  await expect(splitRow(page, "Blair", "15.00")).toHaveCount(1);
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(balanceLine(page, "Blair owes Alex USD 15.00")).toBeVisible();
+});
+
+test("E2E-21: a new amount leaves the departed share and payer alone", async ({
+  page,
+  request,
+}) => {
+  const { trip, expenseId } = await departedPayer(page, request);
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Amount").fill("40");
+  await saveChanges(page);
+
+  await expect(fieldRow(page, "Payer", "Alex")).toHaveCount(1);
+  await expect(splitRow(page, "Alex", "15.00")).toHaveCount(1);
+  await expect(splitRow(page, "Blair", "25.00")).toHaveCount(1);
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(balanceLine(page, "Blair owes Alex USD 25.00")).toBeVisible();
+});
+
+/** USD 30 paid by the creator, shared by Alex and Blair, then Alex removed. */
+async function departedSharer(
+  request: APIRequestContext
+): Promise<{
+  trip: CreatedSharedTrip;
+  expenseId: string;
+  alex: Participant;
+  blair: Participant;
+}> {
+  const trip = await createTrip(request, U);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  const expenseId = await makeSplitExpense(request, trip, U, {
+    amount: 30,
+    shares: [
+      { member: alex, amount: 15 },
+      { member: blair, amount: 15 },
+    ],
+  });
+  await removeMember(request, trip, alex);
+  return { trip, expenseId, alex, blair };
+}
+
+test("E2E-22: the currency cannot change under a departed share", async ({ page, request }) => {
+  const { trip, expenseId } = await departedSharer(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Currency").selectOption("EUR");
+  await button(page, "Save changes").click();
+
+  await expect(
+    page.getByText("The share of Alex stays at USD 15.00. The currency cannot change.")
+  ).toBeVisible();
+
+  await page.goto(`/trips/${trip.shareToken}/expenses`);
+  await expect(listItems(page)).toHaveCount(1);
+  await expect(listItems(page)).toContainText("USD 30.00");
+  await listItems(page).getByRole("link").click();
+  await expect(page.getByText("USD 30.00")).toBeVisible();
+  await expect(splitRow(page, "Alex", "15.00")).toHaveCount(1);
+  await expect(splitRow(page, "Blair", "15.00")).toHaveCount(1);
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(balanceLine(page, "Blair owes Trip creator USD 15.00")).toBeVisible();
+});
+
+test("E2E-23: the amount cannot go below the departed share, but can reach it", async ({
+  page,
+  request,
+}) => {
+  const { trip, expenseId } = await departedSharer(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Amount").fill("10.00");
+  await button(page, "Save changes").click();
+
+  await expect(
+    page.getByText(
+      "The share of Alex stays at USD 15.00. The amount cannot be less than USD 15.00."
+    )
+  ).toBeVisible();
+  expect((await storedExpense(trip)).amount).toBe(30);
+
+  await editorField(page, "Amount").fill("15.00");
+  await editorField(page, "Blair share").fill("0");
+  await saveChanges(page);
+
+  await expect(splitRow(page, "Alex", "15.00")).toHaveCount(1);
+  await expect(splitRow(page, "Blair", "0.00")).toHaveCount(1);
+});
+
+test("E2E-24: the server keeps a departed share", async ({ request }) => {
+  const { trip, expenseId, alex, blair } = await departedSharer(request);
+
+  const bodies = [
+    { currency: "EUR" },
+    {
+      amount: 10,
+      shares: [
+        { participantId: alex.participantId, amount: 15 },
+        { participantId: blair.participantId, amount: 0 },
+      ],
+    },
+  ];
+  for (const data of bodies) {
+    const response = await request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+      headers: asCreator(trip),
+      data,
+    });
+    expect(response.status()).toBe(409);
+    expect(((await response.json()) as { code: string }).code).toBe("members-changed");
+  }
+
+  const stored = await storedExpense(trip);
+  expect(stored).toMatchObject({ amount: 30, currency: "USD" });
+  expect(sharesByName(stored)).toEqual({ Alex: 15, Blair: 15 });
+});
+
+test("E2E-25: the second of two editors is told the expense changed", async ({
+  page,
+  browser,
+  request,
+}) => {
+  const trip = await createTrip(request, U);
+  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
+  const device = { createdTrips: [createdEntry(trip, U)] };
+  await seedDevice(page, device);
+  const second = await otherDevice(browser, device);
+  await openEditor(page, trip, expenseId);
+  await openEditor(second, trip, expenseId);
+
+  await editorField(page, "Amount").fill("40");
+  await page.getByRole("radio", { name: "Even" }).check();
+  await saveChanges(page);
+
+  await editorField(second, "Amount").fill("50");
+  await second.getByRole("radio", { name: "Even" }).check();
+  await button(second, "Save changes").click();
+
+  await expect(alertWith(second, "This expense has changed. Nothing was saved.")).toBeVisible();
+  await expect(button(second, "Save changes")).toHaveCount(0);
+  await expect(second.getByText("USD 40.00")).toBeVisible();
+  expect((await storedExpense(trip)).amount).toBe(40);
+
+  await second.context().close();
+});
+
+test("E2E-26: an edit whose reply was lost can be sent again", async ({ page, request }) => {
+  const trip = await createTrip(request, U);
+  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+  let patches = 0;
+  await page.route(
+    (url) => url.pathname === `/api/trips/${trip.id}/expenses/${expenseId}`,
+    async (route) => {
+      if (route.request().method() !== "PATCH" || patches++ > 0) {
+        await route.fallback();
+        return;
+      }
+      await route.fetch();
+      await route.abort();
+    }
+  );
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Location").fill("Orchard");
+  await button(page, "Save changes").click();
+
+  await expect(
+    alertWith(page, "Your change was not saved. Could not reach the server.")
+  ).toBeVisible();
+
+  await saveChanges(page);
+
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  await expect(fieldRow(page, "Location", "Orchard")).toHaveCount(1);
+  expect((await storedExpense(trip)).version).toBe(1);
+});
+
+test("E2E-27: an edit that cannot reach the server keeps what was typed", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, U);
+  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+  await page.route(
+    (url) => url.pathname === `/api/trips/${trip.id}/expenses/${expenseId}`,
+    async (route) => {
+      if (route.request().method() === "PATCH") await route.abort();
+      else await route.fallback();
+    }
+  );
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Location").fill("Orchard");
+  await button(page, "Save changes").click();
+
+  await expect(
+    alertWith(page, "Your change was not saved. Could not reach the server.")
+  ).toBeVisible();
+  await expect(editorField(page, "Location")).toHaveValue("Orchard");
+  expect((await storedExpense(trip)).location).toBe("Bugis");
+});
+
+test("E2E-28 [guard]: someone who is not a member cannot edit an expense", async ({
+  request,
+}) => {
+  const trip = await createTrip(request, U);
+  const blair = await join(request, trip, "Blair");
+  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
+  await removeMember(request, trip, blair);
+  const before = await storedExpense(trip);
+
+  const callers: Record<string, string>[] = [{}, asMember(blair)];
+  for (const headers of callers) {
+    const response = await request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+      headers,
+      data: { category: "Transport" },
+    });
+    expect(response.status()).toBe(403);
+    expect(((await response.json()) as { code: string }).code).toBe("not-a-member");
+  }
+
+  expect(await storedExpense(trip)).toEqual(before);
+});
+
+test("E2E-29: the server applies each rule to a partial edit", async ({ request }) => {
+  const trip = await createTrip(request, U);
+  const alex = await join(request, trip, "Alex");
+  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
+  const patch = (headers: Record<string, string>, data: Record<string, unknown>) =>
+    request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, { headers, data });
+
+  const edited = await patch(asMember(alex), { category: "Transport" });
+  expect(edited.status()).toBe(200);
+  expect(await edited.json()).toMatchObject({
+    expense: { category: "Transport", editedByName: "Alex", version: 1 },
+  });
+
+  const unbalanced = await patch(asCreator(trip), { amount: 40 });
+  expect(unbalanced.status()).toBe(400);
+  expect(await unbalanced.json()).toEqual({ error: "Invalid expense data." });
+
+  const tooLarge = await patch(asCreator(trip), { amount: 1000000000 });
+  expect(tooLarge.status()).toBe(400);
+  expect(((await tooLarge.json()) as { code: string }).code).toBe("expense-amount-too-large");
+
+  expect(await storedExpense(trip)).toMatchObject({ amount: 30, category: "Transport" });
+});
+
+test("E2E-30: a category edit leaves a fraction record's money as it was", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, Y);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  await writeOldExpense(trip, Y, 1000, [
+    { amount: 333.33 },
+    { member: { id: alex.participantId, name: "Alex" }, amount: 333.33 },
+    { member: { id: blair.participantId, name: "Blair" }, amount: 333.34 },
+  ]);
+  const { id: expenseId } = await storedExpense(trip);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Category").selectOption("Shopping");
+  await saveChanges(page);
+
+  await expect(fieldRow(page, "Category", "Shopping")).toHaveCount(1);
+  await expect(splitRow(page, "Trip creator", "333.33")).toHaveCount(1);
+  await expect(splitRow(page, "Alex", "333.33")).toHaveCount(1);
+  await expect(splitRow(page, "Blair", "333.34")).toHaveCount(1);
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(balanceLine(page, "Alex owes Trip creator JPY 333.33")).toBeVisible();
+  await expect(balanceLine(page, "Blair owes Trip creator JPY 333.34")).toBeVisible();
+});
+
+test("E2E-31: an old record moves to whole units only when its money changes", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, Y);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  const rate = await request.put(`/api/trips/${trip.id}/exchange-rates`, {
+    headers: asCreator(trip),
+    data: { currency: "USD", rate: 150 },
+  });
+  expect(rate.status()).toBe(200);
+  await writeOldExpense(trip, { ...Y, currency: "USD" }, 10, [
+    { amount: 3.34 },
+    { member: { id: alex.participantId, name: "Alex" }, amount: 3.33 },
+    { member: { id: blair.participantId, name: "Blair" }, amount: 3.33 },
+  ]);
+  const { id: expenseId } = await storedExpense(trip);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
+  const expectLines = async (alexOwes: string, blairOwes: string) => {
+    await page.goto(`/trips/${trip.shareToken}/balances`);
+    await expect(balanceLine(page, `Alex owes Trip creator JPY ${alexOwes}`)).toBeVisible();
+    await expect(balanceLine(page, `Blair owes Trip creator JPY ${blairOwes}`)).toBeVisible();
+  };
+
+  await expectLines("499.50", "499.50");
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Category").selectOption("Shopping");
+  await saveChanges(page);
+  await expectLines("499.50", "499.50");
+
+  await openEditor(page, trip, expenseId);
+  await editorField(page, "Amount").fill("10");
+  await editorField(page, "Currency").selectOption("JPY");
+  await page.getByRole("radio", { name: "Even" }).check();
+  await saveChanges(page);
+
+  await expect(splitRow(page, "Trip creator", "3")).toHaveCount(1);
+  await expect(splitRow(page, "Alex", "3")).toHaveCount(1);
+  await expect(splitRow(page, "Blair", "4")).toHaveCount(1);
+  await expectLines("3", "4");
 });

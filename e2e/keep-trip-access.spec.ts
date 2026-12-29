@@ -865,7 +865,7 @@ test("E2E-21: a removed member is told on the new-expense and expense screens, o
   await page.goto(`/trips/${second.trip.shareToken}/expenses/${expenseId}`);
 
   await expectRemoved(page, "Expense details");
-  await expect(page.getByRole("button", { name: "Edit split" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit expense" })).toHaveCount(0);
   await expect(page.getByText(/1200/)).toHaveCount(0);
   expect(await storedJoined(page)).toHaveLength(0);
 });
@@ -889,16 +889,16 @@ test("E2E-22: a member removed while editing a split is told, and the split is u
   };
 
   await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
-  await page.getByRole("button", { name: "Edit split" }).click();
+  await page.getByRole("button", { name: "Edit expense" }).click();
   // A split that would differ from the stored one if it were saved.
   await page.getByRole("radio", { name: "Even" }).check();
   await removeFromTrip(request, trip, alex);
   const before = await readShares();
 
-  await page.getByRole("button", { name: "Save split" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
 
   await expectRemoved(page, "Expense details");
-  await expect(page.getByRole("button", { name: "Save split" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
   expect(await storedJoined(page)).toHaveLength(0);
   expect(await readShares()).toEqual(before);
 });

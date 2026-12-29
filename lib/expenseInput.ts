@@ -1,7 +1,11 @@
 // Server only: the fields of an expense request body.
 import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
 import { readAmount, readDate, readText } from "@/lib/requestBody";
-import { TRIP_CREATOR_ID, type ShareInput } from "@/lib/sharedExpenses";
+import {
+  TRIP_CREATOR_ID,
+  sameMoney,
+  type ShareInput,
+} from "@/lib/sharedExpenses";
 
 export interface ExpenseInput {
   amount: number;
@@ -110,4 +114,18 @@ export function parseExpenseInput(
       evenSplit,
     },
   };
+}
+
+/** Whether both say the same in every field. */
+export function sameExpenseInput(a: ExpenseInput, b: ExpenseInput): boolean {
+  return (
+    sameMoney(a, b) &&
+    a.category === b.category &&
+    a.date.getTime() === b.date.getTime() &&
+    a.paymentMethod === b.paymentMethod &&
+    a.location === b.location &&
+    a.description.trim() === b.description.trim() &&
+    a.payerParticipantId === b.payerParticipantId &&
+    a.evenSplit === b.evenSplit
+  );
 }
