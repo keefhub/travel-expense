@@ -42,6 +42,14 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T02:58:25.531Z | gate | 4 | - | - | pass | - | - | - |
 | 2026-12-29T02:59:01.654Z | dispatch | 4 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/5550/352967/98819 | 35.3s |
 | 2026-12-29T02:59:01.844Z | commit | 4 | - | 2 | committed | - | - | - |
+| 2026-12-29T03:01:00.511Z | dispatch | - | feature-review | 2 | fail | claude-sonnet-5-6 | 10/11933/347232/157437 | 78.9s |
+| 2026-12-29T03:01:00.513Z | stop | - | - | - | feature-review-failed | - | - | - |
+| 2026-12-29T03:03:47.308Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 14/4364/383983/68119 | 31.2s |
+| 2026-12-29T03:05:28.586Z | dispatch | 5 | implement | 1 | done | claude-sonnet-5-6 | 8/1754/144875/33671 | 98.5s |
+| 2026-12-29T03:06:54.935Z | gate | 5 | - | - | pass | - | - | - |
+| 2026-12-29T03:07:10.972Z | dispatch | 5 | risk-review | 1 | pass | claude-sonnet-5-6 | 8/2284/77839/30908 | 15.3s |
+| 2026-12-29T03:07:11.127Z | commit | 5 | - | 1 | committed | - | - | - |
+| 2026-12-29T03:07:51.680Z | completion | 5 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -51,6 +59,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2 | 1 | committed |
 | 3 | 1 | committed |
 | 4 | 2 | committed |
+| 5 | 1 | committed |
+
+Stops: feature-review-failed
 
 ## Decisions and deviations
 
@@ -87,9 +98,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 
 ## Totals
 
-- Events: 36
-- Wall time: 1h 34m 31s (first to last event)
+- Events: 44
+- Wall time: 1h 43m 21s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 336 | 251442 | 11019430 | 1846302 |
+| claude-sonnet-5-6 | 376 | 271777 | 11973359 | 2136437 |

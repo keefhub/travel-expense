@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import JoinedTripSummary from "@/components/JoinedTripSummary";
 import TripLoadState from "@/components/TripLoadState";
@@ -8,7 +8,7 @@ import type { JoinedTrip, SharedTripSummary } from "@/lib/types";
 import { getJoinedTrips, getSharedTripLink } from "@/lib/storage";
 import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
 import { resolveViewer } from "@/lib/membership";
-import type { SharedTripState } from "@/hooks/useSharedTrip";
+import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
 import { TRIP_ERRORS } from "@/lib/tripErrors";
 
 type ViewState =
@@ -27,14 +27,8 @@ export default function JoinTrip({ token }: { token: string }) {
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
   const inFlightRef = useRef(false);
-  // Bumped by "Retry". Only the newest look-up of the link may change the screen.
-  const [attempt, setAttempt] = useState(0);
-  const latestRef = useRef(0);
-
-  useEffect(() => {
-    async function resolveLink() {
-      const current = ++latestRef.current;
-
+  const resolveLink = useCallback(
+    async (isNewest: () => boolean) => {
       // A device that already holds this trip is sent to it, never joined again.
       const viewer = resolveViewer(token);
       if (viewer !== null) {
@@ -43,7 +37,7 @@ export default function JoinTrip({ token }: { token: string }) {
       }
 
       const result = await resolveTripByToken(token);
-      if (current !== latestRef.current) return;
+      if (!isNewest()) return;
 
       if (!result.ok) {
         const { kind } = result.failure;
@@ -68,13 +62,10 @@ export default function JoinTrip({ token }: { token: string }) {
       }
 
       setView({ status: "ready", trip });
-    }
-
-    void resolveLink();
-    return () => {
-      latestRef.current += 1;
-    };
-  }, [token, router, attempt]);
+    },
+    [token, router]
+  );
+  const { reload } = useNewestRead(resolveLink);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -129,7 +120,7 @@ export default function JoinTrip({ token }: { token: string }) {
       <TripLoadState
         heading="Join a trip"
         state={view}
-        onRetry={() => setAttempt((count) => count + 1)}
+        onRetry={reload}
       />
     );
   }

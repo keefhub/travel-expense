@@ -7,13 +7,13 @@ import {
   resolveViewer,
   type TripViewer,
 } from "@/lib/membership";
-import { leavesTrip } from "@/lib/tripErrors";
+import { leavesTrip, type TripExit } from "@/lib/tripErrors";
 import type { TripFailure, TripResult } from "@/lib/tripApi";
 
 export type SharedTripState<T> =
   | { status: "loading" }
   | { status: "failed"; kind: TripFailure["kind"] }
-  | { status: "out"; reason: "removed" | "deleted" }
+  | { status: "out"; reason: TripExit }
   | { status: "ready"; viewer: TripViewer; data: T };
 
 // What a confirmed refusal does to the screen, or null when the failure says
@@ -75,8 +75,9 @@ function useTokenState<T>(token: string) {
 }
 
 // Runs `read` at first, when it changes and on reload. `isNewest` turns false
-// once a later read, or `overtake`, has made this one's answer stale.
-function useNewestRead(
+// once a later read, or `overtake`, has made this one's answer stale. `read` must
+// be stable.
+export function useNewestRead(
   read: (isNewest: () => boolean) => Promise<void>
 ): { reload(): void; overtake(): void } {
   // Bumped to read again.
