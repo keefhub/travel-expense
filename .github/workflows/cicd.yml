@@ -1,0 +1,143 @@
+# From the agents-assemble ci-cd blueprint, adapted to this repository. Edit it here; do not run the blueprint again.
+name: CI
+
+# Checks only: this workflow uses no secret and never deploys or touches a real database.
+# Vercel deploys through its own Git integration; vercel.json limits that to master.
+on:
+  push:
+    branches: ["master"]
+  pull_request:
+    branches: ["master"]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the older run. Every commit on master is checked to the end.
+concurrency:
+  group: cicd-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+# A throwaway Postgres inside each job that needs one. prisma generate also requires a value to be set.
+env:
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
+
+jobs:
+  verify:
+    name: Lint, types and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      # next build also type-checks, and it first generates the route types that a bare tsc needs.
+      - run: npm run build
+
+  migrations:
+    name: Validate migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: &postgres
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          # The Neon driver sends the password up front, which only works with plain password authentication.
+          POSTGRES_HOST_AUTH_METHOD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # a pull request is checked out as a merge commit; its first parent is the target branch
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      # A merged migration may already have run on the real database, so an edit to it would never be applied.
+      - name: Merged migrations are unchanged and new ones come last
+        if: github.event_name == 'pull_request'
+        run: |
+          changed="$(git diff --no-renames --name-only --diff-filter=MDT HEAD^1 HEAD -- 'prisma/migrations/*.sql')"
+          if [ -n "$changed" ]; then
+            echo "::error::These migrations are already merged and must not be edited, renamed or deleted; add a new one instead: ${changed//$'\n'/, }"
+            exit 1
+          fi
+          last="$(git ls-tree -r --name-only HEAD^1 -- prisma/migrations | sed -nE 's#^prisma/migrations/([0-9]{14})_.*#\1#p' | sort | tail -n 1)"
+          added="$(git diff --no-renames --name-only --diff-filter=A HEAD^1 HEAD -- 'prisma/migrations/*.sql')"
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            name="${file#prisma/migrations/}"
+            if [ -n "$last" ] && [[ ! "${name:0:14}" > "$last" ]]; then
+              echo "::error file=$file::$name must have a later timestamp than the newest merged migration ($last)."
+              exit 1
+            fi
+          done <<< "$added"
+
+      - run: npm ci
+      - name: Apply every migration to an empty database
+        run: npx prisma migrate deploy
+      - name: The result matches schema.prisma
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services: *postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx prisma migrate deploy
+      - name: npx playwright test
+        run: NODE_OPTIONS="--import $GITHUB_WORKSPACE/.github/cicd/local-postgres.mjs" npx playwright test
+
+  policy:
+    name: Repository policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node .github/cicd/policy.mjs
+
+  gate:
+    name: CI passed
+    needs: [verify, migrations, e2e, policy]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # always() matters: GitHub counts a skipped required check as passed, so this job must run and fail.
+      - name: Every check succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null || { echo "::error::At least one check did not succeed."; exit 1; }

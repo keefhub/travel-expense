@@ -61,6 +61,19 @@ npm start       # next start
 
 There is no separate `typecheck` script; `npm run build` is what catches type errors.
 
+### CI and deploys
+
+- **CI** ([.github/workflows/cicd.yml](.github/workflows/cicd.yml)) runs on pull requests into `master` and on
+  pushes to `master`: lint, build (which type-checks), migrations against an empty Postgres, the full
+  Playwright suite, and a leaked-secret check. `CI passed` is the one check to require. It uses no secret and
+  never deploys. A separate security scan only reports.
+- **Playwright in CI** uses a throwaway Postgres. `.github/cicd/local-postgres.mjs` lets the Neon driver reach
+  it without any change to `lib/db.ts`.
+- **Deploys** come from Vercel's Git integration, limited by [vercel.json](vercel.json): only `master` deploys,
+  and a change that touches only docs, tests or agent files is skipped. Other branches get no preview.
+- **Production migrations are still applied by hand** (`npx prisma migrate deploy`), before the code that
+  needs them is merged. Neither CI nor `npm run build` runs them.
+
 ## 4. Current file layout
 
 ```
@@ -344,8 +357,11 @@ instead of throwing.
 Full rules live in [CLAUDE.md](CLAUDE.md) — this is a summary, not a replacement.
 
 - Build order is **not** file order. It is: 012 → 004 → 010 → 015 → 001 → 002 → 003 → 005 → 006 →
-  011 → 007 → 008 → 009 → 013 → 014 → 016 → 017 → 018 → 019 → 020 → 021 → 022 → 023 → 024 → 025 →
-  026 → 027 → 028 → 029 → 030 → 031. See the table in CLAUDE.md for why. 016 begins the v2
+  011 → 007 → 008 → 009 → 013 → 014 → 016 → 017 → 018 → 019 → 020 → 021 → 022 → safety batch →
+  shared foundations → 023 → 026 → two new features (shared expense list/edit/delete; settlement
+  history and undo) → 024 → 025 → 027 → 028 → 029 → 030 → 031. The order after 022 was amended on
+  2026-12-29: see [doc/requirements/2026-12-29-build-order-amendment.md](doc/requirements/2026-12-29-build-order-amendment.md).
+  See the table in CLAUDE.md for why. 016 begins the v2
   shared-trip initiative (see [doc/requirements/2026-09-13-shared-trip-expense-tracking.md](doc/requirements/2026-09-13-shared-trip-expense-tracking.md)),
   and 022 completes it. 023 begins the retire-v1 initiative (see
   [doc/requirements/2026-09-20-retire-v1-local-trips.md](doc/requirements/2026-09-20-retire-v1-local-trips.md)),

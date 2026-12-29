@@ -1,0 +1,23 @@
+# From the agents-assemble ci-cd blueprint, adapted to this repository. Edit it here; do not run the blueprint again.
+# One pull request a week for packages and one for the pinned actions, into master. Major versions are left to you.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: "master"
+    schedule:
+      interval: weekly
+    groups:
+      packages:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: "master"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

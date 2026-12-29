@@ -101,6 +101,9 @@ that already has `joinedTrips` entries from earlier v2 use rather than clobberin
 
 ## Slices (approved)
 
+> **Amended 2026-12-29:** the build positions below are superseded by
+> [2026-12-29-build-order-amendment.md](2026-12-29-build-order-amendment.md). The slices themselves stand.
+
 | # | Title | User goal | Est. scenarios | Depends on | Build position |
 |---|---|---|---|---|---|
 | 023 | Create a Trip as a Shared Trip | As a user, my very first trip is created directly on the server with a share link available immediately, so I never need a local-only trip | ~5–6 | none | 1st — the new entry point everything else assumes |
