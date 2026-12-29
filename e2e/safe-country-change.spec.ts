@@ -438,3 +438,94 @@ test("E2E-18: a second choice after Cancel is asked for its own currencies", asy
   expect(await stored(page, KEYS.trip)).toStrictEqual(U);
   expect(await stored(page, KEYS.rates)).toStrictEqual(R);
 });
+
+const REFUSED_RATE =
+  "The trip currency has changed, so this rate was not saved. Reload the page to enter a rate for the new currency.";
+
+const expenseIn = (currency: string) => [
+  {
+    id: "x-other",
+    amount: 20,
+    currency,
+    category: "Food",
+    date: "2026-01-02",
+    paymentMethod: "Cash",
+    location: "Paris",
+  },
+];
+
+const saveRateButton = (page: Page) =>
+  page.getByRole("button", { name: "Save exchange rate" });
+const refusedRate = (page: Page) => page.getByRole("alert").filter({ hasText: REFUSED_RATE });
+const rateSaved = (page: Page) => page.getByText("Exchange rate saved.");
+
+// Opens /settings with one 20-unit expense and no saved rate; answers the rate field.
+async function openRateForm(page: Page, trip: typeof U_NO_BUDGET, expenseCurrency: string) {
+  await seedOnce(page, { [KEYS.trip]: trip, [KEYS.expenses]: expenseIn(expenseCurrency) });
+  await page.goto("/settings");
+  const field = page.getByLabel(`Rate (1 ${expenseCurrency} = ? ${trip.currency})`);
+  await expect(field).toBeVisible();
+  return field;
+}
+
+test("E2E-19: a rate typed before the currency changed elsewhere is refused", async ({
+  page,
+  context,
+}) => {
+  const rate = await openRateForm(page, U_NO_BUDGET, "EUR");
+  await rate.fill("1.10");
+
+  const other = await context.newPage();
+  await other.goto("/trip/edit");
+  await expect(country(other)).toHaveValue("United States");
+  await chooseAndSave(other, "Japan");
+  await confirmButton(other).click();
+  await expect(other).toHaveURL("/");
+
+  await saveRateButton(page).click();
+
+  await expect(refusedRate(page)).toBeVisible();
+  await expect(rateSaved(page)).toHaveCount(0);
+  await expect(rate).toHaveValue("1.10");
+  expect(await stored(page, KEYS.rates)).toStrictEqual([]);
+});
+
+test("E2E-20 [guard]: a same-currency change elsewhere does not refuse the rate", async ({
+  page,
+}) => {
+  const france = { destinationCountry: "France", currency: "EUR", ...DATES };
+  const rate = await openRateForm(page, france, "USD");
+  await writeStored(page, KEYS.trip, { ...france, destinationCountry: "Germany" });
+
+  await rate.fill("0.9");
+  await saveRateButton(page).click();
+
+  await expect(rateSaved(page)).toBeVisible();
+  expect(await stored(page, KEYS.rates)).toStrictEqual([{ currency: "USD", rate: 0.9 }]);
+});
+
+test("E2E-21: a rate is refused when the saved trip is gone", async ({ page }) => {
+  const rate = await openRateForm(page, U_NO_BUDGET, "EUR");
+  await page.evaluate((key) => window.localStorage.removeItem(key), KEYS.trip);
+
+  await rate.fill("1.10");
+  await saveRateButton(page).click();
+
+  await expect(refusedRate(page)).toBeVisible();
+  await expect(rateSaved(page)).toHaveCount(0);
+  expect((await stored(page, KEYS.rates)) ?? []).toStrictEqual([]);
+});
+
+test("E2E-22 [guard]: broken storage shows the storage sentence, not the refused rate", async ({
+  page,
+}) => {
+  const rate = await openRateForm(page, U_NO_BUDGET, "EUR");
+  await breakWrites(page, null);
+
+  await rate.fill("1.10");
+  await saveRateButton(page).click();
+
+  await expect(storageError(page)).toBeVisible();
+  await expect(refusedRate(page)).toHaveCount(0);
+  await expect(rateSaved(page)).toHaveCount(0);
+});
