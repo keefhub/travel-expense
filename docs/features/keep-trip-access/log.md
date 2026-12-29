@@ -50,6 +50,14 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T03:07:10.972Z | dispatch | 5 | risk-review | 1 | pass | claude-sonnet-5-6 | 8/2284/77839/30908 | 15.3s |
 | 2026-12-29T03:07:11.127Z | commit | 5 | - | 1 | committed | - | - | - |
 | 2026-12-29T03:07:51.680Z | completion | 5 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T03:09:16.351Z | dispatch | - | feature-review | 3 | fail | claude-sonnet-5-6 | 10/12870/391461/182774 | 83.9s |
+| 2026-12-29T03:09:16.353Z | completion | 5 | - | - | review-fix | - | - | - |
+| 2026-12-29T03:10:59.149Z | dispatch | 5 | fix | 2 | done | claude-sonnet-5-6 | 8/2966/147970/37428 | 101.9s |
+| 2026-12-29T03:12:18.652Z | gate | 5 | - | - | pass | - | - | - |
+| 2026-12-29T03:12:45.037Z | dispatch | 5 | risk-review | 2 | pass | claude-sonnet-5-6 | 12/3788/164926/47383 | 25.7s |
+| 2026-12-29T03:12:45.213Z | commit | 5 | - | 2 | committed | - | - | - |
+| 2026-12-29T03:14:51.877Z | dispatch | - | feature-review | 4 | pass | claude-sonnet-5-6 | 12/13590/570385/182288 | 88.7s |
+| 2026-12-29T03:14:51.882Z | completion | 5 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -59,7 +67,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2 | 1 | committed |
 | 3 | 1 | committed |
 | 4 | 2 | committed |
-| 5 | 1 | committed |
+| 5 | 2 | committed |
 
 Stops: feature-review-failed
 
@@ -96,11 +104,24 @@ Stops: feature-review-failed
 - Deviation (fix a2): I left the review note on `lib/membership.ts` unfixed: `loadMembership` still saves the summary before the hook checks that the read is the newest. The Contract says `loadMembership` saves on success, and the reviewer found no wrong result today because no route changes a shared trip's summary.
 - Deviation (fix a2): Some edited files are outside Step 4's file list (the hook, `lib/tripErrors.ts` and four components) because the review findings are about code from Steps 2 and 3.
 
+### Step 5
+
+- Decision (fix a2): [auto] `useNewestRead` is exported from `hooks/useSharedTrip.ts`, where it already lived, rather than moved to a new file.
+- Decision (fix a2): [auto] `JoinTrip` wraps its link look-up in `useCallback` on `token` and `router`, and passes the hook's `reload` to the Retry button.
+- Deviation (fix a2): The fix changes `hooks/useSharedTrip.ts`, which Step 5 does not list, because the review finding asks for that hook to be shared.
+- Deviation (fix a2): The note-level finding was not fixed: in `components/ManageParticipants.tsx`, a late removal reply can still close another person's confirm dialog. Fixing it would change behaviour, and it did not block the review.
+
 ## Totals
 
-- Events: 44
-- Wall time: 1h 43m 21s (first to last event)
+- Events: 52
+- Wall time: 1h 50m 21s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 376 | 271777 | 11973359 | 2136437 |
+| claude-sonnet-5-6 | 418 | 304991 | 13248101 | 2586310 |
+
+## Completion
+
+### Completion of keep-trip-access
+
+The slice was re-verified after thermos fix Q1 (step 5).
