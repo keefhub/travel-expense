@@ -23,7 +23,7 @@ Reviewed: the branch after the round 1 fixes. The bug review passed; it lists no
 
 | Id | Finding | Class | Reason | Outcome |
 | --- | --- | --- | --- | --- |
-| B4 | `components/TripSetupForm.tsx`: after "A trip was already set up in another tab" the form can only be left by reloading | blocking | A failure state with no way out | open |
+| B4 | `components/TripSetupForm.tsx`: after "A trip was already set up in another tab" the form can only be left by reloading | blocking | A failure state with no way out | fixed in 900f65e |
 | W1 | `e2e/*.spec.ts`: the seeding and API helpers are repeated in the specs this branch adds | blocking, raised by the quality review | Waived by the orchestrator: every older spec in this repository keeps its helpers in the file, nothing in the app is affected, and changing locked tests carries more risk than the repetition. A shared helper file is a good follow-up | waived, for the owner to see |
 | - | `components/SharedExpenseForm.tsx`, `components/ManageParticipants.tsx`: when someone was removed meanwhile, the failure says "Could not reach the server" | note | Unchanged from before this goal; nothing wrong is stored | note |
 | - | An expense that already holds two shares for one departed person cannot be re-split, and the message is misleading | note | Old data only (D11 of `record-shared-money-once`) | note |
