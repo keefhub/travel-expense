@@ -1,12 +1,23 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type Page,
+} from "@playwright/test";
+import { localDatabase } from "./support/database";
 import {
   STORAGE_KEYS,
   addExpense,
   asCreator,
   asMember,
   createTrip,
+  createdEntry,
   join,
+  joinedEntry,
+  linkOf,
   removeMember,
+  seedDevice,
   storedJoined,
   summaryOf,
   type CreatedSharedTrip,
@@ -197,4 +208,332 @@ test("E2E-14: a new member sees the creator's change, and the device keeps the s
   expect(entry.trip, STORAGE_KEYS.joinedTrips).toStrictEqual(
     summaryOf(trip, { ...T, endDate: "2027-03-08" })
   );
+});
+
+const UNREACHED = "Could not reach the server. Check your connection and try again.";
+const NOT_SAVED = `The trip details could not be saved. ${UNREACHED}`;
+const CURRENCY_HEADING = "Change the trip currency?";
+
+const endDateField = (page: Page) => page.getByLabel("End date");
+const budgetField = (page: Page) => page.getByLabel("Budget (optional)");
+const countryField = (page: Page) => page.getByLabel("Destination country");
+const settingsHeading = (page: Page) => page.getByRole("heading", { name: "Trip settings" });
+const saveButton = (page: Page) => page.getByRole("button", { name: "Save changes" });
+const changeButton = (page: Page) => page.getByRole("button", { name: "Change currency" });
+const alertWith = (page: Page, text: string) =>
+  page.getByRole("alert").filter({ hasText: text });
+
+/** Mei's device, on the edit screen of the trip, with the form loaded. */
+async function openEdit(page: Page, trip: CreatedSharedTrip) {
+  await seedDevice(page, { createdTrips: [createdEntry(trip, T)] });
+  await page.goto(`/trips/${trip.shareToken}/edit`);
+  await expect(settingsHeading(page)).toBeVisible();
+  await expect(endDateField(page)).toHaveValue(T.endDate);
+}
+
+/** A second device, holding the trip as the member Sam. */
+async function samsDevice(browser: Browser, trip: CreatedSharedTrip): Promise<Page> {
+  const context = await browser.newContext();
+  const sam = await join(context.request, trip, "Sam");
+  const page = await context.newPage();
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, sam, "Sam", T)] });
+  return page;
+}
+
+/** Fails every request of one method to the trip itself, until the returned call. */
+async function abortTrip(page: Page, trip: CreatedSharedTrip, method: "GET" | "PATCH") {
+  const url = `**/api/trips/${trip.id}`;
+  await page.route(url, (route) =>
+    route.request().method() === method ? route.abort() : route.fallback()
+  );
+  return () => page.unroute(url);
+}
+
+async function details(request: APIRequestContext, trip: CreatedSharedTrip) {
+  const reply = await send(request, "GET", trip, asCreator(trip));
+  expect(reply.status).toBe(200);
+  return reply.body;
+}
+
+async function saveUsdRate(request: APIRequestContext, trip: CreatedSharedTrip) {
+  const response = await request.put(`/api/trips/${trip.id}/exchange-rates`, {
+    headers: asCreator(trip),
+    data: { currency: "USD", rate: 150 },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function storedRates(trip: CreatedSharedTrip) {
+  const database = await localDatabase();
+  try {
+    return await database.exchangeRate.findMany({
+      where: { tripId: trip.id },
+      select: { currency: true, rate: true },
+    });
+  } finally {
+    await database.$disconnect();
+  }
+}
+
+test("E2E-01: the creator changes the dates and budget, and a member sees it", async ({
+  page,
+  browser,
+  request,
+}) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const sam = await samsDevice(browser, trip);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, T)] });
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  await page.getByRole("link", { name: "Edit trip details" }).click();
+  await expect(endDateField(page)).toHaveValue(T.endDate);
+  await endDateField(page).fill("2027-03-08");
+  await budgetField(page).fill("200000");
+  await saveButton(page).click();
+
+  const shows = async (device: Page) => {
+    await expect(device).toHaveURL(new RegExp(`/trips/${trip.shareToken}$`));
+    await expect(device.getByText("2027-03-01 to 2027-03-08")).toBeVisible();
+    await expect(device.getByText("8 days", { exact: true })).toBeVisible();
+    await expect(device.getByText("Budget: JPY 200000")).toBeVisible();
+    await expect(device.getByText("Details last edited by Mei.")).toBeVisible();
+  };
+  await shows(page);
+  await sam.goto(`/trips/${trip.shareToken}`);
+  await shows(sam);
+  await sam.context().close();
+});
+
+test("E2E-02: an invalid value is refused on the edit screen", async ({ page, request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const before = await details(request, trip);
+  const patches: string[] = [];
+  page.on("request", (sent) => {
+    if (sent.method() === "PATCH") patches.push(sent.url());
+  });
+  await openEdit(page, trip);
+
+  await endDateField(page).fill("2027-02-28");
+  await saveButton(page).click();
+  await expect(page.getByText("End date cannot be earlier than the start date.")).toBeVisible();
+  await expect(endDateField(page)).toHaveValue("2027-02-28");
+
+  await endDateField(page).fill("2027-03-05");
+  await budgetField(page).fill("0");
+  await saveButton(page).click();
+  await expect(page.getByText("Enter a budget greater than 0.")).toBeVisible();
+  await expect(budgetField(page)).toHaveValue("0");
+
+  expect(patches).toStrictEqual([]);
+  expect(await details(request, trip)).toStrictEqual(before);
+});
+
+test("E2E-04: a member cannot change the trip details", async ({ browser, request }) => {
+  const trip = await createTrip(request, { ...T_WITH_MEI, budget: 1000 });
+  const sam = await samsDevice(browser, trip);
+
+  await sam.goto(`/trips/${trip.shareToken}`);
+  await expect(sam.getByRole("heading", { name: "Japan" })).toBeVisible();
+  await expect(sam.getByText("2027-03-01 to 2027-03-05")).toBeVisible();
+  await expect(sam.getByText("Budget: JPY 1000")).toBeVisible();
+  await expect(sam.getByRole("link", { name: "Edit trip details" })).toHaveCount(0);
+
+  await sam.goto(`/trips/${trip.shareToken}/edit`);
+  // A member is sent to "/", which shows their only trip at its own address.
+  await expect(sam).toHaveURL(new RegExp(`/trips/${trip.shareToken}$`));
+  await expect(sam.getByText("Joined as Sam.")).toBeVisible();
+  await expect(settingsHeading(sam)).toHaveCount(0);
+  await sam.context().close();
+});
+
+test("E2E-05: the creator changes the currency before any expense", async ({
+  page,
+  browser,
+  request,
+}) => {
+  const trip = await createTrip(request, { ...T_WITH_MEI, budget: 200000 });
+  const sam = await samsDevice(browser, trip);
+  await saveUsdRate(request, trip);
+  const before = await details(request, trip);
+  await openEdit(page, trip);
+  await expect(budgetField(page)).toHaveValue("200000");
+
+  await countryField(page).selectOption("Singapore");
+  await expect(budgetField(page)).toHaveValue("");
+  await saveButton(page).click();
+  await expect(page.getByRole("heading", { name: CURRENCY_HEADING })).toBeVisible();
+  await expect(page.getByText("Your trip currency will change from JPY to SGD.")).toBeVisible();
+  await expect(
+    page.getByText(
+      "The trip's saved exchange rates will be cleared for everyone, and the old budget will not carry over."
+    )
+  ).toBeVisible();
+  await expect(
+    page.getByText("Expenses you have already recorded keep their own currency.")
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(saveButton(page)).toBeVisible();
+  expect(await details(request, trip)).toStrictEqual(before);
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
+
+  await saveButton(page).click();
+  const lift = await abortTrip(page, trip, "PATCH");
+  await changeButton(page).click();
+  await expect(alertWith(page, NOT_SAVED)).toBeVisible();
+  await expect(page.getByRole("heading", { name: CURRENCY_HEADING })).toBeVisible();
+  await expect(changeButton(page)).toBeEnabled();
+
+  await lift();
+  await changeButton(page).click();
+  await expect(page).toHaveURL(new RegExp(`/trips/${trip.shareToken}$`));
+  await sam.goto(`/trips/${trip.shareToken}`);
+  for (const device of [page, sam]) {
+    await expect(device.getByRole("heading", { name: "Singapore" })).toBeVisible();
+    await expect(device.getByText("Currency: SGD")).toBeVisible();
+    await expect(device.getByText("Budget:")).toHaveCount(0);
+  }
+  expect(await storedRates(trip)).toStrictEqual([]);
+  await sam.context().close();
+});
+
+test("E2E-06: the trip currency is fixed once an expense exists", async ({ page, request }) => {
+  const trip = await createTrip(request, { ...T_WITH_MEI, budget: 200000 });
+  const sam = await join(request, trip, "Sam");
+  await saveUsdRate(request, trip);
+  await openEdit(page, trip);
+
+  const expense = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asMember(sam),
+    data: {
+      amount: 1000,
+      currency: "JPY",
+      category: "Food",
+      date: "2027-03-02",
+      paymentMethod: "Cash",
+      location: "Tokyo",
+      payerParticipantId: sam.participantId,
+      shares: [{ participantId: sam.participantId, amount: 1000 }],
+    },
+  });
+  expect(expense.status()).toBe(201);
+
+  await countryField(page).selectOption("Singapore");
+  await saveButton(page).click();
+  await changeButton(page).click();
+
+  await expect(
+    alertWith(page, "The trip currency cannot change once an expense exists.")
+  ).toBeVisible();
+  await expect(changeButton(page)).toHaveCount(0);
+  await expect(countryField(page)).toHaveValue("Singapore");
+  expect(await details(request, trip)).toMatchObject({
+    destinationCountry: "Japan",
+    currency: "JPY",
+    budget: 200000,
+  });
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
+});
+
+test("E2E-09: a stale edit screen saves nothing and starts again", async ({ page, request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  await openEdit(page, trip);
+
+  const other = await send(request, "PATCH", trip, asCreator(trip), {
+    destinationCountry: "Singapore",
+    startDate: T.startDate,
+    endDate: T.endDate,
+    fromCurrency: "JPY",
+  });
+  expect(other.status).toBe(200);
+
+  await endDateField(page).fill("2027-03-09");
+  await saveButton(page).click();
+
+  await expect(alertWith(page, "The trip currency has changed. Nothing was saved.")).toBeVisible();
+  await expect(countryField(page)).toHaveValue("Singapore");
+  await expect(endDateField(page)).toHaveValue("2027-03-05");
+  expect(await details(request, trip)).toMatchObject({
+    destinationCountry: "Singapore",
+    endDate: "2027-03-05",
+  });
+});
+
+test("E2E-10: a details save that fails keeps the typed values", async ({ page, request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  await openEdit(page, trip);
+  const lift = await abortTrip(page, trip, "PATCH");
+
+  await budgetField(page).fill("5000");
+  await saveButton(page).click();
+  await expect(alertWith(page, NOT_SAVED)).toBeVisible();
+  await expect(budgetField(page)).toHaveValue("5000");
+
+  await lift();
+  await saveButton(page).click();
+  await expect(page).toHaveURL(new RegExp(`/trips/${trip.shareToken}$`));
+  await expect(page.getByText("Budget: JPY 5000")).toBeVisible();
+});
+
+test("E2E-11: an edit screen that cannot load offers Retry", async ({ page, request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, T)] });
+  const lift = await abortTrip(page, trip, "GET");
+  await page.goto(`/trips/${trip.shareToken}/edit`);
+
+  await expect(
+    alertWith(page, "This trip could not be loaded. Could not reach the server.")
+  ).toBeVisible();
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.dataset.e2eSamePage = "yes";
+  });
+
+  await lift();
+  await retry.click();
+  await expect(endDateField(page)).toHaveValue("2027-03-05");
+  await expect(page.locator("html")).toHaveAttribute("data-e2e-same-page", "yes");
+});
+
+test("E2E-12: editing through the old creator link leaves the solo trip as it was", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  await seedDevice(page, {
+    trip: T,
+    expenses: [
+      {
+        id: "solo-osaka",
+        amount: 3000,
+        currency: "JPY",
+        category: "Food",
+        date: "2027-03-02",
+        paymentMethod: "Cash",
+        location: "Osaka",
+      },
+    ],
+    exchangeRates: [{ currency: "USD", rate: 150 }],
+    sharedTripLink: linkOf(trip),
+  });
+  const soloData = () =>
+    page.evaluate(
+      (keys) => keys.map((key) => window.localStorage.getItem(key)),
+      [STORAGE_KEYS.trip, STORAGE_KEYS.expenses, STORAGE_KEYS.exchangeRates]
+    );
+
+  await page.goto("/settings");
+  const link = page.getByRole("link", { name: "Edit trip details" });
+  await expect(link).toBeVisible();
+  const before = await soloData();
+  await link.click();
+
+  await expect(endDateField(page)).toHaveValue("2027-03-05");
+  await budgetField(page).fill("7000");
+  await saveButton(page).click();
+
+  await expect(page).toHaveURL(new RegExp(`/trips/${trip.shareToken}$`));
+  await expect(page.getByText("Budget: JPY 7000")).toBeVisible();
+  expect(await details(request, trip)).toMatchObject({ budget: 7000 });
+  expect(await soloData()).toStrictEqual(before);
 });

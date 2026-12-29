@@ -120,6 +120,19 @@ function buildAndSaveTrip(
 
 export type CurrencyChange = { from: string; to: string };
 
+// The change still to be agreed to before a save from one currency to another,
+// or null when there is nothing to ask.
+export function currencyChangeToConfirm(
+  from: string,
+  to: string,
+  confirmed: CurrencyChange | null
+): CurrencyChange | null {
+  if (from === to || (confirmed?.from === from && confirmed.to === to)) {
+    return null;
+  }
+  return { from, to };
+}
+
 export type SubmitTripEditResult =
   | SubmitTripResult
   | ({ status: "needs-currency-confirmation" } & CurrencyChange);
@@ -144,11 +157,11 @@ export function submitTripEdit(
 
   const from = deps.getSavedTrip().currency;
   const to = deps.getCurrencyForCountry(values.destinationCountry) ?? "";
+  const unconfirmed = currencyChangeToConfirm(from, to, confirmed);
+  if (unconfirmed !== null) {
+    return { status: "needs-currency-confirmation", ...unconfirmed };
+  }
   if (from !== to) {
-    if (confirmed?.from !== from || confirmed.to !== to) {
-      return { status: "needs-currency-confirmation", from, to };
-    }
-
     const clearedRates = deps.saveExchangeRates([]);
     if (!clearedRates.ok) {
       return { status: "storage-error", error: clearedRates.error };

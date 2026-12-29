@@ -1,4 +1,4 @@
-import type { Trip, SharedTripLink } from "@/lib/types";
+import type { Trip, SharedTripDetails, SharedTripLink } from "@/lib/types";
 import { getCurrencyForCountry } from "@/lib/countries";
 import {
   SAVE_ERROR_MESSAGE,
@@ -13,14 +13,23 @@ import {
   updateCreatorAccess,
 } from "@/lib/deviceTrips";
 import {
+  currencyChangeToConfirm,
   summaryOf,
   tripFromForm,
   validateTripForm,
+  type CurrencyChange,
   type SetupValues,
+  type TripFormValues,
   type TripValidationResult,
 } from "@/lib/trip";
 import { nameProblem } from "@/lib/names";
-import { UNREACHABLE_MESSAGE, tripRequest } from "@/lib/tripApi";
+import {
+  REPLY_TIMEOUT_MS,
+  UNREACHABLE_MESSAGE,
+  tripRequest,
+  type ParticipantAuth,
+  type TripFailure,
+} from "@/lib/tripApi";
 
 export type ShareLinkResult =
   | { ok: true; link: SharedTripLink }
@@ -188,4 +197,49 @@ export async function regenerateShareLink(
     ok: true,
     link: { tripId: held.tripId, creatorToken: held.creatorToken, shareToken },
   };
+}
+
+export type SaveTripDetailsResult =
+  | { status: "invalid"; errors: TripValidationResult["errors"] }
+  | ({ status: "needs-currency-confirmation" } & CurrencyChange)
+  | { status: "failed"; failure: TripFailure }
+  | { status: "saved" };
+
+// `fromCurrency` is the currency the form was opened with: the server saves
+// nothing if the trip has another one by now.
+export async function saveTripDetails(
+  tripId: string,
+  auth: ParticipantAuth,
+  values: TripFormValues,
+  fromCurrency: string,
+  confirmed: CurrencyChange | null
+): Promise<SaveTripDetailsResult> {
+  const { errors } = validateTripForm(values);
+  if (Object.keys(errors).length > 0) return { status: "invalid", errors };
+
+  const trip = tripFromForm(values, getCurrencyForCountry);
+  const unconfirmed = currencyChangeToConfirm(
+    fromCurrency,
+    trip.currency,
+    confirmed
+  );
+  if (unconfirmed !== null) {
+    return { status: "needs-currency-confirmation", ...unconfirmed };
+  }
+
+  // Time limited: the same change sent again is safe.
+  const result = await tripRequest<SharedTripDetails>(`/api/trips/${tripId}`, {
+    method: "PATCH",
+    auth,
+    timeoutMs: REPLY_TIMEOUT_MS,
+    body: {
+      destinationCountry: trip.destinationCountry,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      budget: trip.budget,
+      fromCurrency,
+    },
+  });
+  if (!result.ok) return { status: "failed", failure: result.failure };
+  return { status: "saved" };
 }

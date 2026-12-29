@@ -5,12 +5,10 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Trip } from "@/lib/types";
 import { getCurrencyForCountry } from "@/lib/countries";
-import { getTrip, saveExchangeRates, saveTrip } from "@/lib/storage";
 import {
   calculateTripDurationDays,
   changeTripCountry,
   getTripFormValues,
-  submitTripEdit,
   type CurrencyChange,
   type TripFormValues,
   type TripValidationResult,
@@ -20,7 +18,35 @@ import ConfirmPanel from "@/components/ConfirmPanel";
 import DateField from "@/components/DateField";
 import { BudgetField, CountryField } from "@/components/TripFields";
 
-export default function TripEditForm({ trip }: { trip: Trip }) {
+export type TripEditOutcome =
+  | { status: "invalid"; errors: TripValidationResult["errors"] }
+  | ({ status: "needs-currency-confirmation" } & CurrencyChange)
+  // A null `error` means the caller shows the reason itself, or replaces the form.
+  | { status: "refused"; error: string | null; keepConfirmation: boolean }
+  | { status: "saved" };
+
+// The trip details form, for a solo or a shared trip. `confirmationNotes` say
+// what a currency change does; `notice` is an alert the caller keeps on the form.
+export default function TripEditForm({
+  trip,
+  submit,
+  savedHref,
+  confirmationNotes,
+  showNewTripLink = false,
+  disabled = false,
+  notice = null,
+}: {
+  trip: Trip;
+  submit: (
+    values: TripFormValues,
+    confirmed: CurrencyChange | null,
+  ) => TripEditOutcome | Promise<TripEditOutcome>;
+  savedHref: string;
+  confirmationNotes: string[];
+  showNewTripLink?: boolean;
+  disabled?: boolean;
+  notice?: string | null;
+}) {
   const router = useRouter();
   const [values, setValues] = useState<TripFormValues>(() =>
     getTripFormValues(trip),
@@ -41,22 +67,18 @@ export default function TripEditForm({ trip }: { trip: Trip }) {
       : null;
 
   function save(confirmed: CurrencyChange | null) {
-    run(() => {
+    run(async () => {
       setSaveError(null);
-      const result = submitTripEdit(values, confirmed, {
-        getSavedTrip: () => getTrip() ?? trip,
-        getCurrencyForCountry,
-        saveTrip,
-        saveExchangeRates,
-      });
+      const result = await submit(values, confirmed);
       switch (result.status) {
         case "invalid":
           setErrors(result.errors);
           setConfirmation(null);
           return "again";
-        case "storage-error":
+        case "refused":
           setErrors({});
           setSaveError(result.error);
+          if (!result.keepConfirmation) setConfirmation(null);
           return "again";
         case "needs-currency-confirmation":
           setErrors({});
@@ -64,7 +86,7 @@ export default function TripEditForm({ trip }: { trip: Trip }) {
           return "again";
         case "saved":
           setErrors({});
-          router.push("/");
+          router.push(savedHref);
           return "done";
       }
     });
@@ -95,8 +117,9 @@ export default function TripEditForm({ trip }: { trip: Trip }) {
         <p>
           Your trip currency will change from {confirmation.from} to {confirmation.to}.
         </p>
-        <p>Your saved exchange rates will be cleared, and the old budget will not carry over.</p>
-        <p>Expenses you have already recorded keep their own currency.</p>
+        {confirmationNotes.map((note) => (
+          <p key={note}>{note}</p>
+        ))}
       </ConfirmPanel>
     );
   }
@@ -145,18 +168,20 @@ export default function TripEditForm({ trip }: { trip: Trip }) {
         />
       </div>
 
-      {saveError && (
+      {(saveError ?? notice) && (
         <p role="alert" className="notice notice-danger">
-          {saveError}
+          {saveError ?? notice}
         </p>
       )}
 
-      <button type="submit" className="btn-primary" disabled={pending}>
+      <button type="submit" className="btn-primary" disabled={pending || disabled}>
         {pending ? "Working..." : "Save changes"}
       </button>
-      <Link href="/trip/new" className="btn-secondary">
-        Start a new trip
-      </Link>
+      {showNewTripLink && (
+        <Link href="/trip/new" className="btn-secondary">
+          Start a new trip
+        </Link>
+      )}
     </form>
   );
 }
