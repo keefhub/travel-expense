@@ -15,15 +15,25 @@ async function seedSoloTrip(page: Page): Promise<void> {
   }, TRIP);
 }
 
-// Creates a shared trip with member Ana and seeds Ana's device. Answers the
-// path of her "Record an expense" screen.
-async function seedSharedTripAsAna(
-  page: Page,
+interface SharedTripWithAna {
+  id: string;
+  shareToken: string;
+  creatorToken: string;
+  participantId: string;
+  participantToken: string;
+}
+
+// Creates a shared trip on the server and joins it as Ana.
+async function createSharedTripWithAna(
   request: APIRequestContext
-): Promise<string> {
+): Promise<SharedTripWithAna> {
   const created = await request.post("/api/trips", { data: TRIP });
   expect(created.status()).toBe(201);
-  const trip = (await created.json()) as { id: string; shareToken: string };
+  const trip = (await created.json()) as {
+    id: string;
+    shareToken: string;
+    creatorToken: string;
+  };
 
   const joined = await request.post(`/api/join/${trip.shareToken}`, {
     data: { name: "Ana" },
@@ -34,6 +44,23 @@ async function seedSharedTripAsAna(
     participantToken: string;
   };
 
+  return {
+    id: trip.id,
+    shareToken: trip.shareToken,
+    creatorToken: trip.creatorToken,
+    participantId: ana.participantId,
+    participantToken: ana.participantToken,
+  };
+}
+
+// Creates a shared trip with member Ana and seeds Ana's device. Answers the
+// path of her "Record an expense" screen.
+async function seedSharedTripAsAna(
+  page: Page,
+  request: APIRequestContext
+): Promise<string> {
+  const trip = await createSharedTripWithAna(request);
+
   await page.addInitScript(
     (entry) => {
       window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
@@ -41,8 +68,8 @@ async function seedSharedTripAsAna(
     {
       tripId: trip.id,
       shareToken: trip.shareToken,
-      participantId: ana.participantId,
-      participantToken: ana.participantToken,
+      participantId: trip.participantId,
+      participantToken: trip.participantToken,
       participantName: "Ana",
       trip: { id: trip.id, ...TRIP },
     }
@@ -148,4 +175,173 @@ test.describe("in America/New_York", () => {
 
     await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
   });
+});
+
+const LIMIT_MESSAGE = "Enter an amount of 999,999,999 or less.";
+
+// The stored solo expenses, as lib/storage.ts keeps them.
+async function storedExpenses(page: Page): Promise<unknown[]> {
+  const raw = await page.evaluate(() =>
+    window.localStorage.getItem("travel-expense:expenses")
+  );
+  return raw === null ? [] : (JSON.parse(raw) as unknown[]);
+}
+
+// Fills either expense form with the "Filled" values, an amount of 1000000000
+// VND and the description "Boat".
+async function fillAboveLimit(page: Page): Promise<void> {
+  await page.getByLabel("Amount", { exact: true }).fill("1000000000");
+  await page.getByLabel("Currency").selectOption("VND");
+  await page.getByLabel("Category").selectOption("Food");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Hanoi");
+  await page.getByLabel("Description (optional)").fill("Boat");
+}
+
+// The refusal under "Amount", with everything typed still in the form.
+async function expectRefused(page: Page, amount: string): Promise<void> {
+  await expect(page.locator("form").getByRole("alert")).toHaveText([LIMIT_MESSAGE]);
+  await expect(page.getByRole("heading", { name: "Record an expense" })).toBeVisible();
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue(amount);
+  await expect(page.getByLabel("Currency")).toHaveValue("VND");
+  await expect(page.getByLabel("Category")).toHaveValue("Food");
+  await expect(page.getByLabel("Payment method")).toHaveValue("Cash");
+  await expect(page.getByLabel("Location")).toHaveValue("Hanoi");
+  await expect(page.getByLabel("Description (optional)")).toHaveValue("Boat");
+}
+
+test("E2E-07: the solo form refuses an amount above the limit and saves one equal to it", async ({
+  page,
+}) => {
+  await seedSoloTrip(page);
+  await openForm(page, "/expenses/new");
+  await fillAboveLimit(page);
+  const save = page.getByRole("button", { name: "Save expense" });
+
+  await save.click();
+  await expectRefused(page, "1000000000");
+  expect(await storedExpenses(page)).toEqual([]);
+
+  await page.getByLabel("Amount", { exact: true }).fill("999999999.01");
+  await save.click();
+  await expectRefused(page, "999999999.01");
+  expect(await storedExpenses(page)).toEqual([]);
+
+  await page.getByLabel("Amount", { exact: true }).fill("999999999");
+  await save.click();
+
+  await expect(page).toHaveURL("/");
+  await expect(
+    page.getByRole("link").filter({ hasText: "VND 999999999.00" })
+  ).toHaveCount(1);
+  const stored = await storedExpenses(page);
+  expect(stored).toHaveLength(1);
+  expect(stored[0]).toMatchObject({ amount: 999999999, currency: "VND" });
+});
+
+test("E2E-08: the shared form refuses an amount above the limit without sending it", async ({
+  page,
+  request,
+}) => {
+  const path = await seedSharedTripAsAna(page, request);
+  const sent: string[] = [];
+  page.on("request", (outgoing) => {
+    const { pathname } = new URL(outgoing.url());
+    if (outgoing.method() === "POST" && pathname.endsWith("/expenses")) {
+      sent.push(pathname);
+    }
+  });
+
+  await openForm(page, path);
+  await fillAboveLimit(page);
+  const save = page.getByRole("button", { name: "Save expense" });
+
+  await save.click();
+  await expectRefused(page, "1000000000");
+  expect(sent).toEqual([]);
+
+  await page.getByLabel("Amount", { exact: true }).fill("999999999.01");
+  await save.click();
+  await expectRefused(page, "999999999.01");
+  expect(sent).toEqual([]);
+
+  await page.getByLabel("Amount", { exact: true }).fill("999999999");
+  await save.click();
+
+  const details = page.getByRole("heading", { name: "Expense details" }).locator("..");
+  await expect(details).toContainText("VND 999999999.00");
+  // Only the third tap reached the server.
+  expect(sent).toHaveLength(1);
+});
+
+test("E2E-09: the shared trip refuses an amount above the limit sent without the form", async ({
+  request,
+}) => {
+  const trip = await createSharedTripWithAna(request);
+  const record = (amount: number) =>
+    request.post(`/api/trips/${trip.id}/expenses`, {
+      headers: { "x-participant-token": trip.participantToken },
+      data: {
+        amount,
+        currency: "USD",
+        category: "Food",
+        date: "2027-03-15",
+        paymentMethod: "Cash",
+        location: "Hanoi",
+        payerParticipantId: trip.participantId,
+        shares: [{ participantId: null, amount }],
+      },
+    });
+
+  for (const amount of [1000000000, 999999999.01]) {
+    const refused = await record(amount);
+    expect(refused.status()).toBe(400);
+    expect(await refused.json()).toEqual({
+      error: LIMIT_MESSAGE,
+      code: "expense-amount-too-large",
+    });
+  }
+
+  const balances = await request.get(`/api/trips/${trip.id}/balances`, {
+    headers: { "x-creator-token": trip.creatorToken },
+  });
+  expect(balances.status()).toBe(200);
+  expect(((await balances.json()) as { balances: unknown }).balances).toEqual({
+    lines: [],
+    isComplete: true,
+    missingCurrencies: [],
+  });
+
+  expect((await record(999999999)).status()).toBe(201);
+});
+
+test("E2E-10 [guard]: an expense already saved above the limit is still listed and unchanged", async ({
+  page,
+}) => {
+  await seedSoloTrip(page);
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "travel-expense:expenses",
+      JSON.stringify([
+        {
+          id: "stored-above-limit",
+          amount: 2000000000,
+          currency: "USD",
+          category: "Food",
+          date: "2027-03-02",
+          paymentMethod: "Cash",
+          location: "Hanoi",
+        },
+      ])
+    );
+  });
+
+  await page.goto("/");
+
+  await expect(
+    page.getByRole("link").filter({ hasText: "USD 2000000000.00" })
+  ).toHaveCount(1);
+  const stored = await storedExpenses(page);
+  expect(stored).toHaveLength(1);
+  expect(stored[0]).toMatchObject({ amount: 2000000000, currency: "USD" });
 });

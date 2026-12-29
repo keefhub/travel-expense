@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
+import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
 import { requireTripMember } from "@/lib/tripAccess";
+import { refuse } from "@/lib/tripErrors";
 
 type ShareInput = { participantId: string | null; amount: number };
 
@@ -30,6 +32,10 @@ export async function POST(
       body.amount <= 0
     ) {
       return Response.json({ error: "Invalid expense data." }, { status: 400 });
+    }
+
+    if (body.amount > MAX_EXPENSE_AMOUNT) {
+      return refuse("expense-amount-too-large");
     }
 
     if (typeof body.currency !== "string" || body.currency.trim() === "") {

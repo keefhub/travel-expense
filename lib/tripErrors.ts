@@ -1,12 +1,15 @@
 // The confirmed refusals of the trip routes. A device may forget a trip only on
 // a reply carrying one of these codes with that code's status.
 
+import { EXPENSE_LIMIT_MESSAGE } from "./expenses";
+
 export type TripErrorCode =
   | "trip-gone"
   | "not-a-member"
   | "link-invalid"
   | "balance-changed"
-  | "members-changed";
+  | "members-changed"
+  | "expense-amount-too-large";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -52,6 +55,12 @@ export const TRIP_ERRORS: Record<
       "The people on this trip have changed. Nothing was saved. Check the split and save again.",
     message:
       "The people on this trip have changed. Nothing was saved. Check the split and save again.",
+    leaves: null,
+  },
+  "expense-amount-too-large": {
+    status: 400,
+    error: EXPENSE_LIMIT_MESSAGE,
+    message: EXPENSE_LIMIT_MESSAGE,
     leaves: null,
   },
 };

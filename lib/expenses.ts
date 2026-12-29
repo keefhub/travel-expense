@@ -1,6 +1,6 @@
 import type { Trip, Expense } from "@/lib/types";
 import type { SaveResult } from "@/lib/storage";
-import { getSupportedCurrencies } from "@/lib/countries";
+import { getSupportedCurrencies } from "./countries";
 
 export interface ExpenseFormValues {
   amount: string;
@@ -21,6 +21,10 @@ export const PAYMENT_METHODS: readonly string[] = [
 ];
 
 export const EXPENSE_SAVED_FLAG_KEY = "travel-expense:expense-saved";
+
+export const MAX_EXPENSE_AMOUNT = 999999999;
+
+export const EXPENSE_LIMIT_MESSAGE = `Enter an amount of ${MAX_EXPENSE_AMOUNT.toLocaleString("en-US")} or less.`;
 
 export function getInitialExpenseFormValues(
   trip: Pick<Trip, "currency">,
@@ -57,6 +61,8 @@ export function validateExpenseForm(
     const parsed = Number(trimmedAmount);
     if (!Number.isFinite(parsed) || parsed <= 0) {
       errors.amount = "Enter an amount greater than 0.";
+    } else if (parsed > MAX_EXPENSE_AMOUNT) {
+      errors.amount = EXPENSE_LIMIT_MESSAGE;
     }
   }
 
