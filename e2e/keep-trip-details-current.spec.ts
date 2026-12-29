@@ -728,3 +728,267 @@ test("E2E-24: a rate change after a settlement needs a confirmation", async ({ r
   expect(await mei({ currency: "EUR", rate: 160 })).toStrictEqual(RATE_NEEDS_CONFIRMATION);
   expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 140 }]);
 });
+
+const RATE_NOT_SAVED = `The rate could not be saved. ${UNREACHED}`;
+const RATE_SAVED = "Exchange rate saved.";
+const NO_OTHER_CURRENCIES = "No other currencies recorded yet.";
+const INVALID_RATE = "Enter an exchange rate greater than 0.";
+
+const rateField = (page: Page) => page.getByLabel("Rate (1 USD = ? JPY)");
+const saveRateButton = (page: Page) => page.getByRole("button", { name: "Save exchange rate" });
+const ratesHeading = (page: Page) => page.getByRole("heading", { name: "Exchange rates" });
+const owes = (page: Page) => page.getByRole("listitem").filter({ hasText: "Sam owes Mei" });
+
+/** Puts the trip, as joined by Sam, on this page's device. */
+const seedSam = (page: Page, trip: CreatedSharedTrip, sam: Participant) =>
+  seedDevice(page, { joinedTrips: [joinedEntry(trip, sam, "Sam", T)] });
+
+/** Trip T with Sam joined and the USD dinner recorded. */
+async function tripWithUsdDinner(request: APIRequestContext) {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const sam = await join(request, trip, "Sam");
+  await addUsdDinner(request, trip, sam);
+  return { trip, sam };
+}
+
+/** Sam's device, on the rates screen of the trip, with the card loaded. */
+async function openRates(page: Page, trip: CreatedSharedTrip, sam: Participant) {
+  await seedSam(page, trip, sam);
+  await page.goto(`/trips/${trip.shareToken}/rates`);
+  await expect(rateField(page)).toBeVisible();
+}
+
+/** Every rate PUT sent by this page. */
+function countRatePuts(page: Page): string[] {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT") sent.push(request.url());
+  });
+  return sent;
+}
+
+/** Fails every request of one method to the rates route, until the returned call. */
+async function abortRates(page: Page, trip: CreatedSharedTrip, method: "GET" | "PUT") {
+  const url = `**/api/trips/${trip.id}${RATES}`;
+  await page.route(url, (route) =>
+    route.request().method() === method ? route.abort() : route.fallback()
+  );
+  return () => page.unroute(url);
+}
+
+test("E2E-30: a member's rate completes the balances", async ({ page, browser, request }) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  const meiContext = await browser.newContext();
+  const mei = await meiContext.newPage();
+  await seedDevice(mei, { createdTrips: [createdEntry(trip, T)] });
+  await seedSam(page, trip, sam);
+  const balances = `/trips/${trip.shareToken}/balances`;
+
+  await page.goto(balances);
+  await expect(page.getByText("Missing a rate for USD.")).toBeVisible();
+  await page.getByRole("link", { name: "Enter exchange rates" }).click();
+  await rateField(page).fill("150");
+  await saveRateButton(page).click();
+  await expect(page.getByText(RATE_SAVED)).toBeVisible();
+  await expect(page.getByText("Set by Sam.")).toBeVisible();
+
+  await page.goto(balances);
+  await mei.goto(balances);
+  for (const device of [page, mei]) {
+    await expect(owes(device)).toContainText("JPY 2250.00");
+  }
+  await mei.goto(`/trips/${trip.shareToken}/rates`);
+  await expect(rateField(mei)).toHaveValue("150");
+  await expect(mei.getByText("Set by Sam.")).toBeVisible();
+  await meiContext.close();
+});
+
+test("E2E-31: the rates screen before another currency is used", async ({ page, request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const sam = await join(request, trip, "Sam");
+  await addExpense(request, trip, 1000, "JPY");
+  await seedSam(page, trip, sam);
+
+  await page.goto(`/trips/${trip.shareToken}`);
+  await page.getByRole("link", { name: "Exchange rates" }).click();
+
+  await expect(ratesHeading(page)).toBeVisible();
+  await expect(page.getByText(NO_OTHER_CURRENCIES)).toBeVisible();
+  await expect(saveRateButton(page)).toHaveCount(0);
+});
+
+test("E2E-32: an invalid rate is refused on the rates screen", async ({ page, request }) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  const puts = countRatePuts(page);
+  await openRates(page, trip, sam);
+
+  for (const typed of ["0", "abc"]) {
+    await rateField(page).fill(typed);
+    await saveRateButton(page).click();
+    await expect(page.getByText(INVALID_RATE)).toBeVisible();
+    await expect(rateField(page)).toHaveValue(typed);
+  }
+
+  expect(puts).toStrictEqual([]);
+  expect(await storedRates(trip)).toStrictEqual([]);
+});
+
+test("E2E-33: a rate for a currency no longer used saves nothing", async ({ page, request }) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  const sam = await join(request, trip, "Sam");
+  await saveUsdRate(request, trip);
+  await openRates(page, trip, sam);
+  await expect(rateField(page)).toHaveValue("150");
+
+  const changed = await send(request, "PATCH", trip, asCreator(trip), {
+    destinationCountry: "Singapore",
+    startDate: T.startDate,
+    endDate: T.endDate,
+    fromCurrency: "JPY",
+  });
+  expect(changed.status).toBe(200);
+  await rateField(page).fill("160");
+  await saveRateButton(page).click();
+
+  await expect(alertWith(page, "The trip currency has changed. Nothing was saved.")).toBeVisible();
+  await expect(page.getByText(NO_OTHER_CURRENCIES)).toBeVisible();
+  expect(await storedRates(trip)).toStrictEqual([]);
+});
+
+test("E2E-34: a new rate after a settlement is confirmed on the screen", async ({
+  page,
+  request,
+}) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  await saveUsdRate(request, trip);
+  const settled = await request.post(`/api/trips/${trip.id}/settlements`, {
+    headers: asMember(sam),
+    data: { fromId: sam.participantId, toId: null, amount: 1000 },
+  });
+  expect(settled.status()).toBe(200);
+  const puts = countRatePuts(page);
+  await openRates(page, trip, sam);
+
+  const panel = page.getByRole("heading", { name: "Recalculate balances?" });
+  await rateField(page).fill("140.50");
+  await saveRateButton(page).click();
+  await expect(panel).toBeVisible();
+  await expect(
+    page.getByText(
+      "A payment has already been settled on this trip. Saving 1 USD = 140.50 JPY recalculates the balances."
+    )
+  ).toBeVisible();
+  await expect(rateField(page)).toHaveCount(0);
+  await expect(saveRateButton(page)).toHaveCount(0);
+
+  const sentBeforeCancel = puts.length;
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(rateField(page)).toHaveValue("140.50");
+  await expect(panel).toHaveCount(0);
+  expect(puts.length).toBe(sentBeforeCancel);
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
+
+  await saveRateButton(page).click();
+  await page.getByRole("button", { name: "Save new rate" }).click();
+  await expect(page.getByText(RATE_SAVED)).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 140.5 }]);
+});
+
+test("E2E-35: a rate save that fails keeps the typed value", async ({ page, request }) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  await openRates(page, trip, sam);
+  const lift = await abortRates(page, trip, "PUT");
+
+  await rateField(page).fill("150");
+  await saveRateButton(page).click();
+  await expect(alertWith(page, RATE_NOT_SAVED)).toBeVisible();
+  await expect(rateField(page)).toHaveValue("150");
+
+  await lift();
+  await saveRateButton(page).click();
+  await expect(page.getByText(RATE_SAVED)).toBeVisible();
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
+});
+
+test("E2E-36: a rates screen that cannot load offers Retry", async ({ page, request }) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  await seedSam(page, trip, sam);
+  const lift = await abortRates(page, trip, "GET");
+  await page.goto(`/trips/${trip.shareToken}/rates`);
+
+  await expect(
+    alertWith(page, "This trip could not be loaded. Could not reach the server.")
+  ).toBeVisible();
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+
+  await lift();
+  await retry.click();
+  await expect(rateField(page)).toBeVisible();
+});
+
+test("E2E-37: a member removed while on the rates screen saves nothing", async ({
+  page,
+  request,
+}) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  await openRates(page, trip, sam);
+  await removeMember(request, trip, sam);
+
+  await rateField(page).fill("150");
+  await saveRateButton(page).click();
+
+  await expect(alertWith(page, "You have been removed from this trip.")).toBeVisible();
+  await expect(rateField(page)).toHaveCount(0);
+  await expect.poll(() => storedJoined(page)).toStrictEqual([]);
+  expect(await storedRates(trip)).toStrictEqual([]);
+});
+
+test("E2E-38: records from before the change read the same", async ({ page, request }) => {
+  const trip = await createTrip(request, { ...T_WITH_MEI, budget: 200000 });
+  const sam = await join(request, trip, "Sam");
+  await addUsdDinner(request, trip, sam);
+  const database = await localDatabase();
+  try {
+    await database.exchangeRate.create({
+      data: { tripId: trip.id, currency: "USD", rate: 150 },
+    });
+  } finally {
+    await database.$disconnect();
+  }
+  await seedSam(page, trip, sam);
+
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(page.getByText("2027-03-01 to 2027-03-05")).toBeVisible();
+  await expect(page.getByText("5 days", { exact: true })).toBeVisible();
+  await expect(page.getByText("Budget: JPY 200000")).toBeVisible();
+  await expect(page.getByText("Details last edited by")).toHaveCount(0);
+
+  await page.goto(`/trips/${trip.shareToken}/rates`);
+  await expect(rateField(page)).toHaveValue("150");
+  await expect(page.getByText("Set by")).toHaveCount(0);
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(owes(page)).toContainText("JPY 2250.00");
+});
+
+test("E2E-39: the rates and edit screens work on a phone by keyboard", async ({
+  page,
+  request,
+}) => {
+  const { trip } = await tripWithUsdDinner(request);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, T)] });
+  const pageWidth = () => page.evaluate(() => document.documentElement.scrollWidth);
+
+  await page.goto(`/trips/${trip.shareToken}/rates`);
+  await rateField(page).fill("0");
+  await rateField(page).press("Enter");
+  await expect(alertWith(page, INVALID_RATE)).toBeVisible();
+  expect(await pageWidth()).toBeLessThanOrEqual(360);
+
+  await page.goto(`/trips/${trip.shareToken}/edit`);
+  await expect(endDateField(page)).toHaveValue(T.endDate);
+  expect(await pageWidth()).toBeLessThanOrEqual(360);
+});

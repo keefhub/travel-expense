@@ -1,5 +1,5 @@
 // The screens a shared trip links to. A null label hides the link from that role.
-export type TripScreen = "balances" | "participants" | "edit";
+export type TripScreen = "balances" | "participants" | "rates" | "edit";
 
 export const TRIP_SCREENS: Record<
   TripScreen,
@@ -15,6 +15,10 @@ export const TRIP_SCREENS: Record<
   participants: {
     path: "participants",
     label: { creator: "Manage participants", participant: "View participants" },
+  },
+  rates: {
+    path: "rates",
+    label: { creator: "Exchange rates", participant: "Exchange rates" },
   },
   edit: {
     path: "edit",

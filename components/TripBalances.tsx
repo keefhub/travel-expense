@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 // below is imported from "react" rather than referenced bare (same reason as
 // components/TripSwitcher.tsx).
 import type { JSX } from "react";
+import Link from "next/link";
 import type { BalanceLine } from "@/lib/types";
 import {
   fetchTripBalances,
@@ -15,6 +16,7 @@ import type { TripViewer } from "@/lib/membership";
 import type { TripResult } from "@/lib/tripApi";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { createPaymentRetry } from "@/lib/paymentRetry";
+import { TRIP_SCREENS } from "@/lib/tripScreens";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import ConfirmSettleBalance from "@/components/ConfirmSettleBalance";
@@ -124,6 +126,14 @@ export default function TripBalances({
             </li>
           ))}
         </ul>
+      )}
+      {balances.isComplete === false && (
+        <Link
+          href={`/trips/${token}/${TRIP_SCREENS.rates.path}`}
+          className="link self-start"
+        >
+          Enter exchange rates
+        </Link>
       )}
       {confirmTarget && (
         <ConfirmSettleBalance
