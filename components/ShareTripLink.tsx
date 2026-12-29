@@ -5,10 +5,10 @@ import { useState } from "react";
 import type { SharedTripLink, Trip } from "@/lib/types";
 import { getSharedTripLink } from "@/lib/storage";
 import { generateShareLink } from "@/lib/sharedTrip";
-import { TRIP_SCREENS } from "@/lib/tripScreens";
 import Chevron from "@/components/Chevron";
 import ConfirmPanel from "@/components/ConfirmPanel";
 import ShareLinkPanel from "@/components/ShareLinkPanel";
+import { TripScreenRows } from "@/components/SharedTripHome";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
 export default function ShareTripLink({ trip }: { trip: Trip }) {
@@ -97,18 +97,11 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
           View shared trip
           <Chevron />
         </Link>
-        {Object.values(TRIP_SCREENS).map(({ path, label }) =>
-          label.creator === null ? null : (
-            <Link
-              key={path}
-              href={`/trips/${link.shareToken}/${path}`}
-              className="row border-b border-(--border) font-medium last:border-b-0"
-            >
-              {label.creator}
-              <Chevron />
-            </Link>
-          )
-        )}
+        <TripScreenRows
+          shareToken={link.shareToken}
+          role="creator"
+          rowClassName="row border-b border-(--border) font-medium last:border-b-0"
+        />
       </div>
     </div>
   );

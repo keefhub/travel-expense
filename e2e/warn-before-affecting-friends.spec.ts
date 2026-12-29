@@ -416,7 +416,7 @@ test("E2E-08: another link stored while the delete waits stops the save", async 
   expect(await stored(page, KEYS.expenses)).toEqual(PRIVATE_DATA[KEYS.expenses]);
 });
 
-test("E2E-09 [guard]: a solo new trip works without the server", async ({ page }) => {
+test("E2E-09: without the server no trip is created and the solo data stays", async ({ page }) => {
   await seedOnce(page, { [KEYS.trip]: TRIP, ...PRIVATE_DATA });
   await page.route("**/api/**", (route) => route.abort());
 

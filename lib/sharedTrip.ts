@@ -13,6 +13,8 @@ import {
   updateCreatorAccess,
 } from "@/lib/deviceTrips";
 import {
+  summaryOf,
+  tripFromForm,
   validateTripForm,
   type TripFormValues,
   type TripValidationResult,
@@ -77,14 +79,7 @@ export async function createSharedTrip(
     return { status: "storage-error", error: TRIP_NOT_SAVED_MESSAGE };
   }
 
-  const budget = values.budget.trim();
-  const trip: Trip = {
-    destinationCountry: values.destinationCountry,
-    currency: getCurrencyForCountry(values.destinationCountry) ?? "",
-    startDate: values.startDate,
-    endDate: values.endDate,
-    ...(budget !== "" ? { budget: Number(budget) } : {}),
-  };
+  const trip = tripFromForm(values, getCurrencyForCountry);
 
   const result = await postTrip(trip);
   if (!result.ok) {
@@ -102,16 +97,9 @@ export async function createSharedTrip(
     shareToken: result.data.shareToken,
     creatorToken: result.data.creatorToken,
   };
-  // The summary only: the budget is read from the server.
   const saveResult = addCreatedTrip({
     ...access,
-    trip: {
-      id: access.tripId,
-      destinationCountry: trip.destinationCountry,
-      currency: trip.currency,
-      startDate: trip.startDate,
-      endDate: trip.endDate,
-    },
+    trip: summaryOf({ ...trip, id: access.tripId }),
   });
   if (!saveResult.ok) {
     return { status: "storage-error", error: TRIP_NOT_SAVED_MESSAGE };

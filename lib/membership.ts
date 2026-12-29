@@ -8,6 +8,7 @@ import {
   type CreatorAccess,
 } from "@/lib/deviceTrips";
 import { findJoinedTrip } from "@/lib/join";
+import { summaryOf } from "@/lib/trip";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import {
   REPLY_TIMEOUT_MS,
@@ -19,7 +20,6 @@ import type { TripExit } from "@/lib/tripErrors";
 import type {
   JoinedTrip,
   SharedTripDetails,
-  SharedTripSummary,
 } from "@/lib/types";
 
 export type TripViewer =
@@ -70,12 +70,6 @@ function isMembership(
   return (
     entry.tripId === tripId && entry.participantToken === participantToken
   );
-}
-
-// What this device stores of a trip: never the budget.
-function summaryOf(trip: SharedTripDetails): SharedTripSummary {
-  const { id, destinationCountry, currency, startDate, endDate } = trip;
-  return { id, destinationCountry, currency, startDate, endDate };
 }
 
 // Asks by trip id and token, so a replaced share link does not affect the

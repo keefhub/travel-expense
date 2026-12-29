@@ -1,4 +1,4 @@
-import type { Trip, ExchangeRate } from "@/lib/types";
+import type { Trip, ExchangeRate, SharedTripSummary } from "@/lib/types";
 import type { SaveResult } from "@/lib/storage";
 import { getCurrencyForCountry, isSupportedCountry } from "@/lib/countries";
 
@@ -73,6 +73,26 @@ export function changeTripCountry(
   return { ...next, budget };
 }
 
+export function tripFromForm(
+  values: TripFormValues,
+  currencyOf: (country: string) => string | null
+): Trip {
+  const budget = values.budget.trim();
+  return {
+    destinationCountry: values.destinationCountry,
+    currency: currencyOf(values.destinationCountry) ?? "",
+    startDate: values.startDate,
+    endDate: values.endDate,
+    ...(budget !== "" ? { budget: Number(budget) } : {}),
+  };
+}
+
+// What this device stores of a shared trip: never the budget.
+export function summaryOf(trip: SharedTripSummary): SharedTripSummary {
+  const { id, destinationCountry, currency, startDate, endDate } = trip;
+  return { id, destinationCountry, currency, startDate, endDate };
+}
+
 export type SubmitTripResult =
   | { status: "invalid"; errors: TripValidationResult["errors"] }
   | { status: "saved"; trip: Trip }
@@ -85,16 +105,7 @@ function buildAndSaveTrip(
     saveTrip: (trip: Trip) => SaveResult;
   }
 ): SubmitTripResult {
-  const currency = deps.getCurrencyForCountry(values.destinationCountry);
-  const trimmedBudget = values.budget.trim();
-
-  const trip: Trip = {
-    destinationCountry: values.destinationCountry,
-    currency: currency ?? "",
-    startDate: values.startDate,
-    endDate: values.endDate,
-    ...(trimmedBudget !== "" ? { budget: Number(trimmedBudget) } : {}),
-  };
+  const trip = tripFromForm(values, deps.getCurrencyForCountry);
 
   const result = deps.saveTrip(trip);
   if (!result.ok) {

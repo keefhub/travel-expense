@@ -7,6 +7,30 @@ import { calculateTripDurationDays } from "@/lib/trip";
 import { TRIP_SCREENS } from "@/lib/tripScreens";
 import type { SharedTripDetails } from "@/lib/types";
 
+// One row per trip screen the role may open. The caller supplies the container.
+export function TripScreenRows({
+  shareToken,
+  role,
+  rowClassName,
+}: {
+  shareToken: string;
+  role: "creator" | "participant";
+  rowClassName: string;
+}) {
+  return Object.values(TRIP_SCREENS).map(({ path, label }) =>
+    label[role] === null ? null : (
+      <Link
+        key={path}
+        href={`/trips/${shareToken}/${path}`}
+        className={rowClassName}
+      >
+        {label[role]}
+        <Chevron />
+      </Link>
+    )
+  );
+}
+
 // The page of one shared trip. `memberName` is null for its creator.
 export default function SharedTripHome({
   shareToken,
@@ -52,14 +76,11 @@ export default function SharedTripHome({
         Add expense
       </Link>
       <nav aria-label="Trip" className="list-card">
-        {Object.values(TRIP_SCREENS).map(({ path, label }) =>
-          label[role] === null ? null : (
-            <Link key={path} href={`${base}/${path}`} className="row font-medium">
-              {label[role]}
-              <Chevron />
-            </Link>
-          )
-        )}
+        <TripScreenRows
+          shareToken={shareToken}
+          role={role}
+          rowClassName="row font-medium"
+        />
       </nav>
       {sharePanel && <div className="card">{sharePanel}</div>}
       <Link href="/trip/new" className="btn-secondary">
