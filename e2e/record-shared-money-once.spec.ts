@@ -119,21 +119,30 @@ function balancesScreen(page: Page): Locator {
   return page.getByRole("heading", { name: "Balances" }).locator("..");
 }
 
-// Seeds a participant's device and opens the balances screen.
-async function openBalances(page: Page, debt: Debt, who: Participant): Promise<void> {
+// Seeds the device of a participant who has joined the trip.
+async function seedJoinedTrip(
+  page: Page,
+  trip: SharedTrip,
+  who: Participant
+): Promise<void> {
   await page.addInitScript(
     (entry) => {
       window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
     },
     {
-      tripId: debt.trip.id,
-      shareToken: debt.trip.shareToken,
+      tripId: trip.id,
+      shareToken: trip.shareToken,
       participantId: who.participantId,
       participantToken: who.participantToken,
       participantName: who.name,
-      trip: { id: debt.trip.id, ...TRIP },
+      trip: { id: trip.id, ...TRIP },
     }
   );
+}
+
+// Seeds a participant's device and opens the balances screen.
+async function openBalances(page: Page, debt: Debt, who: Participant): Promise<void> {
+  await seedJoinedTrip(page, debt.trip, who);
   await page.goto(`/trips/${debt.trip.shareToken}/balances`);
   await expectOwed(page, "20.00");
 }
@@ -459,12 +468,7 @@ async function createUsdSplit(
   request: APIRequestContext,
   paidBy: (ana: Participant) => string | null
 ) {
-  const created = await request.post("/api/trips", { data: TRIP });
-  expect(created.status()).toBe(201);
-  const trip = (await created.json()) as SharedTrip;
-  const ana = await join(request, trip, "Ana");
-  const ben = await join(request, trip, "Ben");
-  const chen = await join(request, trip, "Chen");
+  const { trip, ana, ben, chen } = await createGroup(request);
   const rate = await request.put(`/api/trips/${trip.id}/exchange-rates`, {
     headers: asCreator(trip),
     data: { currency: "USD", rate: 1.35 },
@@ -520,19 +524,7 @@ test("E2E-12: a departed person's converted share is rounded on its own", async 
   const { trip, ana, chen } = await createUsdSplit(request, (payer) => payer.participantId);
   await removeParticipant(request, trip, chen);
 
-  await page.addInitScript(
-    (entry) => {
-      window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
-    },
-    {
-      tripId: trip.id,
-      shareToken: trip.shareToken,
-      participantId: ana.participantId,
-      participantToken: ana.participantToken,
-      participantName: ana.name,
-      trip: { id: trip.id, ...TRIP },
-    }
-  );
+  await seedJoinedTrip(page, trip, ana);
   await page.goto(`/trips/${trip.shareToken}/balances`);
 
   await expectRows(page, ["Ben owes Ana SGD 4.49", "Chen owes Ana SGD 4.51"]);
@@ -676,19 +668,7 @@ async function openExpense(
   who: Participant,
   expenseId: string
 ): Promise<Locator> {
-  await page.addInitScript(
-    (entry) => {
-      window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
-    },
-    {
-      tripId: trip.id,
-      shareToken: trip.shareToken,
-      participantId: who.participantId,
-      participantToken: who.participantToken,
-      participantName: who.name,
-      trip: { id: trip.id, ...TRIP },
-    }
-  );
+  await seedJoinedTrip(page, trip, who);
   await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
   const detail = expenseDetail(page);
   await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible({
