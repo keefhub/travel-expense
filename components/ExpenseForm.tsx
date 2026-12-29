@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { Trip } from "@/lib/types";
 import { getSupportedCurrencies } from "@/lib/countries";
 import { getAllCategories } from "@/lib/categories";
+import { localToday } from "@/lib/localDate";
 import { getExpenses, saveExpenses } from "@/lib/storage";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
 import {
@@ -22,9 +23,8 @@ const ADD_NEW_CATEGORY = "__add_new_category__";
 
 export default function ExpenseForm({ trip }: { trip: Trip }) {
   const router = useRouter();
-  const today = new Date().toISOString().slice(0, 10);
   const [values, setValues] = useState<ExpenseFormValues>(() =>
-    getInitialExpenseFormValues(trip, today)
+    getInitialExpenseFormValues(trip, localToday())
   );
   const [initialValues] = useState(values);
   const isDirty = JSON.stringify(values) !== JSON.stringify(initialValues);

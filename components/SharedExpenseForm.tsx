@@ -20,7 +20,9 @@ import {
 } from "@/lib/sharedExpenses";
 import { getSupportedCurrencies } from "@/lib/countries";
 import { getAllCategories } from "@/lib/categories";
+import { localToday } from "@/lib/localDate";
 import {
+  getInitialExpenseFormValues,
   validateExpenseForm,
   PAYMENT_METHODS,
   type ExpenseFormValues,
@@ -95,15 +97,9 @@ function ExpenseEntry({
   const [options] = useState(() => buildAttributionOptions(participants));
   // The snapshot isDirty is measured against. It already holds the trip
   // currency, so an untouched form is not dirty.
-  const [initialValues] = useState<ExpenseFormValues>(() => ({
-    amount: "",
-    currency: trip.currency,
-    category: "",
-    date: new Date().toISOString().slice(0, 10),
-    paymentMethod: "",
-    location: "",
-    description: "",
-  }));
+  const [initialValues] = useState(() =>
+    getInitialExpenseFormValues(trip, localToday())
+  );
   const [values, setValues] = useState<ExpenseFormValues>(initialValues);
   const [payerId, setPayerId] = useState(viewer.optionId);
   const [splitMethod, setSplitMethod] = useState<SplitMethod>("even");

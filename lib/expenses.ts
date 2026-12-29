@@ -23,7 +23,7 @@ export const PAYMENT_METHODS: readonly string[] = [
 export const EXPENSE_SAVED_FLAG_KEY = "travel-expense:expense-saved";
 
 export function getInitialExpenseFormValues(
-  trip: Trip,
+  trip: Pick<Trip, "currency">,
   today: string,
 ): ExpenseFormValues {
   return {
