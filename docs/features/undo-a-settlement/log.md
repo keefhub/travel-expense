@@ -26,13 +26,21 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T22:27:23.591Z | dispatch | 2 | risk-review | 1 | pass | claude-sonnet-5-6 | 14/8294/323023/71494 | 56.8s |
 | 2026-12-29T22:27:23.755Z | commit | 2 | - | 1 | committed | - | - | - |
 | 2026-12-29T22:27:55.441Z | completion | 2 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T22:29:48.273Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 14/16286/511064/127333 | 112.0s |
+| 2026-12-29T22:29:48.274Z | completion | 2 | - | - | review-fix | - | - | - |
+| 2026-12-29T22:37:16.918Z | dispatch | 2 | fix | 2 | done | claude-sonnet-5-6 | 14/3387/309726/38053 | 447.6s |
+| 2026-12-29T22:44:38.041Z | gate | 2 | - | - | pass | - | - | - |
+| 2026-12-29T22:45:15.503Z | dispatch | 2 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/5458/228840/56279 | 36.6s |
+| 2026-12-29T22:45:15.714Z | commit | 2 | - | 2 | committed | - | - | - |
+| 2026-12-29T22:46:51.902Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 10/9334/269754/118829 | 62.1s |
+| 2026-12-29T22:46:51.910Z | completion | 2 | - | - | review-pass | - | - | - |
 
 ## Steps
 
 | Step | Attempts | Outcome |
 | --- | --- | --- |
 | 1 | 2 | committed |
-| 2 | 1 | committed |
+| 2 | 2 | committed |
 
 ## Decisions and deviations
 
@@ -50,12 +58,35 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Decision (implement a1): [auto] A confirmation is shown only while its entry is not undone, so it closes when new data shows the entry undone.
 - Deviation (implement a1): `lib/balances.ts` is listed in the Step's files but needed no change, because `maySettle`, `undoSettlement` and the `settlements` field were already there.
 - Deviation (implement a1): I made no edits to the listed `e2e/` files; the uncommitted changes in `e2e/undo-a-settlement.spec.ts` and `e2e/show-members-by-name.spec.ts`, including the D14 change, were in the working tree before I started.
+- Decision (fix a2): [auto] The new `SettlementItem` component takes the viewer's id and this entry's confirmation state (or null), and works out for itself whether the entry is undone and whether it offers Undo.
 
 ## Totals
 
-- Events: 20
-- Wall time: 12h 55m 0s (first to last event)
+- Events: 28
+- Wall time: 13h 13m 57s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 222 | 167826 | 8474858 | 1127604 |
+| claude-sonnet-5-6 | 274 | 202291 | 9794242 | 1468098 |
+
+## Completion
+
+### Summary
+
+The Balances screen of a shared trip now keeps a history of settlements. The two people involved, or the creator, can
+settle and undo; an undone entry stays visible.
+
+### Verification
+
+Build and the slice's Playwright spec passed, both Steps had a risk review, and the final feature review passed.
+
+### Manual checks pending
+
+- Apply this goal's migrations to production before merging (`npx prisma migrate deploy`), and confirm the earlier
+  settlement retry-key migration is applied.
+
+### Follow-ups
+
+- "Settle" stays enabled while an undo is in flight; with a very slow network and exact timing, a retried settle could
+  use a new retry key. The server still checks the outstanding amount.
+- `e2e/undo-a-settlement.spec.ts` declares an unused `CREATOR` constant (lint warning).
