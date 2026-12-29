@@ -25,13 +25,21 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T21:12:32.114Z | dispatch | 2 | risk-review | 1 | pass | claude-sonnet-5-6 | 10/8722/222006/112261 | 60.7s |
 | 2026-12-29T21:12:32.322Z | commit | 2 | - | 1 | committed | - | - | - |
 | 2026-12-29T21:13:17.474Z | completion | 2 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T21:15:03.021Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 12/15807/417292/172560 | 104.8s |
+| 2026-12-29T21:15:03.022Z | completion | 2 | - | - | review-fix | - | - | - |
+| 2026-12-29T21:19:01.618Z | dispatch | 2 | fix | 2 | done | claude-sonnet-5-6 | 16/5825/410609/51262 | 237.6s |
+| 2026-12-29T21:22:13.527Z | gate | 2 | - | - | pass | - | - | - |
+| 2026-12-29T21:22:54.177Z | dispatch | 2 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/5873/302095/72914 | 39.9s |
+| 2026-12-29T21:22:54.369Z | commit | 2 | - | 2 | committed | - | - | - |
+| 2026-12-29T21:26:04.045Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 20/20448/1198758/194006 | 143.1s |
+| 2026-12-29T21:26:04.061Z | completion | 2 | - | - | review-pass | - | - | - |
 
 ## Steps
 
 | Step | Attempts | Outcome |
 | --- | --- | --- |
 | 1 | 1 | committed |
-| 2 | 1 | committed |
+| 2 | 2 | committed |
 
 ## Decisions and deviations
 
@@ -56,12 +64,35 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Deviation (implement a1): I did not edit the listed e2e files or support files. The older specs pass as they are, and `e2e/record-several-payers.spec.ts` already had uncommitted changes when I started.
 - Deviation (implement a1): `SharedExpenseDetail.tsx` only gained the departed payments it passes to the editor, because Step 1 had already built the "Paid by" section and the shared list component.
 - Deviation (implement a1): `lib/sharedExpenses.ts` only gained the optional `payers` field on the create payload type, because the payer rules were already there from Step 1.
+- Decision (fix a2): [auto] `RadioBoxes` is exported from `components/PayerFields.tsx` rather than a new file, so the fix stays inside the Step's listed files.
+- Decision (fix a2): [auto] `checkDraft` delegates to two private helpers, `refusedErrors` for the departed-money refusal and `moneyErrors` for the split and payer errors.
+- Deviation (fix a2): The "Who paid" radios now carry the values `one` and `several` in the DOM, where they had no explicit value before; nothing visible changes.
 
 ## Totals
 
-- Events: 19
-- Wall time: 11h 41m 19s (first to last event)
+- Events: 27
+- Wall time: 11h 54m 6s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 224 | 242794 | 8651885 | 1360004 |
+| claude-sonnet-5-6 | 286 | 290747 | 10980639 | 1850746 |
+
+## Completion
+
+### Summary
+
+An expense in a shared trip can now have more than one payer, each with an exact amount; the amounts must add up to the
+total. One payer stays the default. Balances net each payer's amount.
+
+### Verification
+
+Build and the slice's Playwright spec passed, both Steps had a risk review, and the final feature review passed.
+
+### Manual checks pending
+
+- Apply this goal's migrations to production before merging (`npx prisma migrate deploy`).
+
+### Follow-ups
+
+- When a departed payment disables "One person paid", the choice box does not look disabled (only the radio does).
+- An expense whose only payer has left keeps the one-payer rule (that person stays payer unless someone else is picked).
