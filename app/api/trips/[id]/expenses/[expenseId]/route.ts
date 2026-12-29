@@ -229,3 +229,39 @@ export async function PATCH(
     );
   }
 }
+
+// The expense is kept, marked with who deleted it. No version is asked for.
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string; expenseId: string }> }
+): Promise<Response> {
+  try {
+    const { id, expenseId } = await params;
+
+    return await withTripLock(db, id, async (tx) => {
+      const access = await requireTripMember(tx, request, id);
+      if (!access.ok) return access.response;
+
+      const found = await findExpense(tx, id, expenseId);
+      if (found.status === "unknown") return refuse("expense-not-found");
+
+      const actor = actorOf(access.member);
+      if (found.status === "live") {
+        await tx.expense.update({
+          where: { id: found.expense.id },
+          data: { deletedBy: actor },
+        });
+      } else if (found.expense.deletedBy !== actor) {
+        // The same person asking again counts as deleted.
+        return refuse("expense-deleted");
+      }
+      return Response.json({ deleted: true }, { status: 200 });
+    });
+  } catch (error) {
+    console.error("DELETE /api/trips/[id]/expenses/[expenseId] failed:", error);
+    return Response.json(
+      { error: "Could not delete the expense." },
+      { status: 500 }
+    );
+  }
+}

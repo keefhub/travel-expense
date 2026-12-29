@@ -1123,3 +1123,236 @@ test("E2E-31: an old record moves to whole units only when its money changes", a
   await expect(splitRow(page, "Blair", "4")).toHaveCount(1);
   await expectLines("3", "4");
 });
+
+/** USD 30 paid by the creator and owed by Alex alone; this device is the creator's. */
+async function owedByAlex(
+  page: Page,
+  request: APIRequestContext
+): Promise<{ trip: CreatedSharedTrip; expenseId: string }> {
+  const trip = await createTrip(request, U);
+  const alex = await join(request, trip, "Alex");
+  const expenseId = await makeSplitExpense(request, trip, U, {
+    amount: 30,
+    shares: [{ member: alex, amount: 30 }],
+  });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+  return { trip, expenseId };
+}
+
+const deletePanelTitle = (page: Page) =>
+  page.getByRole("heading", { name: "Delete this expense?", exact: true });
+
+test("E2E-32: a member deletes an expense and it leaves the list and balances", async ({
+  page,
+  request,
+}) => {
+  const { trip, expenseId } = await owedByAlex(page, request);
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await button(page, "Delete expense").click();
+
+  await expect(deletePanelTitle(page)).toBeVisible();
+  await expect(
+    page.getByText(
+      "USD 30.00 for Food on 2026-03-01 will be removed from the list and the balances. It cannot be restored."
+    )
+  ).toBeVisible();
+
+  await button(page, "Yes, delete").click();
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}/expenses`);
+  await expect(page.getByText("No expenses yet.")).toBeVisible();
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(page.getByText("Everyone is settled up.")).toBeVisible();
+});
+
+test("E2E-33: cancelling a delete keeps the expense", async ({ page, request }) => {
+  const { trip, expenseId } = await owedByAlex(page, request);
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await button(page, "Delete expense").click();
+  await expect(deletePanelTitle(page)).toBeVisible();
+  await button(page, "Cancel").click();
+
+  await expect(deletePanelTitle(page)).toHaveCount(0);
+  await expect(button(page, "Delete expense")).toBeVisible();
+
+  await page.goto(`/trips/${trip.shareToken}/expenses`);
+  await expect(listItems(page)).toHaveCount(1);
+  await expect(listItems(page)).toContainText("USD 30.00");
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(balanceLine(page, "Alex owes Trip creator USD 30.00")).toBeVisible();
+});
+
+test("E2E-34: a delete whose reply was lost can be sent again", async ({ page, request }) => {
+  const { trip, expenseId } = await owedByAlex(page, request);
+  let deletes = 0;
+  await page.route(
+    (url) => url.pathname === `/api/trips/${trip.id}/expenses/${expenseId}`,
+    async (route) => {
+      if (route.request().method() !== "DELETE" || deletes++ > 0) {
+        await route.fallback();
+        return;
+      }
+      await route.fetch();
+      await route.abort();
+    }
+  );
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await button(page, "Delete expense").click();
+  await button(page, "Yes, delete").click();
+
+  await expect(
+    alertWith(page, "The expense was not deleted. Could not reach the server.")
+  ).toBeVisible();
+
+  await button(page, "Yes, delete").click();
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}/expenses`);
+  await expect(page.getByText("No expenses yet.")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});
+
+test("E2E-35: an expense deleted by someone else says so and offers no action", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, U);
+  const alex = await join(request, trip, "Alex");
+  const p = await makeExpense(request, trip, U, { amount: 30 });
+  const q = await makeExpense(request, trip, U, { amount: 20 });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+  await openEditor(page, trip, p);
+  const second = await page.context().newPage();
+  await second.goto(`/trips/${trip.shareToken}/expenses/${q}`);
+  await expect(second.getByText("USD 20.00")).toBeVisible();
+
+  for (const id of [p, q]) {
+    const response = await request.delete(`/api/trips/${trip.id}/expenses/${id}`, {
+      headers: asMember(alex),
+    });
+    expect(response.status()).toBe(200);
+  }
+
+  const expectDeleted = async (screen: Page) => {
+    await expect(alertWith(screen, "This expense has been deleted.")).toBeVisible();
+    await expect(screen.getByRole("link", { name: "Back to expenses" })).toHaveCount(1);
+    for (const name of ["Edit expense", "Delete expense", "Save changes", "Yes, delete"]) {
+      await expect(button(screen, name)).toHaveCount(0);
+    }
+  };
+
+  await editorField(page, "Location").fill("Orchard");
+  await button(page, "Save changes").click();
+  await expectDeleted(page);
+
+  await button(second, "Delete expense").click();
+  await button(second, "Yes, delete").click();
+  await expectDeleted(second);
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/${p}`);
+  await expect(alertWith(page, "Expense not found.")).toBeVisible();
+
+  const patched = await request.patch(`/api/trips/${trip.id}/expenses/${p}`, {
+    headers: asCreator(trip),
+    data: { location: "Orchard" },
+  });
+  expect(patched.status()).toBe(404);
+  expect(((await patched.json()) as { code: string }).code).toBe("expense-deleted");
+
+  await page.goto(`/trips/${trip.shareToken}/expenses`);
+  await expect(page.getByText("No expenses yet.")).toBeVisible();
+});
+
+test("E2E-36: someone who is not a member cannot delete an expense", async ({ request }) => {
+  const trip = await createTrip(request, U);
+  const other = await createTrip(request, U);
+  const blair = await join(request, trip, "Blair");
+  const outsider = await join(request, other, "Casey");
+  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
+  await removeMember(request, trip, blair);
+
+  const callers: Record<string, string>[] = [{}, asMember(blair), asMember(outsider)];
+  for (const headers of callers) {
+    const response = await request.delete(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+      headers,
+    });
+    expect(response.status()).toBe(403);
+    expect(((await response.json()) as { code: string }).code).toBe("not-a-member");
+  }
+
+  const listed = await request.get(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+  });
+  expect(listed.status()).toBe(200);
+  expect(((await listed.json()) as { expenses: { id: string }[] }).expenses).toMatchObject([
+    { id: expenseId },
+  ]);
+
+  const unknown = await request.delete(`/api/trips/${trip.id}/expenses/nope`, {
+    headers: asCreator(trip),
+  });
+  expect(unknown.status()).toBe(404);
+  expect(((await unknown.json()) as { code: string }).code).toBe("expense-not-found");
+});
+
+test("E2E-37: a deleted expense needs no rate but still fixes the currency", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, Y);
+  const expenseId = await makeExpense(request, trip, { ...Y, currency: "USD" }, { amount: 10 });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
+
+  const deleted = await request.delete(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+    headers: asCreator(trip),
+  });
+  expect(deleted.status()).toBe(200);
+  expect(await deleted.json()).toEqual({ deleted: true });
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(page.getByText("Everyone is settled up.")).toBeVisible();
+  await expect(page.getByText("Missing a rate")).toHaveCount(0);
+
+  await page.goto(`/trips/${trip.shareToken}/rates`);
+  await expect(page.getByText("No other currencies recorded yet.")).toBeVisible();
+  await expect(page.getByRole("option", { name: "USD" })).toHaveCount(0);
+
+  const changed = await request.patch(`/api/trips/${trip.id}`, {
+    headers: asCreator(trip),
+    data: {
+      destinationCountry: "Singapore",
+      startDate: Y.startDate,
+      endDate: Y.endDate,
+      fromCurrency: "JPY",
+    },
+  });
+  expect(changed.status()).toBe(409);
+  expect(((await changed.json()) as { code: string }).code).toBe("trip-currency-fixed");
+});
+
+test("E2E-38: deleting after a settlement shows money owed back", async ({ page, request }) => {
+  const trip = await createTrip(request, U);
+  const alex = await join(request, trip, "Alex");
+  const expenseId = await makeSplitExpense(request, trip, U, {
+    amount: 30,
+    shares: [{ amount: 15 }, { member: alex, amount: 15 }],
+  });
+  const settled = await request.post(`/api/trips/${trip.id}/settlements`, {
+    headers: asMember(alex),
+    data: { fromId: alex.participantId, toId: null, amount: 15 },
+  });
+  expect(settled.status()).toBe(200);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await button(page, "Delete expense").click();
+  await button(page, "Yes, delete").click();
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}/expenses`);
+
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(balanceLine(page, "Trip creator owes Alex USD 15.00")).toBeVisible();
+});

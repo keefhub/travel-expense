@@ -6,11 +6,13 @@ import { useCallback, useState } from "react";
 // components/ManageParticipants.tsx and components/SharedExpenseForm.tsx).
 import type { JSX } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { getParticipants } from "@/lib/participants";
 import { loadTrip, type TripViewer } from "@/lib/membership";
 import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
 import {
   buildAttributionOptions,
+  deleteSharedExpense,
   getSharedExpense,
   partitionShares,
   updateSharedExpense,
@@ -22,18 +24,20 @@ import {
   type EditExpensePayload,
 } from "@/lib/expenseDraft";
 import { getAllCategories } from "@/lib/categories";
-import { formatAmount } from "@/lib/money";
+import { formatAmount, formatMoney } from "@/lib/money";
 import type {
   SharedExpense,
   SharedTripDetails,
   TripMembers,
 } from "@/lib/types";
+import ConfirmPanel from "@/components/ConfirmPanel";
 import { ExpenseHeading, FieldList } from "@/components/ExpenseSummary";
 import SharedExpenseEditor, {
   type SaveOutcome,
 } from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
 type DetailData = {
   expense: SharedExpense;
@@ -85,16 +89,7 @@ export default function SharedExpenseDetail({
   );
 }
 
-// Mounted only once the expense is loaded, and stays mounted across a reload.
-function ExpenseView({
-  token,
-  viewer,
-  data,
-  isStale,
-  reloadStale,
-  setData,
-  reportFailure,
-}: {
+type ExpenseViewProps = {
   token: string;
   viewer: TripViewer;
   data: DetailData;
@@ -102,13 +97,87 @@ function ExpenseView({
   reloadStale(): void;
   setData(data: DetailData): void;
   reportFailure(failure: TripFailure): boolean;
-}): JSX.Element {
-  const { expense } = data;
-  const [editing, setEditing] = useState(false);
+};
+
+// Which of the editor and the delete panel is open, and what the screen says.
+function useExpenseActions() {
+  // The editor and the delete panel are never open together.
+  const [open, setOpen] = useState<"editor" | "delete" | null>(null);
   const [deleted, setDeleted] = useState(false);
-  // Why the last save was refused; stays until "Save changes" is pressed again.
+  // Why the last save was refused, or that someone else deleted the expense;
+  // stays until a save or delete is sent again.
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Nothing is left to edit or delete; the old details stay.
+  function showDeleted(message: string) {
+    setNotice(message);
+    setOpen(null);
+    setDeleted(true);
+  }
+
+  return { open, setOpen, deleted, notice, setNotice, showDeleted };
+}
+
+// Sends the delete; a deleted expense leaves for the list.
+function useExpenseDelete({
+  token,
+  viewer,
+  expenseId,
+  setNotice,
+  showDeleted,
+  reportFailure,
+}: {
+  token: string;
+  viewer: TripViewer;
+  expenseId: string;
+  setNotice(notice: string | null): void;
+  showDeleted(message: string): void;
+  reportFailure(failure: TripFailure): boolean;
+}) {
+  const router = useRouter();
+
+  // What the panel is to show; null when the screen has dealt with it.
+  return async function remove(): Promise<string | null> {
+    setNotice(null);
+    const result = await deleteSharedExpense(
+      viewer.tripId,
+      expenseId,
+      viewer.auth
+    );
+    if (result.ok) {
+      router.replace(`/trips/${token}/expenses`);
+      return null;
+    }
+    if (reportFailure(result.failure)) return null;
+    const { kind, message } = result.failure;
+    if (kind === "expense-deleted") {
+      showDeleted(message);
+      return null;
+    }
+    return kind === "no-reply" || kind === "server-error"
+      ? `The expense was not deleted. ${message}`
+      : message;
+  };
+}
+
+// Sends the editor's changes and applies what comes back.
+function useExpenseSave({
+  viewer,
+  data,
+  setOpen,
+  setNotice,
+  showDeleted,
+  reloadStale,
+  setData,
+  reportFailure,
+}: Pick<
+  ExpenseViewProps,
+  "viewer" | "data" | "reloadStale" | "setData" | "reportFailure"
+> &
+  Pick<
+    ReturnType<typeof useExpenseActions>,
+    "setOpen" | "setNotice" | "showDeleted"
+  >) {
   // What the screen does about a refused save; the editor shows what is returned.
   function refusedSave(failure: TripFailure): string | null {
     if (reportFailure(failure)) return null;
@@ -118,10 +187,13 @@ function ExpenseView({
       kind === "expense-changed" ||
       kind === "expense-deleted"
     ) {
-      setNotice(message);
-      setEditing(false);
-      if (kind === "expense-deleted") setDeleted(true);
-      else reloadStale();
+      if (kind === "expense-deleted") {
+        showDeleted(message);
+      } else {
+        setNotice(message);
+        setOpen(null);
+        reloadStale();
+      }
       return null;
     }
     return kind === "no-reply" || kind === "server-error"
@@ -129,10 +201,12 @@ function ExpenseView({
       : message;
   }
 
-  async function save(payload: EditExpensePayload): Promise<SaveOutcome> {
+  return async function save(
+    payload: EditExpensePayload
+  ): Promise<SaveOutcome> {
     const result = await updateSharedExpense(
       viewer.tripId,
-      expense.id,
+      data.expense.id,
       payload,
       viewer.auth
     );
@@ -140,9 +214,23 @@ function ExpenseView({
       return { saved: false, message: refusedSave(result.failure) };
     }
     setData({ ...data, expense: result.data });
-    setEditing(false);
+    setOpen(null);
     return { saved: true };
-  }
+  };
+}
+
+// Mounted only once the expense is loaded, and stays mounted across a reload.
+function ExpenseView(props: ExpenseViewProps): JSX.Element {
+  const { token, data, isStale } = props;
+  const { expense } = data;
+  const actions = useExpenseActions();
+  const { open, setOpen, deleted, notice, setNotice } = actions;
+  const save = useExpenseSave({ ...props, ...actions });
+  const remove = useExpenseDelete({
+    ...props,
+    ...actions,
+    expenseId: expense.id,
+  });
 
   return (
     <div className="page">
@@ -152,28 +240,101 @@ function ExpenseView({
           {notice}
         </p>
       )}
-      {!editing && !deleted && (
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => setEditing(true)}
-          disabled={isStale}
-        >
-          Edit expense
-        </button>
+      {open === null && !deleted && (
+        <ExpenseButtons disabled={isStale} onOpen={setOpen} />
       )}
-      {editing && (
+      {open === "editor" && (
         <ExpenseEdit
           data={data}
           onSave={save}
           onSubmitPress={() => setNotice(null)}
-          onCancel={() => setEditing(false)}
+          onCancel={() => setOpen(null)}
+        />
+      )}
+      {open === "delete" && (
+        <ExpenseDelete
+          expense={expense}
+          onDelete={remove}
+          onCancel={() => setOpen(null)}
         />
       )}
       <Link href={`/trips/${token}/expenses`} className="link self-start">
         Back to expenses
       </Link>
     </div>
+  );
+}
+
+function ExpenseButtons({
+  disabled,
+  onOpen,
+}: {
+  disabled: boolean;
+  onOpen(open: "editor" | "delete"): void;
+}): JSX.Element {
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        className="btn-secondary"
+        onClick={() => onOpen("editor")}
+        disabled={disabled}
+      >
+        Edit expense
+      </button>
+      <button
+        type="button"
+        className="btn-danger"
+        onClick={() => onOpen("delete")}
+        disabled={disabled}
+      >
+        Delete expense
+      </button>
+    </div>
+  );
+}
+
+// Asks before deleting. A failure keeps the panel open, to try again.
+function ExpenseDelete({
+  expense,
+  onDelete,
+  onCancel,
+}: {
+  expense: SharedExpense;
+  onDelete(): Promise<string | null>;
+  onCancel(): void;
+}): JSX.Element {
+  const [error, setError] = useState<string | null>(null);
+  const { pending, run } = useSubmitOnce();
+
+  function confirm() {
+    run(async () => {
+      setError(null);
+      const message = await onDelete();
+      // With no message the screen has moved on, so the button stays closed.
+      if (message === null) return "done";
+      setError(message);
+      return "again";
+    });
+  }
+
+  return (
+    <ConfirmPanel
+      title="Delete this expense?"
+      headingLevel={2}
+      confirmLabel="Yes, delete"
+      tone="danger"
+      pending={pending}
+      error={error}
+      onConfirm={confirm}
+      onCancel={onCancel}
+    >
+      <p>
+        {formatMoney(expense.amount, expense.currency)} for {expense.category}{" "}
+        on {expense.date} will be removed from the list and the balances. It
+        cannot be restored.
+      </p>
+    </ConfirmPanel>
   );
 }
 

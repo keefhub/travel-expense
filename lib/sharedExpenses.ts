@@ -353,3 +353,14 @@ export async function updateSharedExpense(
     timeoutMs: REPLY_TIMEOUT_MS,
   });
 }
+
+export async function deleteSharedExpense(
+  tripId: string,
+  expenseId: string,
+  auth: ParticipantAuth
+): Promise<TripResult<{ deleted: true }>> {
+  return tripRequest<{ deleted: true }>(
+    `/api/trips/${tripId}/expenses/${expenseId}`,
+    { method: "DELETE", auth, timeoutMs: REPLY_TIMEOUT_MS }
+  );
+}
