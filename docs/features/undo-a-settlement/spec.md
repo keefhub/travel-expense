@@ -224,3 +224,76 @@ and Ben joined and an expense of 50 (or the stated amount) paid by Ana and owed 
   `REFERENCE.md`: add the undo route, `SettlementHistory`, the migration and its three columns; amend the lines for the
   settlements and balances routes (who may settle, the `settlements` reply), `lib/tripLedger.ts`, `lib/balances.ts`,
   `lib/tripErrors.ts` and `TripBalances`.
+
+### Step 3 — thermos fix (Q0): one home for expense writes, refusals, the unconfirmed test and the date fields
+
+- **Tests:** none
+- **Depends on:** Step 2
+- **Files:**
+  - change `lib/expenseRecord.ts`
+  - change `lib/expenseInput.ts`
+  - change `lib/tripLedger.ts`
+  - change `app/api/trips/[id]/expenses/route.ts`
+  - change `app/api/trips/[id]/expenses/[expenseId]/route.ts`
+  - change `lib/tripErrors.ts`
+  - change `components/SharedExpenseDetail.tsx`
+  - change `components/SettlementHistory.tsx`
+  - change `components/TripFields.tsx`
+  - change `components/TripSetupForm.tsx`
+  - change `components/TripEditForm.tsx`
+  - change `REFERENCE.md`
+  - change `docs/requirements/shared-money-design.md`
+- **Risk:** high — moves the code that writes money records.
+- **Verify:**
+  - `npm run typecheck` → exit 0
+  - `npm run lint:new` → exit 0
+  - `npx playwright test e2e/undo-a-settlement.spec.ts e2e/correct-shared-expenses.spec.ts e2e/record-several-payers.spec.ts e2e/record-shared-money-once.spec.ts e2e/reliable-expense-entry.spec.ts e2e/keep-trip-access.spec.ts e2e/020-attribute-an-expense-to-payer-and-split.spec.ts e2e/022-settle-up-a-balance.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/start-a-shared-trip.spec.ts e2e/show-members-by-name.spec.ts e2e/keep-trip-details-current.spec.ts e2e/safe-country-change.spec.ts e2e/shared-money-acceptance.spec.ts e2e/shared-money-design.spec.ts e2e/safety-batch-design.spec.ts --workers=1` → all passed
+- **Stop-if:** a file other than the two expense routes, `lib/expenseRecord.ts` and `lib/tripLedger.ts` uses
+  `isDepartedShare`, `toPersonRows`, `toPayerWrite` or `EXPENSE_PEOPLE`; or the move cannot be made without a change
+  of behaviour or of an e2e file.
+- **Notes:** structure only: every status, body, stored row and visible text stays as it is, and no e2e file changes.
+  No new module. `isDepartedShare` moves too, because `lib/tripLedger.ts` imports `lib/expenseRecord.ts`, which must
+  not import it back. The routes keep the guard, the parsing, the checks (including `refusalOf` and the referential
+  check) and the reply. Signatures other code depends on:
+  - `createExpense(tx, tripId, input, people): Promise<ExpenseRow>`
+  - `updateExpense(tx, row, next, people, { sendsShares, editedBy }): Promise<ExpenseRow>`
+  - `parseRefusal(reason): Response`: `"too-large"` is `refuse("expense-amount-too-large")`, else `invalidExpense()`
+  - `moneyRefusal(reason, currency): Response`: `whole-amount`, `whole-share` and `whole-paid` are 400 with
+    `wholeAmountsMessage(currency)`, else `invalidExpense()`
+  - `isUnconfirmed(failure: { kind: TripFailureKind }): boolean`: true for `no-reply` and `server-error`
+  - `DateRangeFields({ startDate, endDate, errors, onChange })`, `onChange` giving both dates
+
+  `SharedExpenseDetail` and `SettlementHistory` keep their own sentences. `lib/sharedTrip.ts` and `TripLoadState`
+  test `no-reply` alone, a different question: leave them. In the design, amend only the `lib/expenseInput.ts` and
+  `lib/expenseRecord.ts` lines under "Modules". In `REFERENCE.md`, amend the lines for the two expense routes,
+  `lib/expenseRecord.ts`, `lib/expenseInput.ts`, `lib/tripErrors.ts` and `TripFields`.
+
+Done when:
+
+- `keepDeparted`, `replacePayers`, `replaceShares` and `writeExpense` are defined in no file under `app/`;
+  `keepDeparted`, `replacePayers` and `replaceShares` are private to `lib/expenseRecord.ts`, and `writeExpense`'s
+  rules are inside its `updateExpense`.
+- `lib/expenseRecord.ts` exports `createExpense` and `updateExpense`; the POST route calls the first and the PATCH
+  route the second, and neither route calls `.expense.create(`.
+- `toPersonRows`, `toPayerWrite` and `EXPENSE_PEOPLE` are no longer exported.
+- `isDepartedShare` is exported by `lib/expenseRecord.ts` only, and `lib/tripLedger.ts` imports it from there.
+- The header comment of `lib/expenseRecord.ts` says it reads and writes stored expenses.
+- `lib/expenseInput.ts` exports `parseRefusal` and `moneyRefusal`, and both expense routes use them.
+- Neither expense route imports `wholeAmountsMessage` or names `"too-large"`, `"whole-amount"`, `"whole-share"` or
+  `"whole-paid"`; the PATCH route's own money case is only `currency-fixed` and `below-fixed` to `members-changed`.
+- `lib/tripErrors.ts` exports `isUnconfirmed`; `leavesTrip`, both places in `SharedExpenseDetail` and `messageOf`
+  in `SettlementHistory` use it, and no other expression tests a failure for `"no-reply"` or `"server-error"`
+  together.
+- `components/TripFields.tsx` exports `DateRangeFields`; `TripSetupForm` and `TripEditForm` use it and no longer
+  import `DateField`.
+- No function or component this Step writes or changes is longer than about 60 lines: in particular the PATCH and
+  POST handlers, and `TripSetupForm`, whose state and submit move to a hook in the same file as `useTripEdit` does.
+- No function takes an argument only to write a result into it.
+- The Step's commit touches nothing under `e2e/` and adds no file.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-29 | Step 3 added: thermos fix Q0, structure only (no earlier rule, test row, decision or Step changed) |

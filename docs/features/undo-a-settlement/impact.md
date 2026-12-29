@@ -26,6 +26,11 @@
 | `hooks/useSharedTrip.ts`, `components/ConfirmPanel.tsx`, `lib/tripPeople.ts`, `lib/tripAccess.ts`, `lib/tripLock.ts`, `lib/money.ts`, `lib/localDate.ts`, `lib/membership.ts` | read-only | opened (`membership`: `TripViewer.optionId`) | — | Reused as they are |
 | `components/ConfirmSettleBalance.tsx`, `lib/paymentRetry.ts` | read-only | opened | — | Unchanged |
 | `lib/storage.ts`, `package.json`, merged folders under `prisma/migrations/` | don't-touch | — | — | No storage, dependency or old-migration change |
+| `lib/expenseRecord.ts`, `lib/expenseInput.ts` | change | opened; grep for importers | the two expense routes, `lib/tripLedger.ts` | Thermos fix Q0: expense writes and refusals get one home |
+| `app/api/trips/[id]/expenses/route.ts`, `app/api/trips/[id]/expenses/[expenseId]/route.ts` | change | opened | `lib/sharedExpenses.ts` client calls; API calls in e2e | Q0: guard, parse, check and reply only |
+| `components/SharedExpenseDetail.tsx` | change | opened the failure branches | the expense page | Q0: `isUnconfirmed` |
+| `components/TripFields.tsx`, `components/TripSetupForm.tsx`, `components/TripEditForm.tsx` | change | opened; grep for importers | `app/page.tsx`, `app/trip/new`, `app/trip/edit`, `SharedTripEdit` | Q0: `DateRangeFields` |
+| `docs/requirements/shared-money-design.md` | change | opened the module lines | the design tests read no module line | Q0: the two modules' roles and imports |
 
 ## Safety facts
 
