@@ -61,6 +61,19 @@ npm start       # next start
 
 There is no separate `typecheck` script; `npm run build` is what catches type errors.
 
+### CI and deploys
+
+- **CI** ([.github/workflows/cicd.yml](.github/workflows/cicd.yml)) runs on pull requests into `master` and on
+  pushes to `master`: lint, build (which type-checks), migrations against an empty Postgres, the full
+  Playwright suite, and a leaked-secret check. `CI passed` is the one check to require. It uses no secret and
+  never deploys. A separate security scan only reports.
+- **Playwright in CI** uses a throwaway Postgres. `.github/cicd/local-postgres.mjs` lets the Neon driver reach
+  it without any change to `lib/db.ts`.
+- **Deploys** come from Vercel's Git integration, limited by [vercel.json](vercel.json): only `master` deploys,
+  and a change that touches only docs, tests or agent files is skipped. Other branches get no preview.
+- **Production migrations are still applied by hand** (`npx prisma migrate deploy`), before the code that
+  needs them is merged. Neither CI nor the Vercel build runs them.
+
 ## 4. Current file layout
 
 ```

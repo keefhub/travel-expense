@@ -1,0 +1,19 @@
+# From the agents-assemble ci-cd blueprint, adapted to this repository. Edit it here; do not run the blueprint again.
+name: Security scan (weekly)
+
+# Finds problems disclosed since the last push. GitHub runs a schedule only from the default branch.
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    uses: ./.github/workflows/cicd-security.yml
