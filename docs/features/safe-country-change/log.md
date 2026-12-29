@@ -37,6 +37,16 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T06:37:17.525Z | completion | 3 | - | - | e2e-pass | - | - | - |
 | 2026-12-29T06:38:22.825Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 8/9948/125319/109409 | 64.2s |
 | 2026-12-29T06:38:22.830Z | completion | 3 | - | - | review-pass | - | - | - |
+| 2026-12-29T07:05:14.693Z | dispatch | - | spec-revise | 3 | done | claude-sonnet-5-6 | 22/6960/608884/55360 | 50.6s |
+| 2026-12-29T07:06:52.703Z | dispatch | 4 | tests | 1 | done | claude-sonnet-5-6 | 16/4857/411393/52214 | 95.1s |
+| 2026-12-29T07:10:16.415Z | red | 4 | - | - | pass | - | - | - |
+| 2026-12-29T07:13:15.800Z | dispatch | 4 | implement | 1 | done | claude-sonnet-5-6 | 10/2517/192827/35862 | 178.3s |
+| 2026-12-29T07:15:50.510Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T07:16:12.654Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 10/3180/104903/31477 | 21.4s |
+| 2026-12-29T07:16:12.842Z | commit | 4 | - | 1 | committed | - | - | - |
+| 2026-12-29T07:16:30.992Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T07:17:21.645Z | dispatch | - | feature-review | 3 | pass | claude-sonnet-5-6 | 10/7760/258637/121739 | 49.6s |
+| 2026-12-29T07:17:21.650Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -45,6 +55,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 1 | committed |
 | 2 | 1 | committed |
 | 3 | 1 | committed |
+| 4 | 1 | committed |
 
 ## Decisions and deviations
 
@@ -63,14 +74,20 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 
 - Deviation (implement a1): The test file e2e/safety-batch-thermos-b3.spec.ts was already in the working tree (untracked) when this step started, so it was run as written and not edited.
 
+### Step 4
+
+- Decision (implement a1): [auto] The button's visibility is a separate boolean state, set on the trip-exists answer and cleared at the start of every submit.
+- Decision (implement a1): [auto] The tap is handled by a local handleShowTrip function inside TripSetupForm.
+- Deviation (implement a1): e2e/safety-batch-thermos-b4.spec.ts was already in the working tree, untracked, with both tests the Step asks for, so I ran it as it was and did not write or edit it.
+
 ## Totals
 
-- Events: 31
-- Wall time: 5h 10m 58s (first to last event)
+- Events: 41
+- Wall time: 5h 49m 57s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 266 | 147933 | 6560518 | 1166525 |
+| claude-sonnet-5-6 | 334 | 173207 | 8137162 | 1463177 |
 
 ## Completion
 
