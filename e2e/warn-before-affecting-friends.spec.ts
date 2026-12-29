@@ -55,6 +55,10 @@ const SOLO_RESET =
 const SHARED_RESET =
   "Resetting deletes the expenses, exchange rates and your own categories on this device. Your shared trip stays, for you and for your friends. This cannot be undone.";
 const JOINED_KEPT = "Trips you joined stay on this device.";
+const STAYS_PRIVATE =
+  "Expenses you have already recorded stay private to you. Friends will not see them.";
+const NO_SHARED_IN_DASHBOARD = "Your dashboard will not include shared expenses.";
+const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
 
 interface SharedTrip {
   id: string;
@@ -643,4 +647,132 @@ test("E2E-21: broken storage on a shared reset removes nothing and says so", asy
   await expect(alertWith(page, STORAGE_ERROR)).toHaveText(STORAGE_ERROR);
   await expect(resetAlert(page)).toHaveText(SHARED_RESET);
   await expectSeededStorage(page, trip);
+});
+
+// ShareTripLink's own section: the h2 is a direct child of it.
+const shareSection = (page: Page) =>
+  page.getByRole("heading", { level: 2, name: "Invite friends" }).locator("..");
+const inviteButton = (page: Page) =>
+  shareSection(page).getByRole("button", { name: "Invite friends" });
+const shareButton = (page: Page) =>
+  shareSection(page).getByRole("button", { name: "Share trip" });
+const shareHeading = (page: Page) => page.getByRole("heading", { name: "Share this trip?" });
+const joinLink = (page: Page) => shareSection(page).locator("p").filter({ hasText: "/join/" });
+
+async function expectShareNotice(page: Page) {
+  await expect(shareHeading(page)).toBeVisible();
+  const notice = shareSection(page).getByRole("alert").filter({ hasText: STAYS_PRIVATE });
+  await expect(notice).toContainText(STAYS_PRIVATE);
+  await expect(notice).toContainText(NO_SHARED_IN_DASHBOARD);
+}
+
+// Every POST that creates a shared trip, as sent by this page.
+function countCreates(page: Page): string[] {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/trips") {
+      sent.push(request.url());
+    }
+  });
+  return sent;
+}
+
+test("E2E-16: the first share says what stays private before any request", async ({ page }) => {
+  await seedOnce(page, { [KEYS.trip]: TRIP });
+  const creates = countCreates(page);
+
+  await page.goto("/settings");
+  await inviteButton(page).click();
+  await expectShareNotice(page);
+  expect(creates).toHaveLength(0);
+  expect(await stored(page, KEYS.link)).toBeNull();
+
+  await shareButton(page).click();
+  await expect(joinLink(page)).toContainText("/join/");
+  expect(creates).toHaveLength(1);
+});
+
+test("E2E-17: cancelling the share notice shares nothing, also after a reload", async ({
+  page,
+}) => {
+  await seedOnce(page, { [KEYS.trip]: TRIP, ...PRIVATE_DATA });
+  const creates = countCreates(page);
+
+  await page.goto("/settings");
+  await inviteButton(page).click();
+  await expectShareNotice(page);
+  await shareSection(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(shareHeading(page)).toHaveCount(0);
+
+  await page.reload();
+  await expect(inviteButton(page)).toBeVisible();
+  expect(creates).toHaveLength(0);
+  expect(await stored(page, KEYS.link)).toBeNull();
+  expect(await stored(page, KEYS.expenses)).toEqual(PRIVATE_DATA[KEYS.expenses]);
+
+  await inviteButton(page).click();
+  await expectShareNotice(page);
+});
+
+test("E2E-18: a failed share says so, and the next tap shows the notice again", async ({
+  page,
+}) => {
+  await seedOnce(page, { [KEYS.trip]: TRIP });
+  await page.route("**/api/trips", (route) => route.abort());
+
+  await page.goto("/settings");
+  await inviteButton(page).click();
+  await shareButton(page).click();
+
+  const alerts = shareSection(page).getByRole("alert");
+  await expect(alerts).toHaveText([UNREACHABLE]);
+  await expect(shareHeading(page)).toHaveCount(0);
+  await expect(joinLink(page)).toHaveCount(0);
+  expect(await stored(page, KEYS.link)).toBeNull();
+
+  await inviteButton(page).click();
+  await expectShareNotice(page);
+  await expect(alerts).toHaveCount(1);
+});
+
+test("E2E-19: a link stored while the notice is open is shown, not replaced", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedOnce(page, { [KEYS.trip]: TRIP });
+  const creates = countCreates(page);
+
+  await page.goto("/settings");
+  await inviteButton(page).click();
+  await expectShareNotice(page);
+  await writeStored(page, KEYS.link, linkOf(trip));
+  await shareButton(page).click();
+
+  await expect(joinLink(page)).toContainText(`/join/${trip.shareToken}`);
+  expect(creates).toHaveLength(0);
+  expect(await stored(page, KEYS.link)).toEqual(linkOf(trip));
+});
+
+test("E2E-20: a link stored while the share request waits is kept and shown", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedOnce(page, { [KEYS.trip]: TRIP });
+  const held: Route[] = [];
+  await page.route("**/api/trips", (route) => {
+    held.push(route);
+  });
+
+  await page.goto("/settings");
+  await inviteButton(page).click();
+  await shareButton(page).click();
+  await expect.poll(() => held.length).toBe(1);
+
+  await writeStored(page, KEYS.link, linkOf(trip));
+  await held[0].continue();
+
+  await expect(joinLink(page)).toContainText(`/join/${trip.shareToken}`);
+  expect(await stored(page, KEYS.link)).toEqual(linkOf(trip));
 });

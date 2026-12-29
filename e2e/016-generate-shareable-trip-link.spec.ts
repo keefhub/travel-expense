@@ -80,11 +80,12 @@ test.describe("feature 016 — generate a shareable trip link", () => {
     // via the UI (every other scenario's createRealTripLink already has a
     // warm connection by the time it runs), and a cold serverless connect
     // can exceed 5s.
+    await section.getByRole("button", { name: "Invite friends" }).click();
     await Promise.all([
       page.waitForResponse(
         (res) => res.url().endsWith("/api/trips") && res.request().method() === "POST"
       ),
-      section.getByRole("button", { name: "Invite friends" }).click(),
+      section.getByRole("button", { name: "Share trip" }).click(),
     ]);
 
     const paragraph = linkParagraph(page);
@@ -177,11 +178,10 @@ test.describe("feature 016 — generate a shareable trip link", () => {
     await page.getByLabel("Start date").fill("2026-03-01");
     await page.getByLabel("End date").fill("2026-03-10");
 
-    // submitNewTrip fires the teardown DELETE without awaiting it (fire-and-
-    // forget by design, so a slow/failed delete never blocks new-trip
-    // creation — see lib/trip.ts). Wait for that response directly rather
-    // than assuming enough time has passed by the time later assertions run,
-    // or the DELETE-replay check below could race the original request.
+    // submitNewTrip awaits the teardown DELETE and saves the new trip only
+    // once the server has confirmed it (see lib/trip.ts). Wait for that
+    // response directly, so the DELETE-replay check below cannot race the
+    // original request.
     await Promise.all([
       page.waitForResponse(
         (res) => res.url().includes(`/api/trips/${link.tripId}`) && res.request().method() === "DELETE"
@@ -238,6 +238,7 @@ test.describe("feature 016 — generate a shareable trip link", () => {
 
     const section = shareSection(page);
     await section.getByRole("button", { name: "Invite friends" }).click();
+    await section.getByRole("button", { name: "Share trip" }).click();
 
     await expect(section.getByRole("alert")).toBeVisible();
     await expect(linkParagraph(page)).toHaveCount(0);
@@ -273,7 +274,8 @@ test.describe("feature 016 — generate a shareable trip link", () => {
     });
     await page.goto("/settings");
 
-    const button = shareSection(page).getByRole("button", { name: "Invite friends" });
+    await shareSection(page).getByRole("button", { name: "Invite friends" }).click();
+    const button = shareSection(page).getByRole("button", { name: "Share trip" });
     // Two raw DOM click events dispatched back-to-back, not two Playwright
     // .click() calls. Playwright's .click() waits for the element to be
     // "enabled" before it acts, but this component disables the button
