@@ -120,6 +120,11 @@ model Settlement {
   amount    Float
   retryKey  String?
   createdAt DateTime @default(now())
+  // Who recorded and who undid it, as `actorOf` writes them; null = not recorded.
+  recordedBy String?
+  undoneBy   String?
+  // Set = undone: the row is never netted and never deleted.
+  undoneAt   DateTime?
   @@unique([tripId, retryKey])
   @@index([tripId])
 }

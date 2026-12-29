@@ -15,7 +15,8 @@ export type TripErrorCode =
   | "rate-needs-confirmation"
   | "expense-not-found"
   | "expense-deleted"
-  | "expense-changed";
+  | "expense-changed"
+  | "not-your-settlement";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -105,6 +106,12 @@ export const TRIP_ERRORS: Record<
     status: 409,
     error: "This expense has changed. Nothing was saved.",
     message: "This expense has changed. Nothing was saved.",
+    leaves: null,
+  },
+  "not-your-settlement": {
+    status: 403,
+    error: "Only the two people involved or the trip creator can do this.",
+    message: "Only the two people involved or the trip creator can do this.",
     leaves: null,
   },
 };

@@ -1,6 +1,7 @@
 import type {
   SharedExchangeRate,
   BalanceLine,
+  SharedSettlement,
   TripBalancesResult,
 } from "@/lib/types";
 import { amountProblem, apportion, isWholeUnitCurrency } from "@/lib/money";
@@ -37,6 +38,18 @@ export interface BalanceSettlementInput {
   fromId: string | null; // null = trip creator, same convention as BalanceExpenseInput.payerId
   toId: string | null; // null = trip creator
   amount: number; // trip-currency; a settlement is never expressed in another currency
+}
+
+// Who may record or undo a payment: the trip creator or either of its two people.
+export function maySettle(
+  actor: string,
+  line: { fromId: string | null; toId: string | null }
+): boolean {
+  return (
+    actor === TRIP_CREATOR_ID ||
+    actor === (line.fromId ?? TRIP_CREATOR_ID) ||
+    actor === (line.toId ?? TRIP_CREATOR_ID)
+  );
 }
 
 type Converted = { shareCents: number[]; creditCents: number };
@@ -292,6 +305,7 @@ export function decidePayment(
 export type TripBalancesData = {
   balances: TripBalancesResult;
   tripCurrency: string;
+  settlements: SharedSettlement[]; // newest first, undone ones included
 };
 
 export async function fetchTripBalances(
@@ -351,4 +365,15 @@ export async function settleBalance(
     auth,
     body: input,
   });
+}
+
+export async function undoSettlement(
+  tripId: string,
+  settlementId: string,
+  auth: ParticipantAuth
+): Promise<TripResult<TripBalancesData>> {
+  return tripRequest<TripBalancesData>(
+    `/api/trips/${tripId}/settlements/${settlementId}/undo`,
+    { method: "POST", auth, timeoutMs: REPLY_TIMEOUT_MS }
+  );
 }

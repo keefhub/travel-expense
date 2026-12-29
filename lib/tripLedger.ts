@@ -1,11 +1,16 @@
 // Server only: a trip's balances and rates, from what is stored.
-import type { Prisma, Trip } from "@prisma/client";
+import type { Prisma, Settlement, Trip } from "@prisma/client";
 import { compareBalanceLines, getTripBalances } from "@/lib/balances";
-import type { BalanceExpenseInput, BalanceSettlementInput } from "@/lib/balances";
+import type {
+  BalanceExpenseInput,
+  BalanceSettlementInput,
+  TripBalancesData,
+} from "@/lib/balances";
 import { getCurrenciesNeedingRates } from "@/lib/currency";
 import { findExpenses, payersOf, type ExpenseRow } from "@/lib/expenseRecord";
-import { loadTripPeople } from "@/lib/tripPeople";
-import type { TripBalancesResult, TripRates } from "@/lib/types";
+import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
+import { loadTripPeople, type TripPeople } from "@/lib/tripPeople";
+import type { SharedSettlement, TripRates } from "@/lib/types";
 
 // A share whose person has left the trip: the live link is gone and the
 // snapshot remains. The trip creator's share has neither and is never departed.
@@ -79,23 +84,10 @@ function severalPayersOf(
   };
 }
 
-export async function loadTripBalances(
-  client: Prisma.TransactionClient,
-  trip: Trip
-): Promise<TripBalancesResult> {
-  const expenses = await findExpenses(client, trip.id);
-
-  const rates = await client.exchangeRate.findMany({
-    where: { tripId: trip.id },
-  });
-
-  const settlements = await client.settlement.findMany({
-    where: { tripId: trip.id },
-  });
-
-  // Read the snapshot columns rather than the live foreign keys: a departed
-  // participant's FK is null but their snapshot survives.
-  const balanceExpenses: BalanceExpenseInput[] = expenses.map((expense) => ({
+// Read the snapshot columns rather than the live foreign keys: a departed
+// participant's FK is null but their snapshot survives.
+function toBalanceExpense(expense: ExpenseRow): BalanceExpenseInput {
+  return {
     amount: expense.amount,
     currency: expense.currency,
     payerId: expense.payerParticipantIdSnapshot,
@@ -108,16 +100,68 @@ export async function loadTripBalances(
       amount: share.amount,
       departed: isDepartedShare(share),
     })),
-  }));
+  };
+}
 
-  const balanceSettlements: BalanceSettlementInput[] = settlements.map((s) => ({
-    fromId: s.fromId,
-    toId: s.toId,
-    amount: s.amount,
-  }));
+// The names kept beside ids on expenses, for someone no record names any more.
+function storedNamesOf(expenses: ExpenseRow[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const expense of expenses) {
+    for (const row of [...payersOf(expense), ...expense.shares]) {
+      if (row.participantIdSnapshot !== null) {
+        names.set(row.participantIdSnapshot, row.name);
+      }
+    }
+  }
+  return names;
+}
+
+function toHistoryEntry(
+  row: Settlement,
+  people: TripPeople,
+  storedNames: Map<string, string>
+): SharedSettlement {
+  const fromId = row.fromId ?? TRIP_CREATOR_ID;
+  const toId = row.toId ?? TRIP_CREATOR_ID;
+  const recordedByName = people.actorName(row.recordedBy);
+  const undoneByName = people.actorName(row.undoneBy);
+  return {
+    id: row.id,
+    fromId,
+    fromName: people.nameOf(fromId, storedNames.get(fromId)),
+    toId,
+    toName: people.nameOf(toId, storedNames.get(toId)),
+    amount: row.amount,
+    recordedAt: row.createdAt.toISOString(),
+    ...(recordedByName !== null ? { recordedByName } : {}),
+    ...(row.undoneAt !== null && undoneByName !== null
+      ? { undoneAt: row.undoneAt.toISOString(), undoneByName }
+      : {}),
+  };
+}
+
+// The balances and the settlement history, netted and listed from one read.
+export async function loadBalancesReply(
+  client: Prisma.TransactionClient,
+  trip: Trip
+): Promise<TripBalancesData> {
+  const expenses = await findExpenses(client, trip.id);
+
+  const rates = await client.exchangeRate.findMany({
+    where: { tripId: trip.id },
+  });
+
+  const settlements = await client.settlement.findMany({
+    where: { tripId: trip.id },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+
+  const balanceSettlements: BalanceSettlementInput[] = settlements
+    .filter((s) => s.undoneAt === null)
+    .map((s) => ({ fromId: s.fromId, toId: s.toId, amount: s.amount }));
 
   const result = getTripBalances(
-    balanceExpenses,
+    expenses.map(toBalanceExpense),
     trip.currency,
     rates.map((r) => ({ currency: r.currency, rate: r.rate })),
     balanceSettlements
@@ -134,5 +178,13 @@ export async function loadTripBalances(
     }))
     .sort(compareBalanceLines);
 
-  return { ...result, lines };
+  const storedNames = storedNamesOf(expenses);
+
+  return {
+    balances: { ...result, lines },
+    tripCurrency: trip.currency,
+    settlements: settlements.map((row) =>
+      toHistoryEntry(row, people, storedNames)
+    ),
+  };
 }

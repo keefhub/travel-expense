@@ -119,6 +119,20 @@ export interface BalanceLine {
   amount: number; // trip-currency, rounded to 2 decimal places
 }
 
+// One entry of a shared trip's settlement history.
+export interface SharedSettlement {
+  id: string;
+  fromId: string; // TRIP_CREATOR_ID or a participant id, as in BalanceLine
+  fromName: string;
+  toId: string;
+  toName: string;
+  amount: number; // trip currency, as stored
+  recordedAt: string; // ISO 8601 instant (the row's createdAt)
+  recordedByName?: string; // left out when not recorded
+  undoneAt?: string; // ISO 8601 instant; left out unless undone
+  undoneByName?: string; // present exactly when undoneAt is
+}
+
 export interface TripBalancesResult {
   lines: BalanceLine[];
   isComplete: boolean;
