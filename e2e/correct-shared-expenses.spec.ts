@@ -5,15 +5,19 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
-import { localDatabase } from "./support/database";
+import { localDatabase, writeOldExpense } from "./support/database";
 import {
   asCreator,
   asMember,
+  button,
   createTrip,
   createdEntry,
+  fillRecordForm,
   join,
   joinedEntry,
+  openEditor,
   removeMember,
+  saveChanges,
   seedDevice,
   type CreatedSharedTrip,
   type Participant,
@@ -60,48 +64,6 @@ async function makeExpense(
   });
   expect(response.status()).toBe(201);
   return ((await response.json()) as { expense: { id: string } }).expense.id;
-}
-
-/** An expense the creator paid, written to the database without the new columns. */
-async function writeOldExpense(
-  trip: CreatedSharedTrip,
-  data: TripData,
-  amount: number,
-  shares: { member?: { id: string; name: string }; amount: number }[],
-  settlement?: { fromId: string; amount: number }
-): Promise<void> {
-  const database = await localDatabase();
-  try {
-    await database.expense.create({
-      data: {
-        tripId: trip.id,
-        amount,
-        currency: data.currency,
-        category: "Food",
-        date: new Date("2026-03-01"),
-        paymentMethod: "Cash",
-        location: "Bugis",
-        payerName: "Trip creator",
-        shares: {
-          create: shares.map((share) => ({
-            participantId: share.member?.id ?? null,
-            participantIdSnapshot: share.member?.id ?? null,
-            name: share.member?.name ?? "Trip creator",
-            amount: share.amount,
-          })),
-        },
-      },
-      select: { id: true },
-    });
-    if (settlement) {
-      await database.settlement.create({
-        data: { tripId: trip.id, toId: null, ...settlement },
-        select: { id: true },
-      });
-    }
-  } finally {
-    await database.$disconnect();
-  }
 }
 
 const listItems = (page: Page) => page.getByRole("listitem").filter({ hasText: "Paid by" });
@@ -228,9 +190,9 @@ test("E2E-05: an expense stored before the change reads the same", async ({ page
   const alex = await join(request, trip, "Alex");
   await writeOldExpense(
     trip,
-    U,
+    U.currency,
     30,
-    [{ amount: 15 }, { member: { id: alex.participantId, name: "Alex" }, amount: 15 }],
+    [[null, "Trip creator", 15], [alex, "Alex", 15]],
     { fromId: alex.participantId, amount: 5 }
   );
   await seedMember(page, trip, alex, U);
@@ -253,10 +215,10 @@ test("E2E-06: stored yen fractions read the same", async ({ page, request }) => 
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
-  await writeOldExpense(trip, Y, 1000, [
-    { amount: 333.33 },
-    { member: { id: alex.participantId, name: "Alex" }, amount: 333.33 },
-    { member: { id: blair.participantId, name: "Blair" }, amount: 333.34 },
+  await writeOldExpense(trip, Y.currency, 1000, [
+    [null, "Trip creator", 333.33],
+    [alex, "Alex", 333.33],
+    [blair, "Blair", 333.34],
   ]);
   await seedMember(page, trip, alex, Y);
 
@@ -279,8 +241,8 @@ test("E2E-06: stored yen fractions read the same", async ({ page, request }) => 
 test("E2E-07: an old whole-yen expense is shown without decimals", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
-  await writeOldExpense(trip, Y, 1000, [
-    { member: { id: alex.participantId, name: "Alex" }, amount: 1000 },
+  await writeOldExpense(trip, Y.currency, 1000, [
+    [alex, "Alex", 1000],
   ]);
   await seedMember(page, trip, alex, Y);
 
@@ -314,15 +276,6 @@ test("E2E-08: an unknown expense address says the expense was not found", async 
   await expect(page.getByRole("alert").filter({ hasText: "Expense not found." })).toBeVisible();
   await expect(page.getByText("could not be loaded")).toHaveCount(0);
 });
-
-/** Fills the record screen's mandatory fields; the split keeps its default. */
-async function fillRecordForm(page: Page, amount: string): Promise<void> {
-  await page.getByLabel("Amount", { exact: true }).fill(amount);
-  await page.getByLabel("Category").selectOption("Food");
-  await page.getByLabel("Date").fill("2026-03-01");
-  await page.getByLabel("Payment method").selectOption("Cash");
-  await page.getByLabel("Location").fill("Bugis");
-}
 
 /** One person's row of the record screen's split: the checkbox and its amount. */
 const splitAmongRow = (page: Page, name: string) =>
@@ -468,10 +421,10 @@ test("E2E-13: a payment on a yen fraction is whole or exactly what is owed", asy
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
-  await writeOldExpense(trip, Y, 1000, [
-    { amount: 333.33 },
-    { member: { id: alex.participantId, name: "Alex" }, amount: 333.33 },
-    { member: { id: blair.participantId, name: "Blair" }, amount: 333.34 },
+  await writeOldExpense(trip, Y.currency, 1000, [
+    [null, "Trip creator", 333.33],
+    [alex, "Alex", 333.33],
+    [blair, "Blair", 333.34],
   ]);
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
   const posts: string[] = [];
@@ -566,26 +519,7 @@ const fieldRow = (page: Page, label: string, value: string) =>
 const alertWith = (page: Page, text: string) =>
   page.getByRole("alert").filter({ hasText: text });
 
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-
 const editorField = (page: Page, label: string) => page.getByLabel(label, { exact: true });
-
-/** Opens an expense's details on this page's device and presses "Edit expense". */
-async function openEditor(
-  page: Page,
-  trip: CreatedSharedTrip,
-  expenseId: string
-): Promise<void> {
-  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
-  await button(page, "Edit expense").click();
-  await expect(button(page, "Save changes")).toBeVisible();
-}
-
-/** Saves and waits for the editor to close. */
-async function saveChanges(page: Page): Promise<void> {
-  await button(page, "Save changes").click();
-  await expect(button(page, "Save changes")).toHaveCount(0);
-}
 
 /** Another device: a second browser context with its own storage. */
 async function otherDevice(
@@ -605,10 +539,10 @@ test("E2E-14: a departed share with a fraction stays when the amount changes", a
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
-  await writeOldExpense(trip, Y, 1000, [
-    { amount: 333.33 },
-    { member: { id: alex.participantId, name: "Alex" }, amount: 333.33 },
-    { member: { id: blair.participantId, name: "Blair" }, amount: 333.34 },
+  await writeOldExpense(trip, Y.currency, 1000, [
+    [null, "Trip creator", 333.33],
+    [alex, "Alex", 333.33],
+    [blair, "Blair", 333.34],
   ]);
   const { id: expenseId } = await storedExpense(trip);
   const database = await localDatabase();
@@ -1058,10 +992,10 @@ test("E2E-30: a category edit leaves a fraction record's money as it was", async
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
-  await writeOldExpense(trip, Y, 1000, [
-    { amount: 333.33 },
-    { member: { id: alex.participantId, name: "Alex" }, amount: 333.33 },
-    { member: { id: blair.participantId, name: "Blair" }, amount: 333.34 },
+  await writeOldExpense(trip, Y.currency, 1000, [
+    [null, "Trip creator", 333.33],
+    [alex, "Alex", 333.33],
+    [blair, "Blair", 333.34],
   ]);
   const { id: expenseId } = await storedExpense(trip);
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
@@ -1092,10 +1026,10 @@ test("E2E-31: an old record moves to whole units only when its money changes", a
     data: { currency: "USD", rate: 150 },
   });
   expect(rate.status()).toBe(200);
-  await writeOldExpense(trip, { ...Y, currency: "USD" }, 10, [
-    { amount: 3.34 },
-    { member: { id: alex.participantId, name: "Alex" }, amount: 3.33 },
-    { member: { id: blair.participantId, name: "Blair" }, amount: 3.33 },
+  await writeOldExpense(trip, "USD", 10, [
+    [null, "Trip creator", 3.34],
+    [alex, "Alex", 3.33],
+    [blair, "Blair", 3.33],
   ]);
   const { id: expenseId } = await storedExpense(trip);
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
@@ -1401,10 +1335,10 @@ test("a money edit beside a departed share keeps the old netting rule", async ({
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
-  await writeOldExpense(trip, Y, 1000, [
-    { amount: 333.33 },
-    { member: { id: alex.participantId, name: "Alex" }, amount: 333.33 },
-    { member: { id: blair.participantId, name: "Blair" }, amount: 333.34 },
+  await writeOldExpense(trip, Y.currency, 1000, [
+    [null, "Trip creator", 333.33],
+    [alex, "Alex", 333.33],
+    [blair, "Blair", 333.34],
   ]);
   const { id: expenseId } = await storedExpense(trip);
   await removeMember(request, trip, alex);

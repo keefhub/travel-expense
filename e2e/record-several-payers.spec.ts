@@ -1,13 +1,17 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { localDatabase } from "./support/database";
+import { localDatabase, writeOldExpense } from "./support/database";
 import {
   asCreator,
   asMember,
+  button,
   createTrip,
   createdEntry,
+  fillRecordForm,
   join,
   joinedEntry,
+  openEditor,
   removeMember,
+  saveChanges,
   seedDevice,
   type CreatedSharedTrip,
   type Participant,
@@ -131,42 +135,6 @@ async function setRate(
   expect(response.status()).toBe(200);
 }
 
-/** An expense the creator paid, written to the database with no payer rows. */
-async function writeOldExpense(
-  trip: CreatedSharedTrip,
-  currency: string,
-  amount: number,
-  shares: [Participant | null, string, number][]
-): Promise<string> {
-  const database = await localDatabase();
-  try {
-    const expense = await database.expense.create({
-      data: {
-        tripId: trip.id,
-        amount,
-        currency,
-        category: "Food",
-        date: new Date("2026-03-01"),
-        paymentMethod: "Cash",
-        location: "Bugis",
-        payerName: "Trip creator",
-        shares: {
-          create: shares.map(([member, name, share]) => ({
-            participantId: member?.participantId ?? null,
-            participantIdSnapshot: member?.participantId ?? null,
-            name,
-            amount: share,
-          })),
-        },
-      },
-      select: { id: true },
-    });
-    return expense.id;
-  } finally {
-    await database.$disconnect();
-  }
-}
-
 /** Trip S with E2E-10's stored expense and payment, and Alex's device. */
 async function oldExpense(page: Page, request: APIRequestContext) {
   const trip = await createTrip(request, S);
@@ -174,16 +142,7 @@ async function oldExpense(page: Page, request: APIRequestContext) {
   const id = await writeOldExpense(trip, "SGD", 30, [
     [null, "Trip creator", 15],
     [alex, "Alex", 15],
-  ]);
-  const database = await localDatabase();
-  try {
-    await database.settlement.create({
-      data: { tripId: trip.id, fromId: alex.participantId, toId: null, amount: 5 },
-      select: { id: true },
-    });
-  } finally {
-    await database.$disconnect();
-  }
+  ], { fromId: alex.participantId, amount: 5 });
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, alex, "Alex", S)] });
   return { trip, id };
 }
@@ -509,8 +468,6 @@ test("E2E-11: an old expense is reported with one payer", async ({ page, request
   expect(expense.payerName).toBe("Trip creator");
 });
 
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 
 const radio = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
@@ -529,15 +486,6 @@ async function pay(page: Page, name: string, amount: string): Promise<void> {
   await paidBox(page, name).fill(amount);
 }
 
-/** Fills the record screen's mandatory fields; who paid and the split keep their state. */
-async function fillRecordForm(page: Page, amount: string): Promise<void> {
-  await field(page, "Amount").fill(amount);
-  await page.getByLabel("Category").selectOption("Food");
-  await page.getByLabel("Date").fill("2026-03-01");
-  await page.getByLabel("Payment method").selectOption("Cash");
-  await page.getByLabel("Location").fill("Bugis");
-}
-
 /** Every expense POST this page sends. */
 function countPosts(page: Page): string[] {
   const posts: string[] = [];
@@ -554,18 +502,6 @@ async function saveExpense(page: Page): Promise<string> {
   await button(page, "Save expense").click();
   await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible();
   return new URL(page.url()).pathname.split("/").pop() ?? "";
-}
-
-async function openEditor(page: Page, trip: CreatedSharedTrip, id: string): Promise<void> {
-  await page.goto(`/trips/${trip.shareToken}/expenses/${id}`);
-  await button(page, "Edit expense").click();
-  await expect(button(page, "Save changes")).toBeVisible();
-}
-
-/** Saves and waits for the editor to close. */
-async function saveChanges(page: Page): Promise<void> {
-  await button(page, "Save changes").click();
-  await expect(button(page, "Save changes")).toHaveCount(0);
 }
 
 /** A trip with Alex, Ben and Cara. */

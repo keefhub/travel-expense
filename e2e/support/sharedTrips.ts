@@ -187,3 +187,32 @@ export async function fillTripSetup(page: Page, data: TripData = J): Promise<voi
     .getByLabel("Budget (optional)")
     .fill(data.budget === undefined ? "" : String(data.budget));
 }
+
+export const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+
+/** Opens an expense's details on this page's device and presses "Edit expense". */
+export async function openEditor(
+  page: Page,
+  trip: CreatedSharedTrip,
+  expenseId: string
+): Promise<void> {
+  await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
+  await button(page, "Edit expense").click();
+  await expect(button(page, "Save changes")).toBeVisible();
+}
+
+/** Saves and waits for the editor to close. */
+export async function saveChanges(page: Page): Promise<void> {
+  await button(page, "Save changes").click();
+  await expect(button(page, "Save changes")).toHaveCount(0);
+}
+
+/** Fills the record screen's mandatory fields; who paid and the split keep their state. */
+export async function fillRecordForm(page: Page, amount: string): Promise<void> {
+  await page.getByLabel("Amount", { exact: true }).fill(amount);
+  await page.getByLabel("Category").selectOption("Food");
+  await page.getByLabel("Date").fill("2026-03-01");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Bugis");
+}
