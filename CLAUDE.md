@@ -58,6 +58,13 @@ Features are numbered by spec/reading order, not build order. Build foundation a
 | 22    | `022.settle-up-a-balance.md`             | Needs balances to settle against; completes the v2 shared-trip initiative |
 | 23    | `023.create-a-trip-as-a-shared-trip.md`  | First slice of the retire-v1 initiative — every trip becomes server-backed from creation, with a share link available immediately; the new entry point everything else in this initiative assumes |
 
+**After 022, the order changed** (approved by the user on 2026-12-29). Before `023`, do the safety
+batch and then the shared foundations. After `023`: `026` → shared expense list, edit and delete (new) →
+settlement history and undo (new) → `024` → `025` → `027` → `028` → `029` → `030` → `031`. The steps,
+their contents and the decisions behind them are in
+[doc/requirements/2026-12-29-build-order-amendment.md](doc/requirements/2026-12-29-build-order-amendment.md).
+The safety batch and the foundations have no feature file, so they do not go through `/feature-spec`.
+
 Do not reorder or skip features without an explicit user request. Do not implement scenarios or features beyond what's written in the spec files.
 
 ## Per-feature loop
