@@ -39,6 +39,16 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T15:01:57.279Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 8/4316/93509/67724 | 28.5s |
 | 2026-12-29T15:01:57.459Z | commit | 4 | - | 1 | committed | - | - | - |
 | 2026-12-29T15:02:31.288Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T15:04:04.354Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 14/14009/699318/178183 | 92.3s |
+| 2026-12-29T15:04:04.355Z | completion | 4 | - | - | review-fix | - | - | - |
+| 2026-12-29T15:11:58.457Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 16/5839/400667/74846 | 40.6s |
+| 2026-12-29T15:33:23.209Z | dispatch | 4 | fix | 2 | done | claude-sonnet-5-6 | 8/792/152607/1458 | 5.0s |
+| 2026-12-29T15:44:52.341Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T15:45:39.265Z | dispatch | 4 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/7186/253514/61846 | 46.0s |
+| 2026-12-29T15:45:39.484Z | commit | 4 | - | 2 | committed | - | - | - |
+| 2026-12-29T15:46:12.484Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T15:47:29.561Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 10/11688/355454/167536 | 76.2s |
+| 2026-12-29T15:47:29.566Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -47,7 +57,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 2 | committed |
 | 2 | 1 | committed |
 | 3 | 1 | committed |
-| 4 | 1 | committed |
+| 4 | 2 | committed |
 
 ## Decisions and deviations
 
@@ -77,12 +87,31 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Decision (implement a1): [auto] The setup form sends the name as typed, and the server's existing `cleanName` call trims and cuts it.
 - Decision (implement a1): [auto] The name input has the id `creatorName`, matching the field it reports errors under.
 - Deviation (implement a1): The typing of a name in `e2e/support/sharedTrips.ts` and the older specs, and tests E2E-28 to E2E-31, were already in the working tree as uncommitted changes, so I did not edit any file under `e2e/`.
+- Decision (fix a2): [auto] The race is fixed inside `loadParticipants` in lib/participants.ts, so hooks/useSharedTrip.ts is unchanged.
+- Decision (fix a2): [auto] lib/names.ts now exports `NAME_REQUIRED`, which `nameProblem` and the trip-creating and rename routes use.
+- Decision (fix a2): [auto] `linkOf` moved to e2e/support/sharedTrips.ts together with `createdEntry`, which is built from it.
+- Decision (fix a2): [auto] The `joinedEntry` in e2e/safety-batch-acceptance.spec.ts stays where it is, because it has its own trip and member types and was not named in the finding.
 
 ## Totals
 
-- Events: 33
-- Wall time: 5h 33m 37s (first to last event)
+- Events: 43
+- Wall time: 6h 18m 35s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 342 | 242100 | 11251647 | 1684764 |
+| claude-sonnet-5-6 | 404 | 281614 | 13113207 | 2168633 |
+
+## Completion
+
+### Summary
+Everyone on a shared trip, the creator included, appears under a name they chose. Each person can change their own name,
+and past expenses and balances show the current one. Trip setup asks for the creator's name.
+
+### Verification
+Build passes; the feature's e2e spec and the final feature review pass (second round).
+
+### Manual checks pending
+None.
+
+### Follow-ups
+- No test fails if balance lines stop being ordered by the shown names.
