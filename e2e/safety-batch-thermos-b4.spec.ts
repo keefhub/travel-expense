@@ -6,7 +6,7 @@ const KEYS = {
   rates: "travel-expense:exchange-rates",
 } as const;
 
-const MESSAGE = "A trip was already set up in another tab. Reload the page to see it.";
+const CREATED_KEY = "travel-expense:created-trips";
 
 const OTHER_TRIP = {
   destinationCountry: "United States",
@@ -16,8 +16,8 @@ const OTHER_TRIP = {
   budget: 2000,
 };
 
-// Opens the form with no trip, fills it, lets "another tab" save a trip, then submits.
-async function reachTripExistsMessage(page: Page) {
+// Opens the form with no trip, fills it and lets "another tab" save a trip.
+async function fillWhileAnotherTabSaves(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Set up your trip" })).toBeVisible();
   await page.getByLabel("Destination country").selectOption("Japan");
@@ -32,11 +32,21 @@ async function reachTripExistsMessage(page: Page) {
     },
     [KEYS, OTHER_TRIP] as const
   );
+}
 
+// Submits the form and expects the new shared trip's page, with no refusal on the way.
+async function createAndExpectTripPage(page: Page) {
   await page.getByRole("button", { name: "Start tracking" }).click();
 
-  // Next.js's route announcer is a second role="alert", so match on the text.
-  await expect(page.getByRole("alert").filter({ hasText: MESSAGE })).toHaveText(MESSAGE);
+  await expect(page).toHaveURL(/\/trips\/[^/]+$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Japan" })).toBeVisible();
+  await expect(page.getByText(/already set up/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show the trip", exact: true })).toHaveCount(0);
+  const created = await page.evaluate(
+    (key) => JSON.parse(window.localStorage.getItem(key) ?? "[]") as unknown[],
+    CREATED_KEY
+  );
+  expect(created).toHaveLength(1);
 }
 
 // The stored strings, so that any rewrite of a value shows.
@@ -48,56 +58,22 @@ async function storedText(page: Page): Promise<Record<string, string | null>> {
   );
 }
 
-test("Show the trip opens the saved trip's dashboard without a reload and writes nothing", async ({
+test("a trip saved in another tab does not stop creating one, and nothing of it is written", async ({
   page,
 }) => {
-  await reachTripExistsMessage(page);
+  await fillWhileAnotherTabSaves(page);
   const before = await storedText(page);
-  // A reload or a full navigation would drop this.
-  await page.evaluate(() => {
-    document.documentElement.dataset.sameDocument = "yes";
-  });
 
-  await page.getByRole("button", { name: "Show the trip", exact: true }).click();
+  await createAndExpectTripPage(page);
 
-  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
-  await expect(page.getByText("Trip to United States (2026-01-01 to 2026-01-10")).toBeVisible();
-  await expect(page.getByText("Budget: USD 2000.00")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Set up your trip" })).toBeHidden();
-  await expect(page).toHaveURL("/");
-  await expect(page.locator("html")).toHaveAttribute("data-same-document", "yes");
   expect(await storedText(page)).toEqual(before);
 });
 
-test("Show the trip with the saved trip gone clears the message and the form can create one", async ({
-  page,
-}) => {
-  await reachTripExistsMessage(page);
+test("with the trip saved in another tab gone again, the form creates one", async ({ page }) => {
+  await fillWhileAnotherTabSaves(page);
   await page.evaluate((key) => window.localStorage.removeItem(key), KEYS.trip);
 
-  const showTrip = page.getByRole("button", { name: "Show the trip", exact: true });
-  await showTrip.click();
+  await createAndExpectTripPage(page);
 
-  await expect(page.getByText(MESSAGE)).toHaveCount(0);
-  await expect(showTrip).toHaveCount(0);
-  await expect(page.getByLabel("Destination country")).toHaveValue("Japan");
-  await expect(page.getByLabel("Start date")).toHaveValue("2026-03-01");
-  await expect(page.getByLabel("End date")).toHaveValue("2026-03-08");
-  await expect(page.getByLabel("Budget (optional)")).toHaveValue("90000");
-
-  await page.getByRole("button", { name: "Start tracking" }).click();
-
-  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
-  await expect(page.getByText("Trip to Japan (2026-03-01 to 2026-03-08")).toBeVisible();
-  const trip = await page.evaluate(
-    (key) => JSON.parse(window.localStorage.getItem(key) ?? "null") as unknown,
-    KEYS.trip
-  );
-  expect(trip).toEqual({
-    destinationCountry: "Japan",
-    currency: "JPY",
-    startDate: "2026-03-01",
-    endDate: "2026-03-08",
-    budget: 90000,
-  });
+  expect((await storedText(page))[KEYS.trip]).toBeNull();
 });

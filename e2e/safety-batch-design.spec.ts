@@ -162,12 +162,11 @@ test("DESIGN-B6: In `app/`, `components/`, `hooks/` and `lib/`, raw SQL (`$query
   );
 });
 
-test("DESIGN-B7: The name `clearSharedTripLink` appears only in `lib/storage.ts`, `lib/trip.ts` and `app/trip/new/page.tsx` among the files of `app/`, `components/`, `hooks/` and `lib/`.", () => {
-  const allowed = ["lib/storage.ts", "lib/trip.ts", "app/trip/new/page.tsx"];
-  const users = sourcesUnder(...APP_CODE).filter((file) => /\bclearSharedTripLink\b/.test(read(file)));
+test("DESIGN-B7: The name `clearSharedTripLink` appears in no file of `app/`, `components/`, `hooks/` and `lib/`.", () => {
+  const files = sourcesUnder(...APP_CODE);
 
-  expect(users).toContain("lib/storage.ts");
-  expect(users.filter((file) => !allowed.includes(file))).toEqual([]);
+  expect(files).toContain("lib/storage.ts");
+  expect(files.filter((file) => /\bclearSharedTripLink\b/.test(read(file)))).toEqual([]);
 });
 
 test("DESIGN-B8: Every `route.ts` under `app/api/trips/[id]/` and `app/api/join/membership/` names `x-creator-token`, `requireTripMember` or `requireTripCreator`.", () => {

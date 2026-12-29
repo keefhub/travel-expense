@@ -754,6 +754,425 @@ test("E2E-45: an empty device can open Settings", async ({ page }) => {
   await expect(page).toHaveURL("/settings");
 });
 
+const TRIP_URL = /\/trips\/[^/]+$/;
+const NOT_CREATED = "The trip could not be created. Try again.";
+const NO_REPLY = "Could not reach the server. Check your connection and try again.";
+const CANNOT_SAVE =
+  "The trip could not be saved on this device. Local storage may be full or unavailable.";
+
+const setupHeading = (page: Page) =>
+  page.getByRole("heading", { level: 1, name: "Set up your trip" });
+const startButton = (page: Page) => page.getByRole("button", { name: "Start tracking" });
+const alertWith = (page: Page, text: string) => page.getByRole("alert").filter({ hasText: text });
+const tripPath = (page: Page) => new URL(page.url()).pathname;
+const tokenOf = (page: Page) => tripPath(page).split("/")[2];
+
+interface StoredCreatedTrip {
+  tripId: string;
+  shareToken: string;
+  creatorToken: string;
+  trip: Record<string, unknown>;
+}
+
+const createdTripsOf = async (page: Page): Promise<StoredCreatedTrip[]> =>
+  ((await storedJson(page, STORAGE_KEYS.createdTrips)) ?? []) as StoredCreatedTrip[];
+
+/** Every POST that creates a shared trip, as sent by this page. */
+function countCreates(page: Page): string[] {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/trips") {
+      sent.push(request.url());
+    }
+  });
+  return sent;
+}
+
+/** Fills the form on screen, submits it and waits for the new trip's page. */
+async function submitSetup(page: Page, data: TripData = J): Promise<void> {
+  await fillTripSetup(page, data);
+  await startButton(page).click();
+  await expect(page).toHaveURL(TRIP_URL);
+  await expect(tripHeading(page, data.destinationCountry)).toBeVisible();
+}
+
+async function expectFormHolds(page: Page, data: TripData = J): Promise<void> {
+  await expect(page.getByLabel("Destination country")).toHaveValue(data.destinationCountry);
+  await expect(page.getByLabel("Start date")).toHaveValue(data.startDate);
+  await expect(page.getByLabel("End date")).toHaveValue(data.endDate);
+  await expect(page.getByLabel("Budget (optional)")).toHaveValue(String(data.budget));
+}
+
+test("E2E-28: setup on an empty device lands on a shared trip", async ({ page }) => {
+  await page.goto("/");
+  await submitSetup(page);
+
+  const main = page.getByRole("main");
+  await expect(main.getByText("2026-10-01 to 2026-10-10")).toBeVisible();
+  await expect(main.getByText(/\b10 days\b/)).toBeVisible();
+  await expect(main.getByText("Currency: JPY")).toBeVisible();
+  await expect(main.getByText("Budget: JPY 200000")).toBeVisible();
+  for (const name of ["Add expense", "View balances", "Manage participants", "New trip"]) {
+    await expect(mainLink(page, name)).toBeVisible();
+  }
+  await expect(shareHeading(page)).toBeVisible();
+  await expect(copyButton(page)).toBeVisible();
+
+  const entries = await createdTripsOf(page);
+  expect(entries).toHaveLength(1);
+  expect(entries[0].shareToken).toBe(tokenOf(page));
+  expect(entries[0].trip).toStrictEqual({
+    id: entries[0].tripId,
+    destinationCountry: "Japan",
+    currency: "JPY",
+    startDate: "2026-10-01",
+    endDate: "2026-10-10",
+  });
+  expect(await stored(page, STORAGE_KEYS.trip)).toBeNull();
+});
+
+test("E2E-29: a trip set up without a budget has none", async ({ page, request }) => {
+  await page.goto("/");
+  await submitSetup(page, J_NO_BUDGET);
+
+  await expect(mainLink(page, "Add expense")).toBeVisible();
+  await expect(page.getByRole("main").getByText(/budget/i)).toHaveCount(0);
+  const [entry] = await createdTripsOf(page);
+  const server = await read(request, `/api/trips/${entry.tripId}`, {
+    "x-creator-token": entry.creatorToken,
+  });
+  expect(server).toStrictEqual({ status: 200, body: { id: entry.tripId, ...J_NO_BUDGET } });
+});
+
+test("E2E-30: a one-day trip and the largest budget are accepted", async ({ page }) => {
+  await page.goto("/");
+  await submitSetup(page, { ...J, endDate: "2026-10-01", budget: 500 });
+
+  const main = page.getByRole("main");
+  await expect(main.getByText(/\b1 day\b/)).toBeVisible();
+  await expect(main.getByText("Budget: JPY 500", { exact: true })).toBeVisible();
+
+  // A second empty device.
+  await page.evaluate(() => window.localStorage.clear());
+  await page.goto("/");
+  await submitSetup(page, { ...J, budget: 99999999 });
+
+  await expect(main.getByText("Budget: JPY 99999999", { exact: true })).toBeVisible();
+});
+
+test("E2E-31: [guard] invalid input shows a field message and creates nothing", async ({ page }) => {
+  const creates = countCreates(page);
+  await page.goto("/");
+  await fillTripSetup(page, { ...J, startDate: "2026-10-10", endDate: "2026-10-01" });
+  await startButton(page).click();
+  await expect(page.getByText("End date cannot be earlier than the start date.")).toBeVisible();
+
+  await page.getByLabel("End date").fill("2026-10-12");
+  for (const budget of ["0", "-5", "abc"]) {
+    await page.getByLabel("Budget (optional)").fill(budget);
+    await startButton(page).click();
+    await expect(page.getByText("Enter a budget greater than 0."), budget).toBeVisible();
+  }
+
+  await expect(page).toHaveURL("/");
+  expect(creates).toEqual([]);
+  expect(await stored(page, STORAGE_KEYS.createdTrips)).toBeNull();
+});
+
+test("E2E-32: dates far from today are accepted without a message", async ({ page }) => {
+  await page.goto("/");
+  await submitSetup(page, { ...J, startDate: "2000-01-01", endDate: "2099-12-31" });
+
+  const main = page.getByRole("main");
+  await expect(main.getByText("2000-01-01 to 2099-12-31")).toBeVisible();
+  await expect(shareHeading(page)).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+  await expect(main.getByRole("status")).toHaveCount(0);
+});
+
+test("E2E-33: a second trip with the same destination and dates is its own trip", async ({
+  page,
+  request,
+}) => {
+  const first = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(first)] });
+  await page.goto(`/trips/${first.shareToken}`);
+
+  await mainLink(page, "New trip").click();
+  await expect(setupHeading(page)).toBeVisible();
+  await fillTripSetup(page);
+  await startButton(page).click();
+
+  await expect(page).toHaveURL(TRIP_URL);
+  await expect(page).not.toHaveURL(`/trips/${first.shareToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  expect(await createdTripsOf(page)).toHaveLength(2);
+
+  await switchButton(page).click();
+  const rows = page.getByRole("dialog").getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "Japan — Created" })).toHaveCount(2);
+});
+
+test("E2E-34: two taps on Start tracking create one trip", async ({ page }) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/trips", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const creates = countCreates(page);
+  await page.goto("/");
+  await fillTripSetup(page);
+
+  const submit = page.locator('button[type="submit"]');
+  await submit.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+
+  await expect(submit).toHaveText("Working...");
+  await expect(submit).toBeDisabled();
+  release();
+
+  await expect(page).toHaveURL(TRIP_URL);
+  await expect(tripHeading(page)).toBeVisible();
+  expect(creates).toHaveLength(1);
+  expect(await createdTripsOf(page)).toHaveLength(1);
+});
+
+test("E2E-35: creating another trip leaves the first with its own link", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await submitSetup(page);
+  const japanToken = tokenOf(page);
+
+  await mainLink(page, "New trip").click();
+  await expect(setupHeading(page)).toBeVisible();
+  await submitSetup(page, TH);
+  const thailandToken = tokenOf(page);
+  expect(thailandToken).not.toBe(japanToken);
+  await expect(linkText(page, shareUrl(page, thailandToken))).toBeVisible();
+
+  await switchButton(page).click();
+  await page.getByRole("dialog").getByRole("link", { name: /Japan/ }).click();
+
+  await expect(page).toHaveURL(`/trips/${japanToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+  const url = shareUrl(page, japanToken);
+  await expect(linkText(page, url)).toBeVisible();
+  await copyButton(page).click();
+  await expect(page.getByRole("main").getByText("Link copied.")).toBeVisible();
+  expect(await clipboardText(page)).toBe(url);
+
+  await mainLink(page, "Manage participants").click();
+  await expect(page).toHaveURL(`/trips/${japanToken}/participants`);
+  await expect(
+    page.getByRole("main").getByRole("listitem").filter({ hasText: "Trip creator" })
+  ).toBeVisible();
+});
+
+test("E2E-36: a new trip keeps the solo trip and its expenses", async ({ page }) => {
+  const expenses = [
+    {
+      id: "solo-1",
+      amount: 12,
+      currency: "EUR",
+      category: "Food",
+      date: "2026-05-02",
+      paymentMethod: "Cash",
+      location: "Lyon",
+    },
+  ];
+  await seedDevice(page, { trip: SOLO, expenses });
+
+  await page.goto("/trip/new");
+
+  await expect(setupHeading(page)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start a new trip?" })).toHaveCount(0);
+  await submitSetup(page);
+
+  await switchButton(page).click();
+  await page.getByRole("dialog").getByRole("link", { name: /France/ }).click();
+
+  await expect(page).toHaveURL("/");
+  // Home's rows show no location; the expense's own screen does.
+  await page.getByRole("main").getByRole("link", { name: /2026-05-02/ }).click();
+  await expect(page.getByRole("main").getByText("Lyon")).toBeVisible();
+  expect(await stored(page, STORAGE_KEYS.trip)).toBe(JSON.stringify(SOLO));
+  expect(await stored(page, STORAGE_KEYS.expenses)).toBe(JSON.stringify(expenses));
+});
+
+test("E2E-37: a trip shared before keeps its link, members and balances", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const mei = await join(request, trip, "Mei");
+  const paid = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: 1000,
+      currency: "JPY",
+      category: "Food",
+      date: "2026-10-02",
+      paymentMethod: "Cash",
+      location: "Tokyo",
+      payerParticipantId: null,
+      shares: [
+        { participantId: null, amount: 500 },
+        { participantId: mei.participantId, amount: 500 },
+      ],
+    },
+  });
+  expect(paid.status()).toBe(201);
+  await seedDevice(page, { trip: J, sharedTripLink: linkOf(trip) });
+
+  await page.goto("/trip/new");
+  await expect(setupHeading(page)).toBeVisible();
+  await submitSetup(page, TH);
+
+  await switchButton(page).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Japan — Created" }).click();
+  await expect(page).toHaveURL("/");
+  expect(await stored(page, STORAGE_KEYS.sharedTripLink)).toBe(JSON.stringify(linkOf(trip)));
+
+  await barLink(page, "Settings").click();
+  await expect(linkText(page, shareUrl(page, trip.shareToken))).toBeVisible();
+  await mainLink(page, "Manage participants").click();
+  const rows = page.getByRole("main").getByRole("listitem");
+  await expect(rows.filter({ hasText: "Mei" })).toBeVisible();
+
+  await barLink(page, "Settings").click();
+  await mainLink(page, "View balances").click();
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}/balances`);
+  await expect(rows.filter({ hasText: "Mei owes Trip creator" })).toContainText("JPY 500.00");
+});
+
+test("E2E-38: a refused creation says so, keeps the input and can be sent again", async ({
+  page,
+}) => {
+  await page.route("**/api/trips", (route) =>
+    route.fulfill({ status: 500, json: { error: "x" } })
+  );
+  await page.goto("/");
+  await fillTripSetup(page);
+  await startButton(page).click();
+
+  await expect(alertWith(page, NOT_CREATED)).toHaveText(NOT_CREATED);
+  await expectFormHolds(page);
+  expect(await stored(page, STORAGE_KEYS.createdTrips)).toBeNull();
+
+  await page.unroute("**/api/trips");
+  await startButton(page).click();
+
+  await expect(page).toHaveURL(TRIP_URL);
+  await expect(tripHeading(page)).toBeVisible();
+});
+
+test("E2E-39: an unreachable server is reported and nothing is stored", async ({ page }) => {
+  await page.route("**/api/trips", (route) => route.abort());
+  await page.goto("/");
+  await fillTripSetup(page);
+  await startButton(page).click();
+
+  await expect(alertWith(page, NO_REPLY)).toHaveText(NO_REPLY);
+  await expectFormHolds(page);
+  await expect(startButton(page)).toBeEnabled();
+  expect(await stored(page, STORAGE_KEYS.createdTrips)).toBeNull();
+});
+
+test("E2E-40: a device that cannot save sends nothing and says so", async ({ page }) => {
+  const creates = countCreates(page);
+  await page.goto("/");
+  await fillTripSetup(page);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("QuotaExceededError");
+    };
+  });
+  await startButton(page).click();
+
+  await expect(alertWith(page, CANNOT_SAVE)).toHaveText(CANNOT_SAVE);
+  expect(creates).toEqual([]);
+  await expect(page).toHaveURL("/");
+});
+
+test("E2E-41: a trip that cannot be remembered is reported and the form stays", async ({
+  page,
+}) => {
+  const creates = countCreates(page);
+  await page.goto("/");
+  await fillTripSetup(page);
+  await page.evaluate((createdKey) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+      if (key === createdKey) throw new DOMException("QuotaExceededError");
+      write.call(this, key, value);
+    };
+  }, STORAGE_KEYS.createdTrips);
+  await startButton(page).click();
+
+  await expect(alertWith(page, CANNOT_SAVE)).toHaveText(CANNOT_SAVE);
+  expect(creates).toHaveLength(1);
+  await expect(page).toHaveURL("/");
+  await expectFormHolds(page);
+});
+
+test("E2E-42: the browser warns before a filled setup form is lost", async ({ page }) => {
+  const dialogs: string[] = [];
+  page.on("dialog", async (dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.accept();
+  });
+  const destination = page.getByLabel("Destination country");
+  const budget = page.getByLabel("Budget (optional)");
+  const fill = async () => {
+    await destination.selectOption("Japan");
+    // A click first: the browser only warns on a page the user has touched.
+    await budget.click();
+    await budget.fill("200000");
+  };
+
+  await page.goto("/");
+  await fill();
+  await page.reload();
+
+  await expect(destination).toHaveValue("");
+  await expect(budget).toHaveValue("");
+  expect(dialogs).toEqual(["beforeunload"]);
+
+  await fill();
+  await barLink(page, "Settings").click();
+  await expect(page).toHaveURL("/settings");
+  await expect(themeControl(page)).toBeVisible();
+
+  await page.goto("/");
+  await budget.click();
+  await page.reload();
+  await expect(destination).toHaveValue("");
+  expect(dialogs).toEqual(["beforeunload"]);
+});
+
+test("E2E-43: two tabs that set up the same trip each create one", async ({ page, context }) => {
+  const second = await context.newPage();
+  await page.goto("/");
+  await second.goto("/");
+  await expect(setupHeading(page)).toBeVisible();
+  await expect(setupHeading(second)).toBeVisible();
+
+  await submitSetup(page);
+  await submitSetup(second);
+
+  await expect(second.getByText(/already set up/i)).toHaveCount(0);
+  expect(await createdTripsOf(second)).toHaveLength(2);
+});
+
 test("E2E-46: finishing setup on the opening screen updates the bottom bar at once", async ({
   page,
 }) => {
@@ -763,8 +1182,11 @@ test("E2E-46: finishing setup on the opening screen updates the bottom bar at on
   await expect(categoriesLink(page)).toHaveCount(0);
 
   await fillTripSetup(page);
-  await page.getByRole("button", { name: "Start tracking" }).click();
+  await startButton(page).click();
 
-  await expect(barLink(page, "Categories")).toBeVisible();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL(TRIP_URL);
+  const path = tripPath(page);
+  await expect(barLink(page, "Home")).toHaveAttribute("href", path);
+  await expect(barLink(page, "Add Expense")).toHaveAttribute("href", `${path}/expenses/new`);
+  await expect(categoriesLink(page)).toHaveCount(0);
 });

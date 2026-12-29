@@ -81,7 +81,7 @@ Existing, with the role they keep:
 - B4: In `app/`, `components/`, `hooks/` and `lib/`, `localStorage.` is used only in `lib/storage.ts`, `lib/theme.ts` and `app/layout.tsx`, comments aside.
 - B5: `STORAGE_KEYS` in `lib/storage.ts` holds exactly the seven keys `trip`, `expenses`, `categories`, `exchangeRates`, `sharedTripLink`, `joinedTrips` and `createdTrips`, with their present values.
 - B6: In `app/`, `components/`, `hooks/` and `lib/`, raw SQL (`$queryRaw`, `$executeRaw` or `FOR UPDATE`) appears only in `lib/tripLock.ts`.
-- B7: The name `clearSharedTripLink` appears only in `lib/storage.ts`, `lib/trip.ts` and `app/trip/new/page.tsx` among the files of `app/`, `components/`, `hooks/` and `lib/`.
+- B7: The name `clearSharedTripLink` appears in no file of `app/`, `components/`, `hooks/` and `lib/`.
 - B8: Every `route.ts` under `app/api/trips/[id]/` and `app/api/join/membership/` names `x-creator-token`, `requireTripMember` or `requireTripCreator`.
 - B9: In `app/`, `components/`, `hooks/` and `lib/`, the number 999999999, with or without `_` or `,` between its digits, appears only in `lib/expenses.ts`.
 - B10: `prisma/migrations/` holds the seven existing migration folders and at most one more, `20261229000000_add_settlement_retry_key`, whose SQL has no `DROP`, `DELETE`, `UPDATE`, `TRUNCATE`, `RENAME` or `SET NOT NULL`.

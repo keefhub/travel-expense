@@ -26,7 +26,6 @@ const GONE = "This trip is no longer available.";
 const LOAD_FAILED = "This trip could not be loaded.";
 const NEW_TRIP_SHARED = "Your shared trip and its expenses will be deleted for every friend in it.";
 const RESET_SHARED = "Your shared trip stays, for you and for your friends.";
-const NOT_DELETED = "The shared trip could not be deleted, so nothing was changed. Check your connection and try again.";
 const STAYS_PRIVATE = "Expenses you have already recorded stay private to you. Friends will not see them.";
 const NO_SHARED_IN_DASHBOARD = "Your dashboard will not include shared expenses.";
 const BALANCE_CHANGED = "This balance has changed. Nothing was recorded.";
@@ -188,13 +187,14 @@ async function fillExpense(page: Page, amount: string) {
   await page.getByLabel("Location").fill("Bugis");
 }
 
-/** Confirms the New trip warning on screen, fills the setup form and submits it. */
+/** Fills the setup form on screen, submits it and waits for the new trip's page. */
 async function startNewTrip(page: Page) {
-  await button(page, "Delete and start new trip").click();
   await page.getByLabel("Destination country").selectOption("Japan");
   await page.getByLabel("Start date").fill("2027-04-01");
   await page.getByLabel("End date").fill("2027-04-05");
   await button(page, "Start tracking").click();
+  await expect(page).toHaveURL(/\/trips\/[^/]+$/);
+  await expect(heading(page, "Japan")).toBeVisible();
 }
 
 async function openSettle(page: Page, trip: SharedTrip) {
@@ -291,9 +291,8 @@ test.describe("keeping your place in a trip", () => {
     await removed.page.goto(`/trips/${trip.shareToken}`);
     await expect(alertWith(removed.page, REMOVED)).toBeVisible();
 
-    await page.goto("/trip/new");
-    await startNewTrip(page);
-    await expect(page).toHaveURL("/");
+    const gone = await request.delete(`/api/trips/${trip.id}`, { headers: asCreator(trip) });
+    expect(gone.status()).toBe(200);
 
     await deleted.page.goto(`/trips/${trip.shareToken}`);
     await expect(alertWith(deleted.page, GONE)).toBeVisible();
@@ -332,23 +331,19 @@ test.describe("keeping your place in a trip", () => {
       expect(await stored(page, KEYS.joined), failure).toEqual([entry]);
     }
 
-    // The creator's side: a delete that is not confirmed must not cost them the trip.
+    // The creator's side: a load that fails must not cost them the trip.
     const creator = await device(browser, { [KEYS.trip]: TRIP, [KEYS.link]: linkOf(trip) });
     let answer: "error" | "refused" | "lost" | "silent" = "error";
-    let deletes = 0;
     await creator.page.route(`**/api/trips/${trip.id}`, async (route) => {
-      if (route.request().method() !== "DELETE") return route.fallback();
-      deletes += 1;
+      if (route.request().method() !== "GET") return route.fallback();
       if (answer === "error") return route.fulfill({ status: 500, json: { error: "x" } });
       if (answer === "refused") return route.fulfill({ status: 403, json: { error: "x" } });
       if (answer === "lost") return route.abort();
     });
-    for (const [index, failure] of (["error", "refused", "lost", "silent"] as const).entries()) {
+    for (const failure of ["error", "refused", "lost", "silent"] as const) {
       answer = failure;
-      await creator.page.goto("/trip/new");
-      await startNewTrip(creator.page);
-      await expect(alertWith(creator.page, NOT_DELETED), failure).toBeVisible({ timeout: 20_000 });
-      expect(deletes, failure).toBe(index + 1);
+      await creator.page.goto(`/trips/${trip.shareToken}`);
+      await expect(alertWith(creator.page, LOAD_FAILED), failure).toBeVisible({ timeout: 20_000 });
       expect(await stored(creator.page, KEYS.link), failure).toEqual(linkOf(trip));
       expect(await stored(creator.page, KEYS.trip), failure).toEqual(TRIP);
     }
@@ -391,8 +386,9 @@ test.describe("saying what happens to friends", () => {
     await seed(page, { [KEYS.trip]: TRIP, [KEYS.link]: linkOf(trip) });
 
     await page.goto("/trip/new");
-    await expect(alertWith(page, NEW_TRIP_SHARED)).toBeVisible();
-    await expect(button(page, "Delete and start new trip")).toBeVisible();
+    await expect(heading(page, "Set up your trip")).toBeVisible();
+    await expect(alertWith(page, NEW_TRIP_SHARED)).toHaveCount(0);
+    await expect(button(page, "Delete and start new trip")).toHaveCount(0);
 
     await page.goto("/settings");
     await button(page, "Reset app data").click();
@@ -414,10 +410,10 @@ test.describe("saying what happens to friends", () => {
     });
 
     await page.goto("/trip/new");
-    await expect(alertWith(page, NEW_TRIP_SHARED)).toBeVisible();
-    await button(page, "Cancel").click();
-
-    await page.goto("/settings");
+    await expect(heading(page, "Set up your trip")).toBeVisible();
+    await expect(alertWith(page, NEW_TRIP_SHARED)).toHaveCount(0);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL("/settings");
     await button(page, "Reset app data").click();
     await expect(alertWith(page, RESET_SHARED)).toBeVisible();
     await button(page, "Delete private data").click();
@@ -431,9 +427,10 @@ test.describe("saying what happens to friends", () => {
     await friend.context.close();
   });
 
-  test("E2E-ACC-28: a trip shared in another tab after the solo warning is not deleted, and the creator is told first (§5.6)", async ({
+  test("E2E-ACC-28: a trip shared in another tab after the form opened is not deleted by creating a new one (§5.6)", async ({
     page,
     context,
+    request,
   }) => {
     await seed(page, { [KEYS.trip]: TRIP });
     const deletes: string[] = [];
@@ -441,39 +438,44 @@ test.describe("saying what happens to friends", () => {
       if (sent.method() === "DELETE") deletes.push(sent.url());
     });
     await page.goto("/trip/new");
-    await expect(alertWith(page, "Starting a new trip deletes")).toBeVisible();
-    await expect(alertWith(page, NEW_TRIP_SHARED)).toHaveCount(0);
+    await expect(heading(page, "Set up your trip")).toBeVisible();
 
     const other = await context.newPage();
     await other.goto("/settings");
     await button(other, "Invite friends").click();
     await button(other, "Share trip").click();
     await expect(button(other, "Generate new link")).toBeVisible();
-    const link = await stored(other, KEYS.link);
+    const link = (await stored(other, KEYS.link)) as { tripId: string; creatorToken: string };
 
     await startNewTrip(page);
 
-    await expect(alertWith(page, NEW_TRIP_SHARED)).toBeVisible();
     expect(deletes).toEqual([]);
     expect(await stored(page, KEYS.link)).toEqual(link);
     expect(await stored(page, KEYS.trip)).toEqual(TRIP);
+    const old = await request.get(`/api/trips/${link.tripId}`, {
+      headers: { "x-creator-token": link.creatorToken },
+    });
+    expect(old.status()).toBe(200);
   });
 
-  test("E2E-ACC-08: when deleting the shared trip fails the creator is told and still has access (§6.11)", async ({
+  test("E2E-ACC-08: creating a new trip sends no delete, even one that would fail, and the creator keeps access (§6.11)", async ({
     page,
     request,
   }) => {
     const trip = await createTrip(request);
     await join(request, trip, "Ana");
     await seed(page, { [KEYS.trip]: TRIP, [KEYS.link]: linkOf(trip) });
-    await page.route(`**/api/trips/${trip.id}`, (route) =>
-      route.request().method() === "DELETE" ? route.abort() : route.fallback(),
-    );
+    let deletes = 0;
+    await page.route(`**/api/trips/${trip.id}`, (route) => {
+      if (route.request().method() !== "DELETE") return route.fallback();
+      deletes += 1;
+      return route.abort();
+    });
 
     await page.goto("/trip/new");
     await startNewTrip(page);
 
-    await expect(alertWith(page, NOT_DELETED)).toBeVisible();
+    expect(deletes).toBe(0);
     expect(await stored(page, KEYS.link)).toEqual(linkOf(trip));
     expect(await stored(page, KEYS.trip)).toEqual(TRIP);
     await page.goto(`/trips/${trip.shareToken}/participants`);

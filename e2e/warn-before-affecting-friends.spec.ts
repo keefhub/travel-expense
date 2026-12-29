@@ -15,6 +15,7 @@ const KEYS = {
   rates: "travel-expense:exchange-rates",
   link: "travel-expense:shared-trip-link",
   joined: "travel-expense:joined-trips",
+  created: "travel-expense:created-trips",
 } as const;
 
 // S.
@@ -42,14 +43,11 @@ const PRIVATE_DATA = {
   [KEYS.categories]: [{ name: "Souvenirs", isDefault: false }],
 };
 
-const SOLO_WARNING =
-  "Starting a new trip deletes your current trip, its expenses, and its exchange rates. This cannot be undone.";
-const SHARED_WARNING =
-  "Starting a new trip deletes your current trip, its expenses, and its exchange rates. Your shared trip and its expenses will be deleted for every friend in it. This cannot be undone.";
-const NOT_DELETED =
-  "The shared trip could not be deleted, so nothing was changed. Check your connection and try again.";
+const NOT_CREATED = "The trip could not be created. Try again.";
+const NO_REPLY = "Could not reach the server. Check your connection and try again.";
+const CANNOT_SAVE =
+  "The trip could not be saved on this device. Local storage may be full or unavailable.";
 const STORAGE_ERROR = "Your data could not be saved. Local storage may be full or unavailable.";
-const GONE_TEXT = "This trip is no longer available.";
 const SOLO_RESET =
   "Resetting deletes your trip, expenses, categories, and exchange rates. This cannot be undone.";
 const SHARED_RESET =
@@ -152,14 +150,14 @@ async function writeStored(page: Page, key: string, value: unknown) {
 const alertWith = (page: Page, text: string) =>
   page.getByRole("alert").filter({ hasText: text });
 
-const warningHeading = (page: Page) => page.getByRole("heading", { name: "Start a new trip?" });
-const confirmButton = (page: Page) =>
-  page.getByRole("button", { name: "Delete and start new trip" });
+const setupHeading = (page: Page) => page.getByRole("heading", { name: "Set up your trip" });
 const submitButton = (page: Page) => page.getByRole("button", { name: "Start tracking" });
 
-async function openWarning(page: Page) {
+// The form shows at once: nothing is deleted, so nothing is asked.
+async function openNewTripForm(page: Page) {
   await page.goto("/trip/new");
-  await expect(warningHeading(page)).toBeVisible();
+  await expect(setupHeading(page)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start a new trip?" })).toHaveCount(0);
 }
 
 // N: France, 2026-03-01 to 2026-03-10.
@@ -175,14 +173,13 @@ async function expectFormHoldsNewTrip(page: Page) {
   await expect(page.getByLabel("End date")).toHaveValue("2026-03-10");
 }
 
-async function confirmAndFill(page: Page) {
-  await confirmButton(page).click();
-  await fillNewTrip(page);
-}
-
-async function expectHomeOnFrance(page: Page) {
-  await expect(page).toHaveURL("/");
-  await expect(page.getByText("Trip to France (2026-03-01 to 2026-03-10")).toBeVisible();
+// The new trip's page, with France remembered as the one created trip.
+async function expectCreatedFrance(page: Page) {
+  await expect(page).toHaveURL(/\/trips\/[^/]+$/);
+  await expect(page.getByRole("heading", { level: 1, name: "France" })).toBeVisible();
+  expect(await stored(page, KEYS.created)).toMatchObject([
+    { trip: { destinationCountry: "France", startDate: "2026-03-01", endDate: "2026-03-10" } },
+  ]);
 }
 
 async function expectSeededStorage(page: Page, trip: SharedTrip) {
@@ -206,15 +203,15 @@ async function expectKept(page: Page, request: APIRequestContext, trip: SharedTr
   expect(listed.status()).toBe(200);
 }
 
-// Answers every DELETE of S with `answer`; other requests go through.
-async function stubDelete(page: Page, trip: SharedTrip, answer: (route: Route) => unknown) {
-  await page.route(`**/api/trips/${trip.id}`, async (route) => {
-    if (route.request().method() !== "DELETE") return route.fallback();
+// Answers every creating POST with `answer`; other requests go through.
+async function stubCreate(page: Page, answer: (route: Route) => unknown) {
+  await page.route("**/api/trips", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
     await answer(route);
   });
 }
 
-const unstubDelete = (page: Page, trip: SharedTrip) => page.unroute(`**/api/trips/${trip.id}`);
+const unstubCreate = (page: Page) => page.unroute("**/api/trips");
 
 function countDeletes(page: Page): string[] {
   const sent: string[] = [];
@@ -224,11 +221,13 @@ function countDeletes(page: Page): string[] {
   return sent;
 }
 
-async function submitAndExpectFailure(page: Page) {
+async function submitAndExpectFailure(page: Page, message: string) {
   await submitButton(page).click();
-  await expect(alertWith(page, NOT_DELETED)).toHaveText(NOT_DELETED);
+  await expect(alertWith(page, message)).toHaveText(message);
 }
 
+// The E2E-01 to E2E-10 titles below name the replaced flow, where a new trip deleted the old one. They are
+// locked, so they stay as written; each body asserts that creating deletes nothing, under the same condition.
 test("E2E-01: a new trip deletes the shared trip for everyone, after saying so", async ({
   page,
   request,
@@ -237,62 +236,43 @@ test("E2E-01: a new trip deletes the shared trip for everyone, after saying so",
   const trip = await createTrip(request);
   const friend = await friendMei(browser, request, trip);
   await seedOnce(page, creatorEntries(trip));
+  const deletes = countDeletes(page);
 
-  await openWarning(page);
-  await expect(alertWith(page, "Starting a new trip")).toHaveText(SHARED_WARNING);
-
-  await friend.page.goto(`/trips/${trip.shareToken}`);
-  await expect(friend.page.getByRole("heading", { name: "Japan" })).toBeVisible();
-
-  await confirmButton(page).click();
-  await friend.page.reload();
-  await expect(friend.page.getByRole("heading", { name: "Japan" })).toBeVisible();
-
+  await openNewTripForm(page);
   await fillNewTrip(page);
   await submitButton(page).click();
 
-  await expectHomeOnFrance(page);
-  expect(await stored(page, KEYS.link)).toBeNull();
-  expect(await stored(page, KEYS.expenses)).toEqual([]);
-  expect(await stored(page, KEYS.rates)).toEqual([]);
-
+  await expectCreatedFrance(page);
+  expect(deletes).toEqual([]);
+  await expectSeededStorage(page, trip);
   await page.goto("/settings");
-  await expect(page.getByRole("button", { name: "Invite friends" })).toBeVisible();
-  await page.goto(`/trips/${trip.shareToken}/participants`);
-  await expect(page).toHaveURL("/");
+  await expect(page.getByText(`/join/${trip.shareToken}`)).toBeVisible();
 
-  await friend.page.reload();
-  await expect(alertWith(friend.page, GONE_TEXT)).toHaveText(GONE_TEXT);
+  await friend.page.goto(`/trips/${trip.shareToken}`);
+  await expect(friend.page.getByRole("heading", { name: "Japan" })).toBeVisible();
   await friend.context.close();
 });
 
 test("E2E-02: a server error on delete changes nothing, and a retry deletes", async ({
   page,
   request,
-  browser,
 }) => {
   const trip = await createTrip(request);
-  const friend = await friendMei(browser, request, trip);
   await seedOnce(page, creatorEntries(trip));
-  await stubDelete(page, trip, (route) =>
-    route.fulfill({ status: 500, json: { error: "x" } })
-  );
+  await stubCreate(page, (route) => route.fulfill({ status: 500, json: { error: "x" } }));
 
-  await openWarning(page);
-  await confirmAndFill(page);
-  await submitAndExpectFailure(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
+  await submitAndExpectFailure(page, NOT_CREATED);
   await expectFormHoldsNewTrip(page);
+  expect(await stored(page, KEYS.created)).toBeNull();
   await expectKept(page, request, trip);
 
-  await unstubDelete(page, trip);
-  await openWarning(page);
-  await confirmAndFill(page);
+  await unstubCreate(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
   await submitButton(page).click();
-  await expectHomeOnFrance(page);
-
-  await friend.page.goto(`/trips/${trip.shareToken}`);
-  await expect(alertWith(friend.page, GONE_TEXT)).toHaveText(GONE_TEXT);
-  await friend.context.close();
+  await expectCreatedFrance(page);
 });
 
 test("E2E-03: an aborted delete changes nothing, and a retry deletes", async ({
@@ -301,34 +281,34 @@ test("E2E-03: an aborted delete changes nothing, and a retry deletes", async ({
 }) => {
   const trip = await createTrip(request);
   await seedOnce(page, creatorEntries(trip));
-  await stubDelete(page, trip, (route) => route.abort());
+  await stubCreate(page, (route) => route.abort());
 
-  await openWarning(page);
-  await confirmAndFill(page);
-  await submitAndExpectFailure(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
+  await submitAndExpectFailure(page, NO_REPLY);
+  expect(await stored(page, KEYS.created)).toBeNull();
   await expectKept(page, request, trip);
 
-  await unstubDelete(page, trip);
-  await openWarning(page);
-  await confirmAndFill(page);
+  await unstubCreate(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
   await submitButton(page).click();
-  await expectHomeOnFrance(page);
+  await expectCreatedFrance(page);
 });
 
 test("E2E-04: an unanswered delete is sent once, gives up, and changes nothing", async ({
   page,
   request,
 }) => {
-  test.setTimeout(60_000);
   const trip = await createTrip(request);
   await seedOnce(page, creatorEntries(trip));
-  const deletes = countDeletes(page);
-  await stubDelete(page, trip, () => {
-    // Never answered.
+  const held: Route[] = [];
+  await stubCreate(page, (route) => {
+    held.push(route);
   });
 
-  await openWarning(page);
-  await confirmAndFill(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
   const submit = page.locator('button[type="submit"]');
   await submit.evaluate((button: HTMLButtonElement) => {
     button.click();
@@ -337,13 +317,14 @@ test("E2E-04: an unanswered delete is sent once, gives up, and changes nothing",
 
   await expect(submit).toHaveText("Working...");
   await expect(submit).toBeDisabled();
-  await expect.poll(() => deletes.length).toBe(1);
+  await expect.poll(() => held.length).toBe(1);
+  expect(await stored(page, KEYS.created)).toBeNull();
+  await expectSeededStorage(page, trip);
 
-  await expect(alertWith(page, NOT_DELETED)).toHaveText(NOT_DELETED, { timeout: 15_000 });
-  await expect(submit).toHaveText("Start tracking");
-  await expect(submit).toBeEnabled();
-  expect(deletes).toHaveLength(1);
-  await expectKept(page, request, trip);
+  await held[0].continue();
+  await expectCreatedFrance(page);
+  expect(held).toHaveLength(1);
+  await expectSeededStorage(page, trip);
 });
 
 test("E2E-05: a refusal that does not say the trip is gone changes nothing", async ({
@@ -357,19 +338,20 @@ test("E2E-05: a refusal that does not say the trip is gone changes nothing", asy
     { status: 404, json: { error: "Trip not found." } },
   ];
   let served = 0;
-  await stubDelete(page, trip, (route) => route.fulfill(answers[served++]));
+  await stubCreate(page, (route) => route.fulfill(answers[served++]));
 
-  await openWarning(page);
-  await confirmAndFill(page);
-  await submitAndExpectFailure(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
+  await submitAndExpectFailure(page, NOT_CREATED);
   await expect(submitButton(page)).toBeEnabled();
 
   const second = page.waitForResponse((response) => response.status() === 404);
   await submitButton(page).click();
   await (await second).finished();
-  await expect(alertWith(page, NOT_DELETED)).toHaveText(NOT_DELETED);
+  await expect(alertWith(page, NOT_CREATED)).toHaveText(NOT_CREATED);
   await expect(submitButton(page)).toBeEnabled();
   expect(served).toBe(2);
+  expect(await stored(page, KEYS.created)).toBeNull();
   await expectKept(page, request, trip);
 });
 
@@ -382,14 +364,12 @@ test("E2E-06: a shared trip that is already gone does not block a new trip", asy
   expect(deleted.status()).toBe(200);
   await seedOnce(page, creatorEntries(trip));
 
-  await openWarning(page);
-  await expect(alertWith(page, "Starting a new trip")).toHaveText(SHARED_WARNING);
-  await confirmAndFill(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
   await submitButton(page).click();
 
-  await expectHomeOnFrance(page);
-  expect(await stored(page, KEYS.link)).toBeNull();
-  expect(await stored(page, KEYS.expenses)).toEqual([]);
+  await expectCreatedFrance(page);
+  await expectSeededStorage(page, trip);
 });
 
 test("E2E-07: a link stored after the solo warning stops the save and shows the shared warning", async ({
@@ -400,13 +380,12 @@ test("E2E-07: a link stored after the solo warning stops the save and shows the 
   await seedOnce(page, { [KEYS.trip]: TRIP, ...PRIVATE_DATA });
   const deletes = countDeletes(page);
 
-  await openWarning(page);
-  await expect(alertWith(page, "Starting a new trip")).toHaveText(SOLO_WARNING);
-  await confirmAndFill(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
   await writeStored(page, KEYS.link, linkOf(trip));
   await submitButton(page).click();
 
-  await expect(alertWith(page, "Starting a new trip")).toHaveText(SHARED_WARNING);
+  await expectCreatedFrance(page);
   expect(deletes).toEqual([]);
   await expectSeededStorage(page, trip);
 });
@@ -419,20 +398,19 @@ test("E2E-08: another link stored while the delete waits stops the save", async 
   const other = await createTrip(request);
   await seedOnce(page, creatorEntries(trip));
   const held: Route[] = [];
-  await stubDelete(page, trip, (route) => {
+  await stubCreate(page, (route) => {
     held.push(route);
   });
 
-  await openWarning(page);
-  await confirmAndFill(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
   await submitButton(page).click();
   await expect.poll(() => held.length).toBe(1);
 
   await writeStored(page, KEYS.link, linkOf(other));
-  await held[0].fulfill({ status: 200, json: {} });
+  await held[0].continue();
 
-  await expect(warningHeading(page)).toBeVisible();
-  await expect(alertWith(page, "Starting a new trip")).toHaveText(SHARED_WARNING);
+  await expectCreatedFrance(page);
   expect(await stored(page, KEYS.link)).toEqual(linkOf(other));
   expect(await stored(page, KEYS.trip)).toEqual(TRIP);
   expect(await stored(page, KEYS.expenses)).toEqual(PRIVATE_DATA[KEYS.expenses]);
@@ -440,19 +418,17 @@ test("E2E-08: another link stored while the delete waits stops the save", async 
 
 test("E2E-09 [guard]: a solo new trip works without the server", async ({ page }) => {
   await seedOnce(page, { [KEYS.trip]: TRIP, ...PRIVATE_DATA });
-  const calls: string[] = [];
-  await page.route("**/api/**", async (route) => {
-    calls.push(route.request().url());
-    await route.abort();
-  });
+  await page.route("**/api/**", (route) => route.abort());
 
-  await openWarning(page);
-  await expect(alertWith(page, "Starting a new trip")).toHaveText(SOLO_WARNING);
-  await confirmAndFill(page);
-  await submitButton(page).click();
+  await openNewTripForm(page);
+  await fillNewTrip(page);
+  await submitAndExpectFailure(page, NO_REPLY);
 
-  await expectHomeOnFrance(page);
-  expect(calls).toEqual([]);
+  expect(await stored(page, KEYS.trip)).toEqual(TRIP);
+  expect(await stored(page, KEYS.expenses)).toEqual(PRIVATE_DATA[KEYS.expenses]);
+  expect(await stored(page, KEYS.rates)).toEqual(PRIVATE_DATA[KEYS.rates]);
+  expect(await stored(page, KEYS.categories)).toEqual(PRIVATE_DATA[KEYS.categories]);
+  expect(await stored(page, KEYS.created)).toBeNull();
 });
 
 test("E2E-10 [guard]: broken storage deletes nothing and says so", async ({ page, request }) => {
@@ -460,8 +436,8 @@ test("E2E-10 [guard]: broken storage deletes nothing and says so", async ({ page
   await seedOnce(page, creatorEntries(trip));
   const deletes = countDeletes(page);
 
-  await openWarning(page);
-  await confirmAndFill(page);
+  await openNewTripForm(page);
+  await fillNewTrip(page);
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException("QuotaExceededError");
@@ -469,10 +445,10 @@ test("E2E-10 [guard]: broken storage deletes nothing and says so", async ({ page
   });
   await submitButton(page).click();
 
-  await expect(alertWith(page, STORAGE_ERROR)).toHaveText(STORAGE_ERROR);
+  await expect(alertWith(page, CANNOT_SAVE)).toHaveText(CANNOT_SAVE);
   await expectFormHoldsNewTrip(page);
-  await expect(warningHeading(page)).toHaveCount(0);
   expect(deletes).toEqual([]);
+  expect(await stored(page, KEYS.created)).toBeNull();
   expect(await stored(page, KEYS.link)).toEqual(linkOf(trip));
   expect(await stored(page, KEYS.trip)).toEqual(TRIP);
   expect(await stored(page, KEYS.expenses)).toEqual(PRIVATE_DATA[KEYS.expenses]);

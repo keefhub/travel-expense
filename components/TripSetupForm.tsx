@@ -1,40 +1,20 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import type { Trip } from "@/lib/types";
-import { getCurrencyForCountry } from "@/lib/countries";
-import { getTrip, saveTrip, type SaveResult } from "@/lib/storage";
-import {
-  submitTripSetup,
-  type TripFormValues,
-  type TripValidationResult,
-  type SubmitTripSetupResult,
-  type SubmitNewTripResult,
-  SHARED_TRIP_NOT_DELETED_MESSAGE,
-  TRIP_ALREADY_SET_UP_MESSAGE,
-} from "@/lib/trip";
+import type { SharedTripLink } from "@/lib/types";
+import type { TripFormValues, TripValidationResult } from "@/lib/trip";
+import { createSharedTrip, type CreateSharedTripResult } from "@/lib/sharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
+import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
 import DateField from "@/components/DateField";
 import { BudgetField, CountryField } from "@/components/TripFields";
 
 export default function TripSetupForm({
   onSaved,
-  submit = submitTripSetup,
-  onNeedsConfirmation,
+  submit = createSharedTrip,
 }: {
-  onSaved: (trip: Trip) => void;
-  submit?: (
-    values: TripFormValues,
-    deps: {
-      getSavedTrip: () => Trip | null;
-      getCurrencyForCountry: (country: string) => string | null;
-      saveTrip: (trip: Trip) => SaveResult;
-    },
-  ) =>
-    | SubmitTripSetupResult
-    | SubmitNewTripResult
-    | Promise<SubmitTripSetupResult | SubmitNewTripResult>;
-  onNeedsConfirmation?: (sharedTripId: string | null) => void;
+  onSaved: (access: SharedTripLink) => void;
+  submit?: (values: TripFormValues) => Promise<CreateSharedTripResult>;
 }) {
   const [values, setValues] = useState<TripFormValues>({
     destinationCountry: "",
@@ -44,57 +24,33 @@ export default function TripSetupForm({
   });
   const [errors, setErrors] = useState<TripValidationResult["errors"]>({});
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [tripExists, setTripExists] = useState(false);
 
   const { pending, run } = useSubmitOnce();
+  useUnsavedChangesWarning(
+    Object.values(values).some((value) => value !== ""),
+    { links: false }
+  );
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     run(async () => {
       setSaveError(null);
-      setTripExists(false);
-      const result = await submit(values, {
-        getSavedTrip: getTrip,
-        getCurrencyForCountry,
-        saveTrip,
-      });
+      const result = await submit(values);
       switch (result.status) {
         case "invalid":
           setErrors(result.errors);
           return "again";
         case "storage-error":
+        case "failed":
           setErrors({});
           setSaveError(result.error);
           return "again";
-        case "delete-failed":
-          setErrors({});
-          setSaveError(SHARED_TRIP_NOT_DELETED_MESSAGE);
-          return "again";
-        case "trip-exists":
-          setErrors({});
-          setSaveError(TRIP_ALREADY_SET_UP_MESSAGE);
-          setTripExists(true);
-          return "again";
-        case "needs-confirmation":
-          onNeedsConfirmation?.(result.sharedTripId);
-          return "done";
         case "saved":
           setErrors({});
-          onSaved(result.trip);
+          onSaved(result.access);
           return "done";
       }
     });
-  }
-
-  function handleShowTrip() {
-    const savedTrip = getTrip();
-    if (savedTrip) {
-      onSaved(savedTrip);
-      return;
-    }
-    // The other tab's trip is gone again, so this form can create one.
-    setSaveError(null);
-    setTripExists(false);
   }
 
   return (
@@ -137,12 +93,6 @@ export default function TripSetupForm({
           {saveError}
         </p>
       )}
-      {tripExists && (
-        <button type="button" className="btn-secondary" onClick={handleShowTrip}>
-          Show the trip
-        </button>
-      )}
-
       <button type="submit" className="btn-primary" disabled={pending}>
         {pending ? "Working..." : "Start tracking"}
       </button>

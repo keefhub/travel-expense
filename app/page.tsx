@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import type { Trip } from "@/lib/types";
 import { getTrip } from "@/lib/storage";
 import { homeEntry } from "@/lib/deviceTrips";
 import { EXPENSE_SAVED_FLAG_KEY } from "@/lib/expenses";
 import TripSetupForm from "@/components/TripSetupForm";
 import Dashboard, { DashboardSkeleton } from "@/components/Dashboard";
-import { useAnnounceStoredChange, useStoredOnce } from "@/hooks/useStoredOnce";
+import { useStoredOnce } from "@/hooks/useStoredOnce";
 
 // Read once, and cleared so the message shows only after the save.
 function takeSavedFlag(): boolean {
@@ -25,12 +24,8 @@ function takeSavedFlag(): boolean {
 
 export default function Home() {
   const router = useRouter();
-  const storedTrip = useStoredOnce(getTrip);
-  // The trip the setup form hands back, over what was read at first.
-  const [setUpTrip, setSetUpTrip] = useState<Trip | null>(null);
-  const trip = setUpTrip ?? storedTrip;
+  const trip = useStoredOnce(getTrip);
   const showSavedMessage = useStoredOnce(takeSavedFlag) ?? false;
-  const announceStoredChange = useAnnounceStoredChange();
 
   useEffect(() => {
     if (trip !== null) return;
@@ -50,10 +45,7 @@ export default function Home() {
     }
     return (
       <TripSetupForm
-        onSaved={(saved) => {
-          setSetUpTrip(saved);
-          announceStoredChange();
-        }}
+        onSaved={(access) => router.push(`/trips/${access.shareToken}`)}
       />
     );
   }

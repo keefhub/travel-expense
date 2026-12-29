@@ -4,12 +4,9 @@
 
 The Travel Expense Tracker is a mobile-first, browser-responsive web application that helps users track expenses during a trip.
 
-The app stores all data in browser local storage for trips that are not shared. Starting with
-feature 16, a trip a creator has generated a shareable link for is instead stored server-side,
-backed by an API and a database, so the friends who join it see the same data. A trip that is
-never shared stays on local storage exactly as before, with no backend involved.
-
-The app supports one active trip at a time. When a new trip is created, the previous trip and its related data will be deleted after user confirmation.
+Every new trip is a shared trip: it is stored server-side, backed by an API and a database, so the
+friends who join it see the same data. A new trip adds to the trips the device holds and deletes
+none of them. A solo trip made earlier stays in browser local storage, with no backend involved.
 
 ---
 
@@ -18,9 +15,9 @@ The app supports one active trip at a time. When a new trip is created, the prev
 - The app is mainly used on mobile.
 - The app must also be responsive on desktop browsers.
 - The app is a web app only, not a Progressive Web App.
-- Data is stored in browser local storage, unless the trip has been shared (see below).
+- New trips are stored server-side; a solo trip made earlier stays in browser local storage.
 - The app works offline after it has been loaded, for trips that have not been shared.
-- The app supports one active trip at a time.
+- A device can hold several trips; a new trip adds to them.
 - A trip becomes server-backed the moment its creator generates a shareable link (feature 16);
   an unshared trip remains in local storage exclusively.
 - Generating or regenerating a shared trip's link requires connectivity; it is not available offline.
@@ -35,7 +32,6 @@ The app supports one active trip at a time. When a new trip is created, the prev
 - A user's set of trips is the union of their own solo trip, shared trips they created, and shared
   trips they joined; a trip switcher lets them view and switch between all of these, shown only
   when they belong to more than one trip.
-- Creating a new solo trip only replaces the solo trip; it never removes shared-trip memberships.
 - Only the trip creator can remove other participants from a shared trip; any non-creator
   participant can leave voluntarily, but the creator cannot leave their own trip.
 - Removing or leaving does not rewrite past recorded expenses; they keep the departed
@@ -48,7 +44,7 @@ The app supports one active trip at a time. When a new trip is created, the prev
   records that payment happened outside the app and does not move real money.
 - Trip setup appears on first launch.
 - Users can edit trip details after setup.
-- Users can create a new trip, which deletes the existing trip.
+- Users can create a new trip at any time; it is shared, and no existing trip is deleted.
 - Users select a supported country from a fixed country list.
 - The app maps the selected country to the expected trip currency.
 - Unsupported countries cannot be selected.
@@ -94,8 +90,7 @@ The app supports one active trip at a time. When a new trip is created, the prev
 - The app uses a minimal design style.
 - Mobile view should include bottom navigation.
 - Creating a trip via the server-backed setup flow (feature 23 onward) always adds a new trip to
-  the device's set of trips; it does not replace or remove any existing trip, unlike the legacy v1
-  solo-trip flow it is superseding.
+  the device's set of trips; it does not replace or remove any existing trip.
 - A trip created via the server-backed setup flow (feature 23) has its creator role and share link
   in place from the moment of creation — there is no "unshared" state for these trips to transition
   out of.

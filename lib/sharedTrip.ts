@@ -1,4 +1,5 @@
 import type { Trip, SharedTripLink } from "@/lib/types";
+import { getCurrencyForCountry } from "@/lib/countries";
 import {
   SAVE_ERROR_MESSAGE,
   getSharedTripLink,
@@ -6,13 +7,17 @@ import {
   isStorageAvailable,
   saveSharedTripLink,
 } from "@/lib/storage";
-import { creatorAccesses, updateCreatorAccess } from "@/lib/deviceTrips";
 import {
-  REPLY_TIMEOUT_MS,
-  UNREACHABLE_MESSAGE,
-  tripRequest,
-  type TripResult,
-} from "@/lib/tripApi";
+  addCreatedTrip,
+  creatorAccesses,
+  updateCreatorAccess,
+} from "@/lib/deviceTrips";
+import {
+  validateTripForm,
+  type TripFormValues,
+  type TripValidationResult,
+} from "@/lib/trip";
+import { UNREACHABLE_MESSAGE, tripRequest } from "@/lib/tripApi";
 
 export type ShareLinkResult =
   | { ok: true; link: SharedTripLink }
@@ -30,8 +35,92 @@ function storeLink(link: SharedTripLink): ShareLinkResult {
   return { ok: true, link };
 }
 
+// No time limit: giving up invites a duplicate.
+function postTrip(trip: Trip) {
+  return tripRequest<{
+    id: string;
+    shareToken: string;
+    creatorToken: string;
+  }>("/api/trips", {
+    method: "POST",
+    body: {
+      destinationCountry: trip.destinationCountry,
+      currency: trip.currency,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      budget: trip.budget,
+    },
+  });
+}
+
+export const TRIP_NOT_CREATED_MESSAGE =
+  "The trip could not be created. Try again.";
+
+export const TRIP_NOT_SAVED_MESSAGE =
+  "The trip could not be saved on this device. Local storage may be full or unavailable.";
+
+export type CreateSharedTripResult =
+  | { status: "invalid"; errors: TripValidationResult["errors"] }
+  | { status: "storage-error"; error: string }
+  | { status: "failed"; error: string }
+  | { status: "saved"; access: SharedTripLink };
+
+// Adds to the trips this device holds and removes nothing.
+export async function createSharedTrip(
+  values: TripFormValues
+): Promise<CreateSharedTripResult> {
+  const { errors } = validateTripForm(values);
+  if (Object.keys(errors).length > 0) return { status: "invalid", errors };
+
+  // A trip whose creator token cannot be kept is not worth creating.
+  if (!isStorageAvailable()) {
+    return { status: "storage-error", error: TRIP_NOT_SAVED_MESSAGE };
+  }
+
+  const budget = values.budget.trim();
+  const trip: Trip = {
+    destinationCountry: values.destinationCountry,
+    currency: getCurrencyForCountry(values.destinationCountry) ?? "",
+    startDate: values.startDate,
+    endDate: values.endDate,
+    ...(budget !== "" ? { budget: Number(budget) } : {}),
+  };
+
+  const result = await postTrip(trip);
+  if (!result.ok) {
+    return {
+      status: "failed",
+      error:
+        result.failure.kind === "no-reply"
+          ? UNREACHABLE_MESSAGE
+          : TRIP_NOT_CREATED_MESSAGE,
+    };
+  }
+
+  const access: SharedTripLink = {
+    tripId: result.data.id,
+    shareToken: result.data.shareToken,
+    creatorToken: result.data.creatorToken,
+  };
+  // The summary only: the budget is read from the server.
+  const saveResult = addCreatedTrip({
+    ...access,
+    trip: {
+      id: access.tripId,
+      destinationCountry: trip.destinationCountry,
+      currency: trip.currency,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+    },
+  });
+  if (!saveResult.ok) {
+    return { status: "storage-error", error: TRIP_NOT_SAVED_MESSAGE };
+  }
+
+  return { status: "saved", access };
+}
+
 // A stored link holds a creator token, so it is never replaced by a new trip.
-// No time limit on either call: giving up invites a duplicate.
 export async function generateShareLink(trip: Trip): Promise<ShareLinkResult> {
   const existing = getSharedTripLink();
   if (existing) return { ok: true, link: existing };
@@ -39,20 +128,7 @@ export async function generateShareLink(trip: Trip): Promise<ShareLinkResult> {
   // Another tab may have edited the trip since the caller read it.
   const posted = getTrip() ?? trip;
 
-  const result = await tripRequest<{
-    id: string;
-    shareToken: string;
-    creatorToken: string;
-  }>("/api/trips", {
-    method: "POST",
-    body: {
-      destinationCountry: posted.destinationCountry,
-      currency: posted.currency,
-      startDate: posted.startDate,
-      endDate: posted.endDate,
-      budget: posted.budget,
-    },
-  });
+  const result = await postTrip(posted);
 
   // Another tab may have stored a link while this request was waiting.
   const stored = getSharedTripLink();
@@ -115,12 +191,4 @@ export async function regenerateShareLink(
     ok: true,
     link: { tripId: held.tripId, creatorToken: held.creatorToken, shareToken },
   };
-}
-
-export function deleteSharedTrip(link: SharedTripLink): Promise<TripResult<null>> {
-  return tripRequest<null>(`/api/trips/${link.tripId}`, {
-    method: "DELETE",
-    auth: { role: "creator", token: link.creatorToken },
-    timeoutMs: REPLY_TIMEOUT_MS,
-  });
 }

@@ -95,16 +95,6 @@ export function saveSharedTripLink(link: SharedTripLink): SaveResult {
   return safeSetItem(STORAGE_KEYS.sharedTripLink, link);
 }
 
-export function clearSharedTripLink(): SaveResult {
-  if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };
-  try {
-    window.localStorage.removeItem(STORAGE_KEYS.sharedTripLink);
-    return { ok: true };
-  } catch {
-    return { ok: false, error: SAVE_ERROR_MESSAGE };
-  }
-}
-
 // Newest last. Only lib/deviceTrips.ts calls these two.
 export function getCreatedTrips(): CreatedTrip[] {
   return safeGetItem<CreatedTrip[]>(STORAGE_KEYS.createdTrips, []);
@@ -127,12 +117,9 @@ export function saveJoinedTrips(trips: JoinedTrip[]): SaveResult {
 export function resetAppData(): SaveResult {
   if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };
   try {
-    // Auxiliary collections first, the trip record last — mirrors
-    // submitNewTrip's existing ordering rationale (lib/trip.ts): if a
-    // later removeItem in this sequence ever did throw, the trip record
-    // itself is the last thing removed, so a reported failure leaves the
-    // most-authoritative piece of data still intact rather than already
-    // gone.
+    // Auxiliary collections first, the trip record last: if a later removeItem
+    // in this sequence ever did throw, a reported failure leaves the
+    // most-authoritative piece of data still intact rather than already gone.
     window.localStorage.removeItem(STORAGE_KEYS.expenses);
     window.localStorage.removeItem(STORAGE_KEYS.categories);
     window.localStorage.removeItem(STORAGE_KEYS.exchangeRates);

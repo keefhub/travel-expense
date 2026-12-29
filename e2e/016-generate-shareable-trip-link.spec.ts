@@ -165,48 +165,45 @@ test.describe("feature 016 — generate a shareable trip link", () => {
     expect(stillAuthorized.status()).toBe(200);
   });
 
-  test("starting a new trip invalidates the old link and the new trip has no link of its own", async ({
+  test("starting a new trip keeps the old link and gives the new trip a link of its own", async ({
     page,
     request,
   }) => {
     const link = await createRealTripLink(request);
     await seed(page, link);
+    const deletes: string[] = [];
+    page.on("request", (sent) => {
+      if (sent.method() === "DELETE") deletes.push(sent.url());
+    });
     await page.goto("/trip/new");
 
-    await page.getByRole("button", { name: "Delete and start new trip" }).click();
     await page.getByLabel("Destination country").selectOption("France");
     await page.getByLabel("Start date").fill("2026-03-01");
     await page.getByLabel("End date").fill("2026-03-10");
+    await page.getByRole("button", { name: "Start tracking" }).click();
 
-    // submitNewTrip awaits the teardown DELETE and saves the new trip only
-    // once the server has confirmed it (see lib/trip.ts). Wait for that
-    // response directly, so the DELETE-replay check below cannot race the
-    // original request.
-    await Promise.all([
-      page.waitForResponse(
-        (res) => res.url().includes(`/api/trips/${link.tripId}`) && res.request().method() === "DELETE"
-      ),
-      page.getByRole("button", { name: "Start tracking" }).click(),
-    ]);
-
-    await expect(page).toHaveURL("/");
-
-    // A client-side nav.Link click, not page.goto("/settings") — page.goto is
-    // a full navigation, which re-fires this test's page.addInitScript and
-    // would re-seed the ORIGINAL (pre-teardown) trip/link values right back
-    // into localStorage, masking the very teardown this test exists to check.
-    await page.getByRole("link", { name: "Settings" }).click();
+    await expect(page).toHaveURL(/\/trips\/[^/]+$/);
+    await expect(page.getByRole("heading", { level: 1, name: "France" })).toBeVisible();
+    const newToken = new URL(page.url()).pathname.split("/")[2];
+    expect(newToken).not.toBe(link.shareToken);
     await expect(
-      shareSection(page).getByRole("button", { name: "Invite friends" })
+      page.getByRole("main").getByText(`${new URL(page.url()).origin}/join/${newToken}`)
     ).toBeVisible();
+    const stored = await page.evaluate(
+      (keys) => ({
+        link: window.localStorage.getItem(keys.sharedTripLink),
+        trip: window.localStorage.getItem(keys.trip),
+      }),
+      STORAGE_KEYS
+    );
+    expect(stored).toEqual({ link: JSON.stringify(link), trip: JSON.stringify(TRIP) });
 
-    // Direct server-side confirmation, not just the UI's absence of a link:
-    // the outgoing trip's row is actually gone, so a second DELETE against it
-    // 404s rather than succeeding again.
-    const replay = await request.delete(`/api/trips/${link.tripId}`, {
+    // The server still has the old trip.
+    expect(deletes).toEqual([]);
+    const old = await request.get(`/api/trips/${link.tripId}`, {
       headers: { "x-creator-token": link.creatorToken },
     });
-    expect(replay.status()).toBe(404);
+    expect(old.status()).toBe(200);
   });
 
   test("editing trip details keeps the same link", async ({ page, request }) => {

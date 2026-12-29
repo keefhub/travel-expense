@@ -5,14 +5,13 @@ import { usePathname } from "next/navigation";
 import { homeEntry } from "@/lib/deviceTrips";
 import { getTrip } from "@/lib/storage";
 import { viewedTripToken } from "@/lib/tripSwitcher";
-import { useStoredChanges, useStoredOnce } from "@/hooks/useStoredOnce";
+import { useStoredOnce } from "@/hooks/useStoredOnce";
 
 // A bar along the bottom on a phone, where a thumb reaches it, and along the top above `md`.
 // app/layout.tsx leaves the matching space.
 export default function BottomNav() {
   const pathname = usePathname();
   const mounted = useStoredOnce(() => true);
-  useStoredChanges();
 
   // Storage is read on each render once mounted: this bar never remounts.
   const hasSoloTrip = mounted === true && getTrip() !== null;

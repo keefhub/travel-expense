@@ -3,7 +3,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import BottomNav from "@/components/BottomNav";
 import TripSwitcher from "@/components/TripSwitcher";
-import { StoredChangesProvider } from "@/hooks/useStoredOnce";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
 
 const geistSans = Geist({
@@ -58,13 +57,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Skip to content
         </a>
-        <StoredChangesProvider>
-          <TripSwitcher />
-          <main id="content" tabIndex={-1} className="w-full flex-1 focus:outline-none">
-            {children}
-          </main>
-          <BottomNav />
-        </StoredChangesProvider>
+        <TripSwitcher />
+        <main id="content" tabIndex={-1} className="w-full flex-1 focus:outline-none">
+          {children}
+        </main>
+        <BottomNav />
       </body>
     </html>
   );
