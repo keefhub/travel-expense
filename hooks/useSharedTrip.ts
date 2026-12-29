@@ -109,6 +109,8 @@ export function useSharedTrip<T>(
 ): {
   state: SharedTripState<T>;
   reload(): void;
+  reloadStale(): void;
+  isStale: boolean;
   setData(data: T): void;
   reportFailure(failure: TripFailure): boolean;
 } {
@@ -138,6 +140,16 @@ export function useSharedTrip<T>(
   );
   const { reload, overtake } = useNewestRead(read);
 
+  // What was on screen at a refused write. Nothing is written from it: the
+  // reload's answer replaces it.
+  const [staleData, setStaleData] = useState<T | null>(null);
+  const data = state.status === "ready" ? state.data : null;
+  const isStale = data !== null && data === staleData;
+  const reloadStale = useCallback(() => {
+    setStaleData(() => data);
+    reload();
+  }, [data, reload]);
+
   const setData = useCallback(
     (data: T) => {
       if (viewerRef.current?.token !== token) return;
@@ -158,5 +170,5 @@ export function useSharedTrip<T>(
     [token, show, overtake]
   );
 
-  return { state, reload, setData, reportFailure };
+  return { state, reload, reloadStale, isStale, setData, reportFailure };
 }

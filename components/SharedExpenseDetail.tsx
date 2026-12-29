@@ -68,14 +68,16 @@ export default function SharedExpenseDetail({
     },
     [expenseId]
   );
-  const { state, reload, setData, reportFailure } = useSharedTrip(token, load);
+  const { state, reload, reloadStale, isStale, setData, reportFailure } =
+    useSharedTrip(token, load);
   if (state.status === "ready") {
     return (
       <ExpenseView
         key={state.data.expense.id}
         viewer={state.viewer}
         data={state.data}
-        reload={reload}
+        isStale={isStale}
+        reloadStale={reloadStale}
         setData={setData}
         reportFailure={reportFailure}
       />
@@ -91,13 +93,15 @@ export default function SharedExpenseDetail({
 function ExpenseView({
   viewer,
   data,
-  reload,
+  isStale,
+  reloadStale,
   setData,
   reportFailure,
 }: {
   viewer: TripViewer;
   data: DetailData;
-  reload(): void;
+  isStale: boolean;
+  reloadStale(): void;
   setData(data: DetailData): void;
   reportFailure(failure: TripFailure): boolean;
 }): JSX.Element {
@@ -106,9 +110,6 @@ function ExpenseView({
   const [saveError, setSaveError] = useState<string | null>(null);
   // Why the last save was refused; stays until "Save split" is pressed again.
   const [notice, setNotice] = useState<string | null>(null);
-  // What was on screen at that refusal. No editor opens from it: the reload's
-  // answer replaces it.
-  const [staleData, setStaleData] = useState<DetailData | null>(null);
   const { pending, run } = useSubmitOnce();
 
   function handleSavePress() {
@@ -134,8 +135,7 @@ function ExpenseView({
         if (result.failure.kind === "members-changed") {
           setNotice(result.failure.message);
           setEditing(false);
-          setStaleData(data);
-          reload();
+          reloadStale();
         } else {
           setSaveError(result.failure.message);
         }
@@ -205,7 +205,7 @@ function ExpenseView({
             setSaveError(null);
             setEditing(true);
           }}
-          disabled={data === staleData}
+          disabled={isStale}
         >
           Edit split
         </button>
