@@ -222,8 +222,36 @@ budget 1500, rates `[{USD, 0.9}]`. "Choose Japan" means selecting it under `Dest
   - `e2e/safety-batch-thermos-b3.spec.ts` has a test that opens the setup form, fills it, then stores a trip with another currency and a rate, submits, and expects the message in an alert, the typed values still in the form, and the stored trip and rates unchanged.
   - It has a test titled `[guard]` in which no trip is stored and submitting the form creates one.
 
+### Step 4 — thermos fix (B4): The "already set up" message has a way to the saved trip
+
+- **Tests:** none
+- **Depends on:** Step 3
+- **Files:**
+  - change `components/TripSetupForm.tsx`
+  - change `REFERENCE.md`
+  - add `e2e/safety-batch-thermos-b4.spec.ts`
+- **Risk:** high — after that message every submit is refused, so without a way on the form is a dead end until a reload.
+- **Verify:**
+  - `npm run typecheck` → passes
+  - `npm run lint:new` → passes
+  - `npx playwright test e2e/safety-batch-thermos-b4.spec.ts --workers=1` → 2 passed
+  - `npx playwright test e2e/safety-batch-thermos-b3.spec.ts e2e/safe-country-change.spec.ts e2e/warn-before-affecting-friends.spec.ts e2e/safety-batch-acceptance.spec.ts --workers=1` → all passed, unchanged
+- **Stop-if:** `onSaved` of `components/TripSetupForm.tsx`, as `app/page.tsx` passes it, does not show the dashboard without a reload, or an existing test needs a change to pass.
+- **Notes:** Reuse the form's `onSaved` prop (`store.setSnapshot` in `app/page.tsx` already swaps the form for the dashboard), `getTrip` from `lib/storage.ts` and the existing `btn-secondary` class. No new prop, component, helper, `storage` listener or `window.location` call. Whether the button shows is React state set from the `trip-exists` status, never read back from the message text. The new test file is self-contained: it opens `/` with no trip, stores the other tab's trip only after the form is on screen, and reaches the message by submitting.
+- **Done when:**
+  - `components/TripSetupForm.tsx` renders a `type="button"` button labelled exactly `Show the trip`, with the `btn-secondary` class, directly under the `saveError` alert, only while the last submit answered `trip-exists`; a new submit hides it until that answer comes again, without any comparison of message text.
+  - Tapping it reads `getTrip()` and, when a trip is saved, calls `onSaved` with that trip; it calls no `submit`, `saveTrip` or other storage write, and no `window.location` or router method.
+  - When `getTrip()` answers null, the tap does not call `onSaved`; it hides the message and the button, keeps every typed value, and the form can be submitted again.
+  - `TRIP_ALREADY_SET_UP_MESSAGE` in `lib/trip.ts` keeps its text, and `lib/trip.ts`, `app/page.tsx` and `app/trip/new/page.tsx` are unchanged.
+  - No other form shows the button: the string `Show the trip` appears in no other file under `app/` or `components/`, and `submitNewTrip`, the `submit` of `/trip/new`, never answers `trip-exists`.
+  - Until the button is tapped, the typed values stay in the form.
+  - The `TripSetupForm.tsx` entry in `REFERENCE.md` says that the refusal offers "Show the trip".
+  - `e2e/safety-batch-thermos-b4.spec.ts` has a test that reaches the message, taps `Show the trip`, and expects the saved trip's dashboard at `/` with no page reload, and the stored trip and rates unchanged.
+  - It has a test that reaches the message, removes the stored trip, taps `Show the trip`, submits, and expects the typed trip to be created and its dashboard shown.
+
 ## Version history
 
 | Version | Date | Change |
 | --- | --- | --- |
 | 3 | 2026-12-29 | Step 3 added: thermos fix B3, replacing D16 (no earlier rule, test row, decision or Step changed) |
+| 4 | 2026-12-29 | Step 4 added: thermos fix B4, a way out of the "already set up" message (no earlier rule, test row, decision or Step changed) |
