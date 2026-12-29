@@ -41,9 +41,11 @@ raise adding any further dependency with the user first, do not silently add pac
 **v2 (016+) adds the first database dependency**, per the above. Shared trips are server-backed —
 see §6 "Shared trips" below for the connection model. **Prisma 7 breaking change from training
 data**: `schema.prisma`'s `datasource` block no longer accepts a `url` field — the connection string
-now lives in a `prisma.config.ts` at the repo root (`datasource: { url: env("DATABASE_URL") }`),
+now lives in a `prisma.config.ts` at the repo root,
 loaded via an explicit `dotenv` call, since Prisma 7's config system does not auto-load any env file
-on its own. This file is read only by the standalone `prisma` CLI (`generate`, `migrate`); it is
+on its own. The config gives a `datasource` only when `DATABASE_URL` is set (not empty or only
+spaces), so `generate` (and therefore `npm ci`) works without one, and `migrate`, `db` and `studio`
+commands refuse to run without it. This file is read only by the standalone `prisma` CLI (`generate`, `migrate`); it is
 never imported by the Next.js app. Confirmed against the installed
 `node_modules/@prisma/config/dist/index.d.ts` and by a real `prisma generate` failure
 (`P1012: The datasource property 'url' is no longer supported in schema files`) against the old
@@ -66,7 +68,8 @@ There is no separate `typecheck` script; `npm run build` is what catches type er
 - **CI** ([.github/workflows/cicd.yml](.github/workflows/cicd.yml)) runs on pull requests into `master` and on
   pushes to `master`: lint, build (which type-checks), migrations against an empty Postgres, the full
   Playwright suite, and a leaked-secret check. `CI passed` is the one check to require. It uses no secret and
-  never deploys. A separate security scan only reports.
+  never deploys. The lint and build job runs with no database address; only the migration and Playwright jobs
+  set `DATABASE_URL`. A separate security scan only reports.
 - **Playwright in CI** uses a throwaway Postgres. `.github/cicd/local-postgres.mjs` lets the Neon driver reach
   it without any change to `lib/db.ts`.
 - **Deploys** come from Vercel's Git integration, limited by [vercel.json](vercel.json): only `master` deploys,
