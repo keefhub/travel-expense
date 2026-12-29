@@ -5,7 +5,6 @@ import {
   type ExpenseFormValues,
 } from "@/lib/expenses";
 import {
-  amountProblem,
   formatAmount,
   formatMoney,
   wholeAmountsMessage,
@@ -15,6 +14,7 @@ import {
   TRIP_CREATOR_ID,
   calculateEvenSplit,
   checkExpenseMoney,
+  isAmountTooFine,
   partitionShares,
   remainingAmount,
   sumCents,
@@ -161,11 +161,9 @@ function fieldErrors(
     trip,
     categoryNames,
   ).errors;
-  const amountKept =
-    stored?.amount === amount && stored?.currency === draft.currency;
-  if (errors.amount === undefined && !amountKept) {
-    const problem = amountProblem(amount, draft.currency);
-    if (problem !== null) errors.amount = problem;
+  const next = { amount, currency: draft.currency };
+  if (errors.amount === undefined && isAmountTooFine(next, stored ?? null)) {
+    errors.amount = wholeAmountsMessage(draft.currency);
   }
   return errors;
 }

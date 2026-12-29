@@ -3,7 +3,11 @@ import type {
   SharedExpenseShare,
   TripMembers,
 } from "@/lib/types";
-import { isWholeUnitCurrency, spreadUnits } from "@/lib/money";
+import {
+  amountProblem,
+  isWholeUnitCurrency,
+  spreadUnits,
+} from "@/lib/money";
 import { UNNAMED_CREATOR } from "@/lib/names";
 import type { EditExpensePayload } from "@/lib/expenseDraft";
 import {
@@ -68,16 +72,20 @@ export function partitionShares(
   return { departed, current };
 }
 
+const toCents = (amount: number): number => Math.round(amount * 100);
+
+export const sumCents = (shares: { amount: number }[]): number =>
+  shares.reduce((sum, share) => sum + toCents(share.amount), 0);
+
+const addsUpTo = (shares: { amount: number }[], total: number): boolean =>
+  sumCents(shares) === toCents(total);
+
 // What is left of the total for the other shares, computed in cents.
 export function remainingAmount(
   total: number,
   fixedShares: { amount: number }[]
 ): number {
-  const fixedCents = fixedShares.reduce(
-    (sum, s) => sum + Math.round(s.amount * 100),
-    0
-  );
-  return (Math.round(total * 100) - fixedCents) / 100;
+  return (toCents(total) - sumCents(fixedShares)) / 100;
 }
 
 // Whether a new split may replace the stored one: every departed share must be
@@ -98,7 +106,7 @@ export function checkSplitChange(
     change.shares.some(
       (s) =>
         s.participantId === stored.participantId &&
-        Math.round(s.amount * 100) === Math.round(stored.amount * 100)
+        toCents(s.amount) === toCents(stored.amount)
     )
   );
   const payerAllowed =
@@ -127,11 +135,6 @@ export type ExpenseMoneyRefusal =
   | "whole-share"
   | "sum";
 
-const toCents = (amount: number): number => Math.round(amount * 100);
-
-export const sumCents = (shares: { amount: number }[]): number =>
-  shares.reduce((sum, share) => sum + toCents(share.amount), 0);
-
 // The same amount, currency and shares, by person and cents.
 export function sameMoney(a: ExpenseMoney, b: ExpenseMoney): boolean {
   const key = ({ shares }: ExpenseMoney) =>
@@ -144,6 +147,19 @@ export function sameMoney(a: ExpenseMoney, b: ExpenseMoney): boolean {
     a.currency === b.currency &&
     key(a) === key(b)
   );
+}
+
+// Whether an amount is too fine for its currency. A stored fraction may stay
+// while the amount and currency do.
+export function isAmountTooFine(
+  next: Pick<ExpenseMoney, "amount" | "currency">,
+  stored: Pick<ExpenseMoney, "amount" | "currency"> | null
+): boolean {
+  const kept =
+    stored !== null &&
+    next.amount === stored.amount &&
+    next.currency === stored.currency;
+  return !kept && amountProblem(next.amount, next.currency) !== null;
 }
 
 // The one home of the money rule. `fixed` holds the shares of people who have
@@ -162,14 +178,9 @@ export function checkExpenseMoney(
   }
   if (toCents(next.amount) < sumCents(fixed)) return refuse("below-fixed");
 
+  if (isAmountTooFine(next, stored)) return refuse("whole-amount");
+
   if (isWholeUnitCurrency(next.currency)) {
-    const amountKept =
-      stored !== null &&
-      next.amount === stored.amount &&
-      next.currency === stored.currency;
-    if (!Number.isInteger(next.amount) && !amountKept) {
-      return refuse("whole-amount");
-    }
     const fixedIds = new Set(fixed.map((s) => s.participantId));
     const fractions = next.shares.filter(
       (s) => !fixedIds.has(s.participantId) && !Number.isInteger(s.amount)
@@ -179,7 +190,7 @@ export function checkExpenseMoney(
     if (fractions > allowed) return refuse("whole-share");
   }
 
-  return sumCents(next.shares) === toCents(next.amount)
+  return addsUpTo(next.shares, next.amount)
     ? { ok: true }
     : refuse("sum");
 }
@@ -232,13 +243,11 @@ export function validateExactSplit(
     }
   }
 
-  const sumCents = selectedIds.reduce(
-    (sum, id) => sum + Math.round(Number(amounts[id].trim()) * 100),
-    0
-  );
-  const totalCents = Math.round(totalAmount * 100);
+  const entered = selectedIds.map((id) => ({
+    amount: Number(amounts[id].trim()),
+  }));
 
-  if (sumCents !== totalCents) {
+  if (!addsUpTo(entered, totalAmount)) {
     return { valid: false, error: SUM_MISMATCH };
   }
 
