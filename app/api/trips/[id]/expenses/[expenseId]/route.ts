@@ -1,11 +1,14 @@
+import type { ExpenseShare, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { checkSplitChange } from "@/lib/sharedExpenses";
+import {
+  checkSplitChange,
+  type ShareInput,
+  type SplitChange,
+} from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 import { isDepartedShare } from "@/lib/tripLedger";
 import { withTripLock } from "@/lib/tripLock";
-
-type ShareInput = { participantId: string | null; amount: number };
 
 function serialize(expense: {
   id: string;
@@ -76,6 +79,94 @@ export async function GET(
   }
 }
 
+function invalidExpense(): Response {
+  return Response.json({ error: "Invalid expense data." }, { status: 400 });
+}
+
+// The payer and split of a request body, or null when its shape is wrong. The
+// endpoint updates only those two; every other expense field is ignored if sent.
+function parseSplit(rawBody: unknown): SplitChange | null {
+  const body = (rawBody ?? {}) as Record<string, unknown>;
+  const { payerParticipantId } = body;
+
+  if (payerParticipantId !== null && typeof payerParticipantId !== "string") {
+    return null;
+  }
+
+  if (!Array.isArray(body.shares) || body.shares.length === 0) return null;
+
+  const shareInputs = body.shares as unknown[];
+
+  // Reject any non-object element (null, primitives, nested arrays) before
+  // reading properties off it, so malformed input stays a 400 rather than
+  // throwing into the 500 handler.
+  const shareObjects = shareInputs.filter(
+    (s): s is { participantId: unknown; amount: unknown } =>
+      typeof s === "object" && s !== null && !Array.isArray(s)
+  );
+
+  if (shareObjects.length !== shareInputs.length) return null;
+
+  if (
+    shareObjects.some(
+      (s) =>
+        (s.participantId !== null && typeof s.participantId !== "string") ||
+        typeof s.amount !== "number" ||
+        !Number.isFinite(s.amount) ||
+        s.amount < 0
+    )
+  ) {
+    return null;
+  }
+
+  const shares = shareObjects as ShareInput[];
+  const shareKeys = shares.map((s) => s.participantId ?? "__creator__");
+  if (new Set(shareKeys).size !== shareKeys.length) return null;
+
+  return { payerParticipantId, shares };
+}
+
+// Departed rows stay as they are stored; every other row is replaced, with the
+// payer. The caller has run checkSplitChange and the sum check.
+async function writeSplit(
+  tx: Prisma.TransactionClient,
+  existing: { id: string; shares: ExpenseShare[] },
+  split: SplitChange,
+  nameById: Map<string, string>
+) {
+  const { payerParticipantId, shares } = split;
+  const nameOf = (participantId: string | null) =>
+    participantId === null ? "Trip creator" : nameById.get(participantId)!;
+
+  const departed = existing.shares.filter(isDepartedShare);
+  const departedIds = new Set(departed.map((s) => s.participantIdSnapshot));
+  const shareRows = shares
+    .filter(
+      (s) => s.participantId === null || !departedIds.has(s.participantId)
+    )
+    .map((s) => ({
+      participantId: s.participantId,
+      participantIdSnapshot: s.participantId,
+      name: nameOf(s.participantId),
+      amount: s.amount,
+    }));
+
+  // Deleted first, so the delete cannot take the new rows with it.
+  await tx.expenseShare.deleteMany({
+    where: { expenseId: existing.id, id: { notIn: departed.map((s) => s.id) } },
+  });
+  return tx.expense.update({
+    where: { id: existing.id },
+    data: {
+      payerParticipantId,
+      payerParticipantIdSnapshot: payerParticipantId,
+      payerName: nameOf(payerParticipantId),
+      shares: { create: shareRows },
+    },
+    include: { shares: true },
+  });
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string; expenseId: string }> }
@@ -85,7 +176,7 @@ export async function PATCH(
   try {
     rawBody = await request.json();
   } catch {
-    return Response.json({ error: "Invalid expense data." }, { status: 400 });
+    return invalidExpense();
   }
 
   try {
@@ -104,58 +195,8 @@ export async function PATCH(
         return Response.json({ error: "Expense not found." }, { status: 404 });
       }
 
-      const body = (rawBody ?? {}) as Record<string, unknown>;
-
-      // Field validation, checked in order. This endpoint updates only the
-      // payer and the split; every other expense field is ignored if sent.
-      if (
-        body.payerParticipantId !== null &&
-        typeof body.payerParticipantId !== "string"
-      ) {
-        return Response.json({ error: "Invalid expense data." }, { status: 400 });
-      }
-
-      if (!Array.isArray(body.shares) || body.shares.length === 0) {
-        return Response.json({ error: "Invalid expense data." }, { status: 400 });
-      }
-
-      const shareInputs = body.shares as unknown[];
-
-      // Reject any non-object element (null, primitives, nested arrays) before
-      // reading properties off it, so malformed input stays a 400 rather than
-      // throwing into the 500 handler below.
-      const shareObjects = shareInputs.filter(
-        (s): s is { participantId: unknown; amount: unknown } =>
-          typeof s === "object" && s !== null && !Array.isArray(s)
-      );
-
-      if (shareObjects.length !== shareInputs.length) {
-        return Response.json({ error: "Invalid expense data." }, { status: 400 });
-      }
-
-      if (
-        shareObjects.some(
-          (s) =>
-            (s.participantId !== null && typeof s.participantId !== "string") ||
-            typeof s.amount !== "number" ||
-            !Number.isFinite(s.amount) ||
-            s.amount < 0
-        )
-      ) {
-        return Response.json({ error: "Invalid expense data." }, { status: 400 });
-      }
-
-      const shareKeys = shareObjects.map(
-        (s) => (s.participantId as string | null) ?? "__creator__"
-      );
-
-      if (new Set(shareKeys).size !== shareKeys.length) {
-        return Response.json({ error: "Invalid expense data." }, { status: 400 });
-      }
-
-      const shares = shareObjects as ShareInput[];
-
-      const payerParticipantId = body.payerParticipantId as string | null;
+      const split = parseSplit(rawBody);
+      if (split === null) return invalidExpense();
 
       const participants = await tx.participant.findMany({
         where: { tripId: id },
@@ -166,60 +207,27 @@ export async function PATCH(
         participantId: s.participantIdSnapshot!,
         amount: s.amount,
       }));
-      const check = checkSplitChange(
-        departed,
-        { payerParticipantId, shares },
-        [...nameById.keys()]
-      );
+      // Two departed rows for one person (a past double save) cannot be carried
+      // by a split that names each person once, so the split cannot be changed.
+      if (new Set(departed.map((s) => s.participantId)).size !== departed.length) {
+        return invalidExpense();
+      }
+
+      const check = checkSplitChange(departed, split, [...nameById.keys()]);
       if (!check.ok) return refuse(check.reason);
 
       // The split must still sum to the expense's stored amount, which this
       // endpoint never changes.
-      const sharesCents = shares.reduce(
+      const sharesCents = split.shares.reduce(
         (sum, s) => sum + Math.round(s.amount * 100),
         0
       );
 
       if (sharesCents !== Math.round(existing.amount * 100)) {
-        return Response.json({ error: "Invalid expense data." }, { status: 400 });
+        return invalidExpense();
       }
 
-      // Resolve name snapshots.
-      const payerName =
-        payerParticipantId === null
-          ? "Trip creator"
-          : nameById.get(payerParticipantId)!;
-
-      // Departed rows stay as they are stored; every other row is replaced.
-      const departedIds = new Set(departed.map((s) => s.participantId));
-      const shareRows = shares
-        .filter(
-          (s) => s.participantId === null || !departedIds.has(s.participantId)
-        )
-        .map((s) => ({
-          participantId: s.participantId,
-          participantIdSnapshot: s.participantId,
-          name:
-            s.participantId === null
-              ? "Trip creator"
-              : nameById.get(s.participantId)!,
-          amount: s.amount,
-        }));
-
-      const keptIds = existing.shares.filter(isDepartedShare).map((s) => s.id);
-      await tx.expenseShare.deleteMany({
-        where: { expenseId, id: { notIn: keptIds } },
-      });
-      const updated = await tx.expense.update({
-        where: { id: expenseId },
-        data: {
-          payerParticipantId,
-          payerParticipantIdSnapshot: payerParticipantId,
-          payerName,
-          shares: { create: shareRows },
-        },
-        include: { shares: true },
-      });
+      const updated = await writeSplit(tx, existing, split, nameById);
 
       return Response.json({ expense: serialize(updated) }, { status: 200 });
     });

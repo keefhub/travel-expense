@@ -31,6 +31,17 @@ export function buildAttributionOptions(
   ];
 }
 
+// Structurally identical to the plan's `{ participantId: string | null; amount: number }`
+// (a `SharedExpenseShare` without the server-supplied `name` snapshot), expressed via
+// Pick so the input shape stays tied to the shared type.
+export type ShareInput = Pick<SharedExpenseShare, "participantId" | "amount">;
+
+// The payer and whole split a split change sends.
+export type SplitChange = {
+  payerParticipantId: string | null;
+  shares: ShareInput[];
+};
+
 // A departed share names someone who is no longer an option (the creator, null,
 // always is).
 export function partitionShares(
@@ -63,10 +74,7 @@ export function remainingAmount(
 // carried unchanged, and everyone else named must still be on the trip.
 export function checkSplitChange(
   departed: { participantId: string; amount: number }[],
-  change: {
-    payerParticipantId: string | null;
-    shares: { participantId: string | null; amount: number }[];
-  },
+  change: SplitChange,
   currentIds: string[]
 ): { ok: true } | { ok: false; reason: "members-changed" } {
   const refused = { ok: false, reason: "members-changed" } as const;
@@ -170,11 +178,6 @@ export function validateAttribution(
 
   return { errors: {} };
 }
-
-// Structurally identical to the plan's `{ participantId: string | null; amount: number }`
-// (a `SharedExpenseShare` without the server-supplied `name` snapshot), expressed via
-// Pick so the input shape stays tied to the shared type.
-type ShareInput = Pick<SharedExpenseShare, "participantId" | "amount">;
 
 export function toSharesPayload(
   selectedIds: string[],

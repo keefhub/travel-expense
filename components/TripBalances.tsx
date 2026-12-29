@@ -38,6 +38,9 @@ export default function TripBalances({
   const [confirmTarget, setConfirmTarget] = useState<BalanceLine | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { pending, run } = useSubmitOnce();
+  // What was on screen at a "balance changed" refusal. Nothing is settled from
+  // it: an answer read before the next payment would drop that payment's key.
+  const [staleData, setStaleData] = useState<TripBalancesData | null>(null);
   const [paymentRetry] = useState(createPaymentRetry);
   const data = state.status === "ready" ? state.data : null;
 
@@ -74,7 +77,10 @@ export default function TripBalances({
       if (!result.ok) {
         if (!reportFailure(result.failure)) {
           setActionError(result.failure.message);
-          if (result.failure.kind === "balance-changed") reload();
+          if (result.failure.kind === "balance-changed") {
+            setStaleData(data);
+            reload();
+          }
         }
         return "again";
       }
@@ -114,6 +120,7 @@ export default function TripBalances({
                   type="button"
                   className="btn-text"
                   onClick={() => setConfirmTarget(line)}
+                  disabled={data === staleData}
                 >
                   Settle
                 </button>
