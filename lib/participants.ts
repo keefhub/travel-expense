@@ -1,8 +1,7 @@
 import type { ParticipantSummary } from "@/lib/types";
+import type { ParticipantAuth } from "@/lib/tripApi";
 
-export type ParticipantAuth =
-  | { role: "creator"; token: string }
-  | { role: "participant"; token: string };
+export type { ParticipantAuth };
 
 export type ParticipantsResult =
   | { ok: true; participants: ParticipantSummary[] }

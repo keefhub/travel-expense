@@ -1,4 +1,10 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Page,
+  type Route,
+} from "@playwright/test";
 
 // T: the shared trip every row starts from.
 const TRIP = {
@@ -226,4 +232,503 @@ test("E2E-05: an unknown link answers link-invalid to a look-up and to a join", 
     get: await reply(request, "GET", path),
     post: await reply(request, "POST", path, {}, { name: "Sam" }),
   }).toEqual({ get: LINK_INVALID, post: LINK_INVALID });
+});
+
+// Keys and shapes come from lib/storage.ts and lib/types.ts.
+const STORAGE_KEYS = {
+  trip: "travel-expense:trip",
+  sharedTripLink: "travel-expense:shared-trip-link",
+  joinedTrips: "travel-expense:joined-trips",
+} as const;
+
+const OWN_TRIP = {
+  destinationCountry: "France",
+  currency: "EUR",
+  startDate: "2026-02-01",
+  endDate: "2026-02-10",
+};
+
+const LINK_INVALID_TEXT = "This link isn't valid or the trip is no longer available.";
+const GONE_TEXT = "This trip is no longer available.";
+const REMOVED_TEXT = "You have been removed from this trip.";
+const NO_REPLY_TEXT =
+  "This trip could not be loaded. Could not reach the server. Check your internet connection and try again.";
+const SERVER_TEXT = "This trip could not be loaded. The server had a problem. Try again.";
+
+interface StoredJoinedTrip {
+  tripId: string;
+  shareToken: string;
+  participantId: string;
+  participantToken: string;
+  participantName: string;
+  trip: typeof TRIP;
+}
+
+// Written once: a reload or a later navigation keeps what the app has stored.
+async function seedOnce(page: Page, entries: Record<string, unknown>) {
+  await page.addInitScript((data) => {
+    if (window.localStorage.getItem("e2e:seeded") !== null) return;
+    window.localStorage.setItem("e2e:seeded", "1");
+    for (const [key, value] of Object.entries(data)) {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    }
+  }, entries);
+}
+
+// T with Alex joined, and the entry Alex's device holds for it.
+async function alexTrip(request: APIRequestContext) {
+  const trip = await createTrip(request);
+  const alex = await join(request, trip, "Alex");
+  const entry: StoredJoinedTrip = {
+    tripId: trip.id,
+    shareToken: trip.shareToken,
+    participantId: alex.participantId,
+    participantToken: alex.participantToken,
+    participantName: "Alex",
+    trip: TRIP,
+  };
+  return { trip, alex, entry };
+}
+
+async function storedJoined(page: Page): Promise<StoredJoinedTrip[]> {
+  return page.evaluate(
+    (key) => JSON.parse(window.localStorage.getItem(key) ?? "[]") as StoredJoinedTrip[],
+    STORAGE_KEYS.joinedTrips
+  );
+}
+
+async function newLink(request: APIRequestContext, trip: SharedTrip): Promise<string> {
+  const response = await request.post(`/api/trips/${trip.id}/regenerate`, {
+    headers: asCreator(trip),
+  });
+  expect(response.status()).toBe(200);
+  return ((await response.json()) as { shareToken: string }).shareToken;
+}
+
+async function participantNames(
+  request: APIRequestContext,
+  trip: SharedTrip
+): Promise<string[]> {
+  const response = await request.get(`/api/trips/${trip.id}/participants`, {
+    headers: asCreator(trip),
+  });
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as { participants: { name: string }[] };
+  return body.participants.map((participant) => participant.name);
+}
+
+// The screen's own alert: the filter leaves out Next.js's route announcer.
+const alertWith = (page: Page, text: string) =>
+  page.getByRole("alert").filter({ hasText: text });
+
+const retryButton = (page: Page) => page.getByRole("button", { name: "Retry" });
+
+async function switchTo(page: Page, label: string) {
+  await page.getByRole("button", { name: "Switch trip" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: label }).click();
+}
+
+async function expectListedOnce(page: Page, name: string) {
+  await expect(page.getByRole("heading", { name: "Participants" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: name })).toHaveCount(1);
+}
+
+test("E2E-06: a member keeps the trip and every screen after the creator makes a new link", async ({
+  page,
+  request,
+}) => {
+  const { trip, alex, entry } = await alexTrip(request);
+  await seedOnce(page, {
+    [STORAGE_KEYS.trip]: OWN_TRIP,
+    [STORAGE_KEYS.joinedTrips]: [
+      { ...entry, trip: { ...TRIP, destinationCountry: "Korea" } },
+    ],
+  });
+  await newLink(request, trip);
+
+  await page.goto("/");
+  await switchTo(page, "Korea — Joined");
+
+  await expect(page.getByRole("heading", { name: "Japan" })).toBeVisible();
+  await expect(page.getByText("Joined as Alex.")).toBeVisible();
+  await expect
+    .poll(async () => (await storedJoined(page))[0]?.trip.destinationCountry)
+    .toBe("Japan");
+
+  await page.getByRole("link", { name: "View participants" }).click();
+  await expectListedOnce(page, "Alex");
+
+  await page.goBack();
+  // Exact: the bottom bar's "Add Expense" link is on screen while the trip loads.
+  await page.getByRole("link", { name: "Add expense", exact: true }).click();
+  await page.getByLabel("Amount", { exact: true }).fill("1200");
+  await page.getByLabel("Category").selectOption("Food");
+  await page.getByLabel("Date").fill("2026-01-02");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Tokyo");
+  await page.getByRole("button", { name: "Save expense" }).click();
+
+  await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible();
+  await expect(page.getByText("JPY 1200.00")).toBeVisible();
+
+  await switchTo(page, "Japan — Joined");
+  await page.getByRole("link", { name: "View balances" }).click();
+  await expect(page.getByRole("heading", { name: "Balances" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Alex" })).toHaveCount(1);
+
+  const stored = await storedJoined(page);
+  expect(stored.map((joined) => joined.participantId)).toEqual([alex.participantId]);
+});
+
+test("E2E-07: a member who opens the new link is not added a second time", async ({
+  page,
+  request,
+}) => {
+  const { trip, entry } = await alexTrip(request);
+  await seedOnce(page, {
+    [STORAGE_KEYS.trip]: OWN_TRIP,
+    [STORAGE_KEYS.joinedTrips]: [entry],
+  });
+  const shareToken = await newLink(request, trip);
+
+  const joinPosts: string[] = [];
+  page.on("request", (sent) => {
+    if (sent.method() === "POST" && sent.url().includes("/api/join/")) {
+      joinPosts.push(sent.url());
+    }
+  });
+
+  await page.goto(`/join/${shareToken}`);
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}`);
+  await expect(page.getByText("Joined as Alex.")).toBeVisible();
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Switch trip" }).click();
+  await expect(
+    page.getByRole("dialog").getByRole("link", { name: "Japan — Joined" })
+  ).toHaveCount(1);
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  await page.getByRole("link", { name: "View participants" }).click();
+  await expectListedOnce(page, "Alex");
+  expect(joinPosts).toEqual([]);
+  expect(await participantNames(request, trip)).toEqual(["Alex"]);
+});
+
+test("E2E-08 [guard]: an old link admits nobody new", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  await newLink(request, trip);
+
+  await page.goto(`/join/${trip.shareToken}`);
+
+  await expect(page.getByText(LINK_INVALID_TEXT)).toBeVisible();
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Join" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to home" })).toHaveCount(0);
+  expect(await participantNames(request, trip)).toEqual([]);
+});
+
+test("E2E-09: a trip is kept when the server fails, and Retry loads it", async ({
+  page,
+  request,
+}) => {
+  const { entry } = await alexTrip(request);
+  await seedOnce(page, {
+    [STORAGE_KEYS.trip]: OWN_TRIP,
+    [STORAGE_KEYS.joinedTrips]: [entry],
+  });
+  let failing = true;
+  await page.route("**/api/join/**", (route) =>
+    failing ? route.fulfill({ status: 500, json: { error: "x" } }) : route.continue()
+  );
+
+  await page.goto(`/trips/${entry.shareToken}`);
+
+  await expect(page.getByRole("heading", { name: "Trip", exact: true })).toBeVisible();
+  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
+  await expect(retryButton(page)).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+  await page.getByRole("button", { name: "Switch trip" }).click();
+  await expect(
+    page.getByRole("dialog").getByRole("link", { name: "Japan — Joined" })
+  ).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
+  failing = false;
+  await retryButton(page).click();
+
+  await expect(page.getByText("Joined as Alex.")).toBeVisible();
+});
+
+test("E2E-10: a trip is kept when the server never answers, and the wait ends", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  const { entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  let holding = true;
+  let held = 0;
+  await page.route("**/api/join/**", async (route) => {
+    if (holding) {
+      held += 1;
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(`/trips/${entry.shareToken}`);
+  await expect.poll(() => held).toBeGreaterThan(0);
+
+  // Still waiting after 8 seconds: the limit has not been reached.
+  await page.waitForTimeout(8_000);
+  await expect(retryButton(page)).toHaveCount(0);
+
+  await expect(alertWith(page, NO_REPLY_TEXT)).toHaveText(NO_REPLY_TEXT, { timeout: 7_000 });
+  await expect(retryButton(page)).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  holding = false;
+  await retryButton(page).click();
+
+  await expect(page.getByText("Joined as Alex.")).toBeVisible();
+});
+
+test("E2E-11: a trip is kept when the request fails, and Retry loads it", async ({
+  page,
+  request,
+}) => {
+  const { entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  let aborting = true;
+  await page.route("**/api/join/**", (route) =>
+    aborting ? route.abort() : route.continue()
+  );
+
+  await page.goto(`/trips/${entry.shareToken}`);
+
+  await expect(alertWith(page, NO_REPLY_TEXT)).toHaveText(NO_REPLY_TEXT);
+  await expect(retryButton(page)).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  aborting = false;
+  await retryButton(page).click();
+
+  await expect(page.getByText("Joined as Alex.")).toBeVisible();
+});
+
+test("E2E-12: a 404 or 403 without a code does not make the device forget the trip", async ({
+  page,
+  request,
+}) => {
+  const { entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  let mode: "html404" | "bare403" | "pass" = "html404";
+  let bare403Served = 0;
+  await page.route("**/api/join/**", (route) => {
+    if (mode === "html404") {
+      return route.fulfill({
+        status: 404,
+        contentType: "text/html",
+        body: "<!doctype html><h1>Not found</h1>",
+      });
+    }
+    if (mode === "bare403") {
+      bare403Served += 1;
+      return route.fulfill({ status: 403, json: { error: "Not authorized." } });
+    }
+    return route.continue();
+  });
+
+  await page.goto(`/trips/${entry.shareToken}`);
+
+  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  mode = "bare403";
+  const answered = page.waitForResponse((response) => response.status() === 403);
+  await retryButton(page).click();
+  await (await answered).finished();
+  expect(bare403Served).toBeGreaterThan(0);
+
+  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
+  await expect(retryButton(page)).toBeVisible();
+  expect(await storedJoined(page)).toHaveLength(1);
+
+  mode = "pass";
+  await retryButton(page).click();
+
+  await expect(page.getByText("Joined as Alex.")).toBeVisible();
+});
+
+test("E2E-13: a removed member is told, and the device forgets the trip", async ({
+  page,
+  request,
+}) => {
+  const { trip, alex, entry } = await alexTrip(request);
+  await seedOnce(page, {
+    [STORAGE_KEYS.trip]: OWN_TRIP,
+    [STORAGE_KEYS.joinedTrips]: [entry],
+  });
+  const removed = await request.delete(
+    `/api/trips/${trip.id}/participants/${alex.participantId}`,
+    { headers: asCreator(trip) }
+  );
+  expect(removed.status()).toBe(200);
+
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  await expect(alertWith(page, REMOVED_TEXT)).toHaveText(REMOVED_TEXT);
+  expect(await storedJoined(page)).toHaveLength(0);
+
+  await page.getByRole("link", { name: "Back to home" }).click();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch trip" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch trip" })).toHaveCount(0);
+
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(page).toHaveURL("/");
+});
+
+test("E2E-14: a member of a deleted trip is told, and the device forgets it", async ({
+  page,
+  request,
+}) => {
+  const { trip, entry } = await alexTrip(request);
+  await seedOnce(page, {
+    [STORAGE_KEYS.trip]: OWN_TRIP,
+    [STORAGE_KEYS.joinedTrips]: [entry],
+  });
+  const deleted = await request.delete(`/api/trips/${trip.id}`, { headers: asCreator(trip) });
+  expect(deleted.status()).toBe(200);
+
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  await expect(alertWith(page, GONE_TEXT)).toHaveText(GONE_TEXT);
+  await expect(page.getByText(/Joined as/)).toHaveCount(0);
+  expect(await storedJoined(page)).toHaveLength(0);
+
+  await page.getByRole("link", { name: "Back to home" }).click();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch trip" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch trip" })).toHaveCount(0);
+});
+
+test("E2E-15: a slow failed read that a newer one overtook changes nothing", async ({
+  page,
+  request,
+}) => {
+  const { entry } = await alexTrip(request);
+  await seedOnce(page, { [STORAGE_KEYS.joinedTrips]: [entry] });
+  const failure = { status: 500, json: { error: "x" } };
+  let mode: "fail" | "hold-next" | "pass" = "fail";
+  const held: Route[] = [];
+  await page.route("**/api/join/**", async (route) => {
+    if (mode === "fail") return route.fulfill(failure);
+    if (mode === "hold-next") {
+      mode = "pass";
+      held.push(route);
+      return;
+    }
+    return route.continue();
+  });
+
+  await page.goto(`/trips/${entry.shareToken}`);
+  await expect(retryButton(page)).toBeVisible();
+
+  mode = "hold-next";
+  await retryButton(page).click();
+  await expect.poll(() => held.length).toBe(1);
+  await retryButton(page).click();
+
+  await expect(page.getByText("Joined as Alex.")).toBeVisible();
+
+  const answered = page.waitForResponse((response) => response.status() === 500);
+  await held[0].fulfill(failure);
+  await (await answered).finished();
+  await page.waitForTimeout(1_000);
+
+  await expect(page.getByText("Joined as Alex.")).toBeVisible();
+  await expect(retryButton(page)).toHaveCount(0);
+});
+
+test("E2E-16: a link that cannot be checked is not called invalid, and Retry resolves it", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  let failing = true;
+  await page.route("**/api/join/**", (route) =>
+    failing ? route.fulfill({ status: 500, json: { error: "x" } }) : route.continue()
+  );
+
+  await page.goto(`/join/${trip.shareToken}`);
+
+  await expect(page.getByRole("heading", { name: "Join a trip" })).toBeVisible();
+  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
+  await expect(retryButton(page)).toBeVisible();
+  await expect(page.getByText(LINK_INVALID_TEXT)).toHaveCount(0);
+
+  failing = false;
+  await retryButton(page).click();
+
+  await expect(page.getByLabel("Your name")).toBeVisible();
+});
+
+// The creator's device: an own trip and the shared link it holds for T.
+async function seedCreator(page: Page, trip: SharedTrip, shareToken: string) {
+  const link = { tripId: trip.id, shareToken, creatorToken: trip.creatorToken };
+  await seedOnce(page, {
+    [STORAGE_KEYS.trip]: TRIP,
+    [STORAGE_KEYS.sharedTripLink]: link,
+  });
+  return link;
+}
+
+test("E2E-17: the creator who opens their own link goes home and joins nothing", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedCreator(page, trip, trip.shareToken);
+  const joinRequests: string[] = [];
+  page.on("request", (sent) => {
+    if (sent.url().includes("/api/join/")) joinRequests.push(sent.url());
+  });
+
+  await page.goto(`/join/${trip.shareToken}`);
+
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
+  expect(joinRequests).toEqual([]);
+  expect(await participantNames(request, trip)).toEqual([]);
+});
+
+test("E2E-18 [guard]: the creator's older link is invalid and adds nobody", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const shareToken = await newLink(request, trip);
+  const link = await seedCreator(page, trip, shareToken);
+
+  await page.goto(`/join/${trip.shareToken}`);
+
+  await expect(page.getByText(LINK_INVALID_TEXT)).toBeVisible();
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
+  expect(await participantNames(request, trip)).toEqual([]);
+  const stored = await page.evaluate(
+    (key) => JSON.parse(window.localStorage.getItem(key) ?? "null") as unknown,
+    STORAGE_KEYS.sharedTripLink
+  );
+  expect(stored).toEqual(link);
 });
