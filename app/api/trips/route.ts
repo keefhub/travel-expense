@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { cleanName } from "@/lib/names";
+import { cleanName, NAME_REQUIRED } from "@/lib/names";
 import { readBody } from "@/lib/requestBody";
 import { parseTripInput } from "@/lib/tripInput";
 
@@ -22,7 +22,7 @@ export async function POST(request: Request): Promise<Response> {
     const creatorName = cleanName(body.creatorName);
 
     if (sentName && creatorName === null) {
-      return Response.json({ error: "Enter your name." }, { status: 400 });
+      return Response.json({ error: NAME_REQUIRED }, { status: 400 });
     }
 
     const shareToken = crypto.randomUUID();

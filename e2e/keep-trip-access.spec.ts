@@ -5,6 +5,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { storedJoined } from "./support/sharedTrips";
 
 // T: the shared trip every row starts from.
 const TRIP = {
@@ -288,13 +289,6 @@ async function alexTrip(request: APIRequestContext) {
     trip: TRIP,
   };
   return { trip, alex, entry };
-}
-
-async function storedJoined(page: Page): Promise<StoredJoinedTrip[]> {
-  return page.evaluate(
-    (key) => JSON.parse(window.localStorage.getItem(key) ?? "[]") as StoredJoinedTrip[],
-    STORAGE_KEYS.joinedTrips
-  );
 }
 
 async function newLink(request: APIRequestContext, trip: SharedTrip): Promise<string> {

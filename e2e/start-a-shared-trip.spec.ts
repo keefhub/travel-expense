@@ -9,8 +9,11 @@ import {
   join,
   seedDevice,
   type CreatedSharedTrip,
-  type Participant,
   type TripData,
+  countCreates,
+  createdEntry,
+  joinedEntry,
+  linkOf,
 } from "./support/sharedTrips";
 
 const J_NO_BUDGET = {
@@ -118,41 +121,6 @@ test("E2E-04: [guard] a link holder who has not joined is not told the budget", 
     status: 200,
     body: { id: trip.id, ...J_NO_BUDGET },
   });
-});
-
-// The trip as this device stores it: the summary fields only, so no budget.
-const summaryOf = (trip: CreatedSharedTrip, data: TripData = J) => ({
-  id: trip.id,
-  destinationCountry: data.destinationCountry,
-  currency: data.currency,
-  startDate: data.startDate,
-  endDate: data.endDate,
-});
-
-// The old single creator link.
-const linkOf = (trip: CreatedSharedTrip) => ({
-  tripId: trip.id,
-  shareToken: trip.shareToken,
-  creatorToken: trip.creatorToken,
-});
-
-const createdEntry = (trip: CreatedSharedTrip, data: TripData = J) => ({
-  ...linkOf(trip),
-  trip: summaryOf(trip, data),
-});
-
-const joinedEntry = (
-  trip: CreatedSharedTrip,
-  member: Participant,
-  name: string,
-  data: TripData = J
-) => ({
-  tripId: trip.id,
-  shareToken: trip.shareToken,
-  participantId: member.participantId,
-  participantToken: member.participantToken,
-  participantName: name,
-  trip: summaryOf(trip, data),
 });
 
 // A solo trip that differs from J, so a page showing it is told apart from the server's.
@@ -776,17 +744,6 @@ interface StoredCreatedTrip {
 
 const createdTripsOf = async (page: Page): Promise<StoredCreatedTrip[]> =>
   ((await storedJson(page, STORAGE_KEYS.createdTrips)) ?? []) as StoredCreatedTrip[];
-
-/** Every POST that creates a shared trip, as sent by this page. */
-function countCreates(page: Page): string[] {
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/trips") {
-      sent.push(request.url());
-    }
-  });
-  return sent;
-}
 
 /** Fills the form on screen, submits it and waits for the new trip's page. */
 async function submitSetup(page: Page, data: TripData = J): Promise<void> {

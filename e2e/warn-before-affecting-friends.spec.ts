@@ -6,6 +6,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { countCreates } from "./support/sharedTrips";
 
 // Keys and shapes come from lib/storage.ts and lib/types.ts.
 const KEYS = {
@@ -641,17 +642,6 @@ async function expectShareNotice(page: Page) {
   const notice = shareSection(page).getByRole("alert").filter({ hasText: STAYS_PRIVATE });
   await expect(notice).toContainText(STAYS_PRIVATE);
   await expect(notice).toContainText(NO_SHARED_IN_DASHBOARD);
-}
-
-// Every POST that creates a shared trip, as sent by this page.
-function countCreates(page: Page): string[] {
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/trips") {
-      sent.push(request.url());
-    }
-  });
-  return sent;
 }
 
 test("E2E-16: the first share says what stays private before any request", async ({ page }) => {

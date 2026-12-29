@@ -22,6 +22,10 @@ import {
   seedDevice,
   type CreatedSharedTrip,
   type Participant,
+  countCreates,
+  createdEntry,
+  joinedEntry,
+  storedJoined,
 } from "./support/sharedTrips";
 
 // T is a trip whose creator sent a name; U is J alone, without one.
@@ -668,38 +672,12 @@ test("E2E-16: the creator's record cannot be a payer or a share", async ({ reque
 const CHANGE_FAILED =
   "Your name could not be changed. Could not reach the server. Check your connection and try again.";
 
-function summaryOf(trip: CreatedSharedTrip) {
-  const { destinationCountry, currency, startDate, endDate } = J;
-  return { id: trip.id, destinationCountry, currency, startDate, endDate };
-}
-
 function creatorDevice(page: Page, trip: CreatedSharedTrip) {
-  const { id: tripId, shareToken, creatorToken } = trip;
-  return seedDevice(page, {
-    createdTrips: [{ tripId, shareToken, creatorToken, trip: summaryOf(trip) }],
-  });
+  return seedDevice(page, { createdTrips: [createdEntry(trip)] });
 }
 
 function memberDevice(page: Page, trip: CreatedSharedTrip, member: Participant, name: string) {
-  return seedDevice(page, {
-    joinedTrips: [
-      {
-        tripId: trip.id,
-        shareToken: trip.shareToken,
-        ...member,
-        participantName: name,
-        trip: summaryOf(trip),
-      },
-    ],
-  });
-}
-
-function storedJoined(page: Page): Promise<{ participantName: string }[]> {
-  return page.evaluate(
-    (key) =>
-      JSON.parse(window.localStorage.getItem(key) ?? "[]") as { participantName: string }[],
-    STORAGE_KEYS.joinedTrips
-  );
+  return seedDevice(page, { joinedTrips: [joinedEntry(trip, member, name)] });
 }
 
 const storedNames = async (page: Page) =>
@@ -1035,16 +1013,6 @@ const NAME_HINT = "Enter your name.";
 const startTracking = (page: Page) => page.getByRole("button", { name: "Start tracking" });
 
 /** Every POST that creates a shared trip, as sent by this page. */
-function countCreates(page: Page): string[] {
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/trips") {
-      sent.push(request.url());
-    }
-  });
-  return sent;
-}
-
 async function expectSetupHolds(page: Page, name: string): Promise<void> {
   await expect(nameField(page)).toHaveValue(name);
   await expect(page.getByLabel("Destination country")).toHaveValue(J.destinationCountry);

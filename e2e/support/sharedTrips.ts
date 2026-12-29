@@ -123,6 +123,60 @@ export async function seedDevice(
   );
 }
 
+/** The trip as a device stores it: the summary fields only, so no budget. */
+export const summaryOf = (trip: CreatedSharedTrip, data: TripData = J) => ({
+  id: trip.id,
+  destinationCountry: data.destinationCountry,
+  currency: data.currency,
+  startDate: data.startDate,
+  endDate: data.endDate,
+});
+
+/** The old single creator link. */
+export const linkOf = (trip: CreatedSharedTrip) => ({
+  tripId: trip.id,
+  shareToken: trip.shareToken,
+  creatorToken: trip.creatorToken,
+});
+
+export const createdEntry = (trip: CreatedSharedTrip, data: TripData = J) => ({
+  ...linkOf(trip),
+  trip: summaryOf(trip, data),
+});
+
+export const joinedEntry = (
+  trip: CreatedSharedTrip,
+  member: Participant,
+  name: string,
+  data: TripData = J
+) => ({
+  tripId: trip.id,
+  shareToken: trip.shareToken,
+  participantId: member.participantId,
+  participantToken: member.participantToken,
+  participantName: name,
+  trip: summaryOf(trip, data),
+});
+
+export function storedJoined(page: Page): Promise<ReturnType<typeof joinedEntry>[]> {
+  return page.evaluate(
+    (key) =>
+      JSON.parse(window.localStorage.getItem(key) ?? "[]") as ReturnType<typeof joinedEntry>[],
+    STORAGE_KEYS.joinedTrips
+  );
+}
+
+/** Every POST that creates a shared trip, as sent by this page. */
+export function countCreates(page: Page): string[] {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/trips") {
+      sent.push(request.url());
+    }
+  });
+  return sent;
+}
+
 /** Fills the trip setup form on the current page. Does not submit it. */
 export async function fillTripSetup(page: Page, data: TripData = J): Promise<void> {
   await page.getByLabel("Your name").fill("Amira");

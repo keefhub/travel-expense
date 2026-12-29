@@ -5,6 +5,8 @@ import {
   type TripResult,
 } from "@/lib/tripApi";
 import { saveMemberName, type TripViewer } from "@/lib/membership";
+import { findJoinedTrip } from "@/lib/join";
+import { getJoinedTrips } from "@/lib/storage";
 import type { TripMembers } from "@/lib/types";
 
 export async function getParticipants(
@@ -19,13 +21,17 @@ export async function getParticipants(
 
 // The roster as a `load` for hooks/useSharedTrip.ts, which needs it stable. A
 // member's saved name follows the listed one, in case a rename's reply was lost.
+// Not when the saved name changed during the read: the reply may predate it.
 export async function loadParticipants(
   viewer: TripViewer
 ): Promise<TripResult<TripMembers>> {
   const result = await getParticipants(viewer.tripId, viewer.auth);
   if (result.ok && viewer.role === "participant") {
     const own = result.data.participants.find((p) => p.id === viewer.optionId);
-    if (own) saveMemberName(viewer.tripId, viewer.auth.token, own.name);
+    const saved = findJoinedTrip(getJoinedTrips(), viewer.joined.shareToken);
+    if (own && saved?.participantName === viewer.joined.participantName) {
+      saveMemberName(viewer.tripId, viewer.auth.token, own.name);
+    }
   }
   return result;
 }

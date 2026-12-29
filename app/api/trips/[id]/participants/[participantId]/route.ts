@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { cleanName } from "@/lib/names";
+import { cleanName, NAME_REQUIRED } from "@/lib/names";
 import { readBody } from "@/lib/requestBody";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
@@ -53,7 +53,7 @@ export async function PATCH(
 
       const name = cleanName(body?.name);
       if (name === null) {
-        return Response.json({ error: "Enter your name." }, { status: 400 });
+        return Response.json({ error: NAME_REQUIRED }, { status: 400 });
       }
 
       if (member.role === "creator") {
