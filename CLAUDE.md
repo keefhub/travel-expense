@@ -210,3 +210,9 @@ Slices built by the factory, appended by its workers. The numbered features keep
 
 | Order | Feature story | Why it goes here |
 | ----- | ------------- | ---------------- |
+| 1     | `docs/features/patched-framework-fresh-install/story.md` | Every later slice is built and tested on the patched release |
+| 2     | `docs/features/keep-trip-access/story.md` | Settles what counts as a confirmed removal or deletion, which the next slice relies on |
+| 3     | `docs/features/warn-before-affecting-friends/story.md` | Its delete path ends in members being told, which slice 2 provides |
+| 4     | `docs/features/record-shared-money-once/story.md` | Carries the only migration; its routes reuse slice 2's membership rule |
+| 5     | `docs/features/safe-country-change/story.md` | Solo only, independent of the shared-trip slices |
+| 6     | `docs/features/reliable-expense-entry/story.md` | Small independent fixes to the two expense forms and one route |

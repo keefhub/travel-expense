@@ -1,0 +1,1 @@
+{"v":1,"ts":"2026-12-29T01:26:31.426Z","run":"r-20261229-0126-5deb","type":"dispatch","slug":"record-shared-money-once","step":null,"station":"story-write","attempt":1,"outcome":"done","model":"claude-sonnet-5-6","tokens":{"in":14,"out":9940,"cacheRead":268990,"cacheWrite":72349},"durationMs":64028,"session":"0331d52c-bd4e-4a6c-a9ed-9162b7b7ee33","detail":null}

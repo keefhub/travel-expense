@@ -24,3 +24,9 @@ factory is listed here.
 
 | Feature | Story |
 | ------- | ----- |
+| Patched Next.js and a clean fresh install | [patched-framework-fresh-install](patched-framework-fresh-install/story.md) |
+| Members keep their place in a trip | [keep-trip-access](keep-trip-access/story.md) |
+| Say what happens to friends before doing it | [warn-before-affecting-friends](warn-before-affecting-friends/story.md) |
+| Payments and splits recorded once and complete | [record-shared-money-once](record-shared-money-once/story.md) |
+| A new currency never reuses old money | [safe-country-change](safe-country-change/story.md) |
+| Expense entry that records what was meant | [reliable-expense-entry](reliable-expense-entry/story.md) |
