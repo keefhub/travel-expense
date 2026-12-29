@@ -1,0 +1,1 @@
+{"v":1,"ts":"2026-12-29T09:27:51.889Z","run":"r-20261229-0927-3b64","type":"dispatch","slug":"start-a-shared-trip","step":null,"station":"story-write","attempt":1,"outcome":"done","model":"claude-sonnet-5-6","tokens":{"in":18,"out":12658,"cacheRead":403640,"cacheWrite":79695},"durationMs":78794,"session":"1dd75c1e-3586-4ed1-8c20-b652d7e453ed","detail":null}

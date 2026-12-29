@@ -1,0 +1,1 @@
+{"v":1,"ts":"2026-12-29T09:29:51.741Z","run":"r-20261229-0929-1d63","type":"dispatch","slug":"keep-trip-details-current","step":null,"station":"story-write","attempt":1,"outcome":"done","model":"claude-sonnet-5-6","tokens":{"in":16,"out":9256,"cacheRead":301550,"cacheWrite":64327},"durationMs":56471,"session":"83bd11e7-ff4e-42f3-9b9e-8749e49678ab","detail":null}
