@@ -247,3 +247,43 @@ reply" means the settlements request reaches the server and its response is then
   - `npx playwright test e2e/020-attribute-an-expense-to-payer-and-split.spec.ts e2e/019-manage-trip-participants.spec.ts e2e/keep-trip-access.spec.ts e2e/safety-batch-design.spec.ts --workers=1` → all passed
 - **Stop-if:** `SharedExpenseForm` needs a change to keep passing 020 (the new `AttributionFields` and `validateAttribution` arguments are optional).
 - **Notes:** The server and the screen ship in one Step: the new route refuses the old screen's payload for an expense with a departed share. `REFERENCE.md` records the whole slice: the lock, the ledger module, the retry key, the two refusals and the departed-share rule.
+
+### Step 4 — thermos fix (B2): No payment from old balances, and no re-split of repeated departed rows
+
+- **Tests:** none
+- **Depends on:** Step 3
+- **Files:**
+  - change `components/TripBalances.tsx`
+  - change `app/globals.css`
+  - change `app/api/trips/[id]/expenses/[expenseId]/route.ts`
+  - change `components/SharedExpenseDetail.tsx`
+  - change `lib/balances.ts`
+  - change `lib/sharedExpenses.ts`
+  - change `REFERENCE.md`
+  - add `e2e/safety-batch-thermos-b2.spec.ts`
+- **Risk:** high — friends could pay twice, or an expense could be left with shares adding to more than it.
+- **Verify:**
+  - `npm run typecheck` → passes
+  - `npm run lint:new` → passes
+  - `npx playwright test e2e/safety-batch-thermos-b2.spec.ts --workers=1` → 2 passed
+  - `npx playwright test e2e/record-shared-money-once.spec.ts e2e/020-attribute-an-expense-to-payer-and-split.spec.ts e2e/021-view-trip-balances.spec.ts e2e/022-settle-up-a-balance.spec.ts e2e/safety-batch-design.spec.ts --workers=1` → all passed
+- **Stop-if:** the test process has no `DATABASE_URL` on `localhost` or `127.0.0.1` (the second test must write one row straight to the database, and must write to no other host); or an existing test needs a change to pass.
+- **Notes:** Start from `.run-logs/record-shared-money-once/briefs/fix-B2-earlier-attempt.patch` (`git apply`); it does the screen fix, the extractions and most of `REFERENCE.md`, but not the shared types, the style, the server refusal or the tests. The new test file is self-contained, because the helpers of `e2e/record-shared-money-once.spec.ts` are not exported and that file is locked. Repeated departed rows cannot be made through the API, so the second test loads `.github/cicd/local-postgres.mjs` by its resolved path (as `playwright.config.ts` names it) and uses its own `PrismaClient` with `PrismaNeon`, never `lib/db.ts` (DESIGN-B1); it disconnects when done.
+- **Done when:**
+  - `components/TripBalances.tsx` keeps in React state the data that was shown at a `balance-changed` refusal, and each row "Settle" button is disabled while the shown data is that object, as `staleData` does in `components/SharedExpenseDetail.tsx`; a failed reload still shows `TripLoadState` with "Retry", and the data it then loads enables the buttons.
+  - `app/globals.css` has a `.btn-text:disabled` rule that sets `color: var(--muted)` and the default cursor and shows no underline on hover or focus; it comes after `.btn-text.danger`, so a disabled danger button is muted too.
+  - In the expense route, `PATCH` answers 400 `{ "error": "Invalid expense data." }`, the reply its duplicate-person check gives a D11 expense, when two stored departed shares have the same `participantIdSnapshot`; this is decided before `checkSplitChange` and before any write, and the route builds that reply in one local function used by every place that sends it.
+  - `components/SharedExpenseDetail.tsx` has a `useSplitEditor` hook that holds the editor's seeding, state and submit checks; `SplitEditor` calls no `useState` and is markup plus its save handler.
+  - The expense route parses the body in `parseSplit` and writes in `writeSplit`; the `PATCH` function itself reads no `body.shares` and calls no `expenseShare.deleteMany`.
+  - `getTripBalances` in `lib/balances.ts` calls `convertExpense` for the per-expense conversion and `matchDebts` for the debt matching.
+  - `lib/sharedExpenses.ts` exports `type ShareInput` and, beside it, `type SplitChange = { payerParticipantId: string | null; shares: ShareInput[] }`; `checkSplitChange` types `change` as `SplitChange`, so its `shares` are `ShareInput[]`.
+  - The expense route imports `ShareInput` and `SplitChange` from `@/lib/sharedExpenses` and declares no `ShareInput` of its own; `parseSplit`'s result and `writeSplit`'s parameter are `SplitChange`, and so is the split the editor's submit check returns in `components/SharedExpenseDetail.tsx`.
+  - In `REFERENCE.md`, the `lib/balances.ts` and balances-route entries say the remainder goes to the last share of someone still on the trip, and no longer say the last share takes it; the entries for the expense route, `TripBalances.tsx`, `SharedExpenseDetail.tsx` and `sharedExpenses.ts` describe the refusal, the disabled buttons, the hook and the two types.
+  - `e2e/safety-batch-thermos-b2.spec.ts` has a test in which Ben, with "Settle" open on "Ben owes Ana SGD 20.00", confirms after 5.00 was settled through the API, while the balances reload is held: the alert "This balance has changed. Nothing was recorded." shows and the row "Settle" is disabled; once released, the row reads "Ben owes Ana SGD 15.00" and "Settle" is enabled.
+  - It has a test with SGD 30.00 paid by Ana and shared 10.00 each by Ana, Ben and Chen, Chen then removed and a second departed row of 10.00 for Chen written to the database: a creator `PATCH` with payer Ben and Ana 10, Ben 10, Chen 10 answers 400 `{ "error": "Invalid expense data." }`, and the stored payer and four shares are unchanged.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-29 | Step 4 added: thermos fix B2 (no earlier rule, test row, decision or Step changed) |
