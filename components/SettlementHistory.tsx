@@ -1,0 +1,185 @@
+"use client";
+
+import { useState } from "react";
+import ConfirmPanel from "@/components/ConfirmPanel";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
+import {
+  maySettle,
+  undoSettlement,
+  type TripBalancesData,
+} from "@/lib/balances";
+import { localToday } from "@/lib/localDate";
+import type { TripViewer } from "@/lib/membership";
+import { formatMoney } from "@/lib/money";
+import type { TripFailure } from "@/lib/tripApi";
+import type { SharedSettlement } from "@/lib/types";
+
+const UNCONFIRMED =
+  "The undo could not be confirmed. Check your connection and try again.";
+
+// The date on the viewer's own device.
+function dateOf(instant: string): string {
+  return localToday(new Date(instant));
+}
+
+function messageOf(failure: TripFailure): string {
+  return failure.kind === "no-reply" || failure.kind === "server-error"
+    ? UNCONFIRMED
+    : failure.message;
+}
+
+function UndoConfirmation({
+  entry,
+  tripCurrency,
+  pending,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  entry: SharedSettlement;
+  tripCurrency: string;
+  pending: boolean;
+  error: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const amount = formatMoney(entry.amount, tripCurrency);
+
+  return (
+    <ConfirmPanel
+      title="Undo this settlement?"
+      headingLevel={3}
+      confirmLabel="Yes, undo"
+      tone="danger"
+      pending={pending}
+      error={error}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <p>
+        {`${entry.fromName} paid ${entry.toName} ${amount} on ${dateOf(
+          entry.recordedAt
+        )}. Undoing it puts this amount back into the balances. The entry stays in the history as undone.`}
+      </p>
+    </ConfirmPanel>
+  );
+}
+
+// `onUndo` is left out when this entry offers no undo.
+function HistoryEntry({
+  entry,
+  tripCurrency,
+  disabled,
+  onUndo,
+}: {
+  entry: SharedSettlement;
+  tripCurrency: string;
+  disabled: boolean;
+  onUndo?: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1 text-sm text-(--muted)">
+      <span>{`${entry.fromName} paid ${entry.toName}`}</span>
+      <span className="font-mono text-lg font-semibold text-(--foreground)">
+        {formatMoney(entry.amount, tripCurrency)}
+      </span>
+      <span className="font-mono">{dateOf(entry.recordedAt)}</span>
+      {entry.recordedByName !== undefined && (
+        <span>{`Recorded by ${entry.recordedByName}`}</span>
+      )}
+      {entry.undoneAt !== undefined && (
+        <span className="font-medium text-(--foreground)">
+          {`Undone by ${entry.undoneByName} on ${dateOf(entry.undoneAt)}`}
+        </span>
+      )}
+      {onUndo && (
+        <button
+          type="button"
+          className="btn-secondary mt-1 self-start"
+          onClick={onUndo}
+          disabled={disabled}
+        >
+          Undo
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Every payment recorded on the trip, undone ones included, and the undo of one.
+export default function SettlementHistory({
+  settlements,
+  tripCurrency,
+  viewer,
+  isStale,
+  onUndone,
+  reportFailure,
+}: {
+  settlements: SharedSettlement[];
+  tripCurrency: string;
+  viewer: TripViewer;
+  isStale: boolean;
+  onUndone: (data: TripBalancesData) => void;
+  reportFailure: (failure: TripFailure) => boolean;
+}) {
+  const [confirming, setConfirming] = useState<{
+    id: string;
+    error: string | null;
+  } | null>(null);
+  const { pending, run } = useSubmitOnce();
+
+  function handleUndo(id: string) {
+    run(async (): Promise<"again"> => {
+      const result = await undoSettlement(viewer.tripId, id, viewer.auth);
+      if (result.ok) {
+        setConfirming(null);
+        onUndone(result.data);
+      } else if (!reportFailure(result.failure)) {
+        setConfirming({ id, error: messageOf(result.failure) });
+      }
+      return "again";
+    });
+  }
+
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="section-title">Settlement history</h2>
+      {settlements.length === 0 ? (
+        <p className="empty-state">No settlements yet.</p>
+      ) : (
+        <ul className="list-card">
+          {settlements.map((entry) => {
+            const undone = entry.undoneAt !== undefined;
+            const offersUndo = !undone && maySettle(viewer.optionId, entry);
+
+            return (
+              <li key={entry.id} className="px-4 py-3 break-words">
+                {confirming?.id === entry.id && !undone ? (
+                  <UndoConfirmation
+                    entry={entry}
+                    tripCurrency={tripCurrency}
+                    pending={pending}
+                    error={confirming.error}
+                    onConfirm={() => handleUndo(entry.id)}
+                    onCancel={() => setConfirming(null)}
+                  />
+                ) : (
+                  <HistoryEntry
+                    entry={entry}
+                    tripCurrency={tripCurrency}
+                    disabled={pending || isStale}
+                    onUndo={
+                      offersUndo
+                        ? () => setConfirming({ id: entry.id, error: null })
+                        : undefined
+                    }
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

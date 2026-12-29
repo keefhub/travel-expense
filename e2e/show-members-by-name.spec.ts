@@ -716,9 +716,14 @@ async function expectOneBalance(
   amount: RegExp
 ): Promise<void> {
   await page.goto(`/trips/${trip.shareToken}/balances`);
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page)).toContainText(owes);
-  await expect(rows(page)).toContainText(amount);
+  // The balance lines only: the settlement history below lists items of its own.
+  const lines = page
+    .getByRole("heading", { name: "Balances", exact: true })
+    .locator("..")
+    .getByRole("listitem");
+  await expect(lines).toHaveCount(1);
+  await expect(lines).toContainText(owes);
+  await expect(lines).toContainText(amount);
 }
 
 const isPatch = (method: string) => method === "PATCH";
