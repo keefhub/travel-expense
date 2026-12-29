@@ -33,6 +33,22 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T04:59:20.883Z | dispatch | 3 | risk-review | 1 | pass | claude-sonnet-5-6 | 12/9267/307762/96018 | 65.6s |
 | 2026-12-29T04:59:21.052Z | commit | 3 | - | 1 | committed | - | - | - |
 | 2026-12-29T04:59:57.991Z | completion | 3 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T05:02:10.623Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 14/19782/611134/154298 | 131.8s |
+| 2026-12-29T05:02:10.625Z | completion | 3 | - | - | review-fix | - | - | - |
+| 2026-12-29T05:05:55.559Z | dispatch | 3 | fix | 2 | done | claude-sonnet-5-6 | 12/11881/342344/73631 | 224.0s |
+| 2026-12-29T05:07:51.205Z | gate | 3 | - | - | pass | - | - | - |
+| 2026-12-29T05:08:55.298Z | dispatch | 3 | risk-review | 2 | fail | claude-sonnet-5-6 | 16/9050/490154/101986 | 63.3s |
+| 2026-12-29T05:08:55.299Z | stop | - | - | - | risk-review-failed | - | - | - |
+| 2026-12-29T05:11:45.121Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 28/14384/1254120/124974 | 100.8s |
+| 2026-12-29T05:12:53.600Z | dispatch | 4 | tests | 1 | done | claude-sonnet-5-6 | 16/6419/391195/53195 | 65.5s |
+| 2026-12-29T05:14:26.444Z | red | 4 | - | - | pass | - | - | - |
+| 2026-12-29T05:17:01.149Z | dispatch | 4 | implement | 1 | done | claude-sonnet-5-6 | 20/5698/570585/59792 | 153.8s |
+| 2026-12-29T05:18:52.837Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-29T05:19:32.784Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 10/6020/177900/75753 | 39.1s |
+| 2026-12-29T05:19:32.996Z | commit | 4 | - | 1 | committed | - | - | - |
+| 2026-12-29T05:20:09.799Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T05:21:32.225Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 12/12738/500655/159491 | 81.6s |
+| 2026-12-29T05:21:32.231Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -40,7 +56,10 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | --- | --- | --- |
 | 1 | 2 | committed |
 | 2 | 1 | committed |
-| 3 | 1 | committed |
+| 3 | 2 | committed |
+| 4 | 1 | committed |
+
+Stops: risk-review-failed
 
 ## Decisions and deviations
 
@@ -62,12 +81,30 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Decision (implement a1): [auto] The split editor is now a separate `SplitEditor` component in `SharedExpenseDetail.tsx`, mounted by each press of "Edit split", so it is seeded from the latest data and "Cancel" discards what was typed without any effect.
 - Decision (implement a1): [auto] After "members changed", the "Edit split" button stays disabled until the reload delivers fresh data, so an editor cannot open on the old participant list.
 - Decision (implement a1): [auto] The split route reads all of the trip's current participants once and uses them both for `checkSplitChange` and for the name snapshots, which replaces the earlier lookup of only the referenced ids.
+- Decision (fix a2): [auto] The balances screen remembers the data object that was on screen at a "balance-changed" refusal and disables the row Settle buttons while it is still the current one, as the expense detail screen already does.
+- Decision (fix a2): [auto] The new split editor and route helpers stay in their existing files, so the step's file list did not grow.
+- Decision (fix a2): [auto] The split route still deletes the replaced share rows in a separate statement before creating the new ones, inside the same transaction.
+- Deviation (fix a2): In e2e/record-shared-money-once.spec.ts only the setup changed: a shared seedJoinedTrip helper replaces three copies of the localStorage seeding, and createUsdSplit now calls createGroup. No title, assertion or expected value changed.
+- Deviation (fix a2): No new test covers the stale read after "balance-changed" (finding 1), because the spec has no test row for it.
+- Deviation (fix a2): The note about two departed rows with equal amounts was not changed, because refusing it would add a rule to checkSplitChange that the Contract does not list. The vacuous-test and spec-defect notes were also left as they are.
+
+### Step 4
+
+- Decision (implement a1): [auto] I started from the earlier attempt's patch, as the Step's Notes direct, and added the shared types, the disabled style and the server refusal on top.
+- Decision (implement a1): [auto] The repeated-departed-rows check sits inline in PATCH just before checkSplitChange, and every 400 'Invalid expense data.' reply in that route now goes through a local invalidExpense() function.
+- Deviation (implement a1): The test file e2e/safety-batch-thermos-b2.spec.ts was already in the working tree, untracked, when this Step was dispatched, so I ran it unchanged and did not write it.
 
 ## Totals
 
-- Events: 27
-- Wall time: 3h 33m 27s (first to last event)
+- Events: 43
+- Wall time: 3h 55m 1s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 276 | 209229 | 7940951 | 1224931 |
+| claude-sonnet-5-6 | 404 | 295201 | 12279038 | 2028051 |
+
+## Completion
+
+### Completion of record-shared-money-once
+
+The slice was re-verified after thermos fix B2 (step 4).
