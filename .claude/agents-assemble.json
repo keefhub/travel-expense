@@ -1,0 +1,18 @@
+{
+  "baseBranch": "master",
+  "protectedBranches": [
+    "master",
+    "main"
+  ],
+  "screensDir": "app/",
+  "docFiles": [
+    "CLAUDE.md",
+    "REFERENCE.md",
+    ".claude/repo-profile.md"
+  ],
+  "localChecks": ".claude/check-task.local.sh",
+  "knownDirty": [
+    "AGENTS.md"
+  ],
+  "codeStructure": false
+}

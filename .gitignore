@@ -50,3 +50,6 @@ playwright-report/
 
 # sdd run state — progress is derived from git log, not a status file
 PROGRESS.md
+
+# agents-assemble run state (packets, reports, briefs)
+.run-logs/

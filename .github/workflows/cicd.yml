@@ -113,8 +113,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npx prisma migrate deploy
-      - name: npx playwright test
-        run: NODE_OPTIONS="--import $GITHUB_WORKSPACE/.github/cicd/local-postgres.mjs" npx playwright test
+      - run: npx playwright test
 
   policy:
     name: Repository policy

@@ -8,7 +8,14 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint:new": "npm run lint",
+    "factory": "aa factory",
+    "check:task": "aa check-task",
+    "check:spec": "aa check-spec",
+    "step:packet": "aa step-packet",
+    "verify": "aa verify"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.1.0",
@@ -24,6 +31,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "agents-assemble": "github:keefhub/agents-assemble#cfb4314",
     "dotenv": "17.4.2",
     "eslint": "^9",
     "eslint-config-next": "16.3.3",
