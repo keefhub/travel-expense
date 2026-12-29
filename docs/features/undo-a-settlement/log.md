@@ -40,6 +40,14 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T23:30:32.385Z | dispatch | 3 | risk-review | 1 | pass | claude-sonnet-5-6 | 14/5338/323720/75502 | 35.7s |
 | 2026-12-29T23:30:32.573Z | commit | 3 | - | 1 | committed | - | - | - |
 | 2026-12-29T23:31:06.049Z | completion | 3 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T23:32:42.550Z | dispatch | - | feature-review | 3 | fail | claude-sonnet-5-6 | 14/14329/642941/160770 | 95.7s |
+| 2026-12-29T23:32:42.551Z | completion | 3 | - | - | review-fix | - | - | - |
+| 2026-12-29T23:40:17.745Z | dispatch | 3 | fix | 2 | done | claude-sonnet-5-6 | 10/1901/194487/32121 | 454.2s |
+| 2026-12-29T23:47:22.311Z | gate | 3 | - | - | pass | - | - | - |
+| 2026-12-29T23:48:04.921Z | dispatch | 3 | risk-review | 2 | pass | claude-sonnet-5-6 | 18/6111/325639/60602 | 41.9s |
+| 2026-12-29T23:48:05.093Z | commit | 3 | - | 2 | committed | - | - | - |
+| 2026-12-29T23:49:31.795Z | dispatch | - | feature-review | 4 | pass | claude-sonnet-5-6 | 10/8041/317274/143246 | 54.4s |
+| 2026-12-29T23:49:31.800Z | completion | 3 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -47,7 +55,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | --- | --- | --- |
 | 1 | 2 | committed |
 | 2 | 2 | committed |
-| 3 | 1 | committed |
+| 3 | 2 | committed |
 
 ## Decisions and deviations
 
@@ -73,15 +81,18 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Decision (implement a1): [auto] The hook that now holds TripSetupForm's state and submit is named useTripSetup.
 - Decision (implement a1): [auto] leavesTrip casts failure.kind to TripErrorCode after isUnconfirmed, because the required boolean signature does not narrow the type.
 - Decision (implement a1): [auto] In the design's Modules lines I also listed lib/tripErrors.ts as an import of lib/expenseInput.ts, and lib/sharedExpenses.ts and the types of lib/expenseInput.ts as imports of lib/expenseRecord.ts, because the moved code needs them.
+- Deviation (fix a2): The fix changes app/api/trips/[id]/settlements/route.ts, which is not in Step 3's Files list, because the blocking finding names that file.
+- Deviation (fix a2): The note about an undo reply clearing a pending settle's retry key was not fixed; the review calls the fix optional and it is already listed in the log's Follow-ups.
+- Deviation (fix a2): The note about the unused `CREATOR` constant was not fixed, because Step 3 allows no change under e2e/; it still shows as one lint warning.
 
 ## Totals
 
-- Events: 34
-- Wall time: 13h 58m 11s (first to last event)
+- Events: 42
+- Wall time: 14h 16m 37s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 328 | 239291 | 11675896 | 1754802 |
+| claude-sonnet-5-6 | 380 | 269673 | 13156237 | 2151541 |
 
 ## Completion
 
