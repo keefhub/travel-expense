@@ -299,6 +299,23 @@ function fixedRefusal(
     : { amount: message };
 }
 
+// Every error of a refused edit of departed money. The currency refusal replaces
+// a field error; the amount one does not.
+function refusedErrors(
+  errors: DraftErrors,
+  next: ExpenseMoney,
+  stored: SharedExpense,
+  departed: DepartedMoney,
+): DraftErrors | null {
+  const refusal = fixedRefusal(next, stored, departed);
+  if (!refusal) return null;
+  return {
+    ...errors,
+    ...refusal,
+    ...(errors.amount !== undefined && { amount: errors.amount }),
+  };
+}
+
 // What each ticked person owes under an even split: the stored shares when the
 // split is left as it was, else the remainder divided.
 function previewAmounts(
@@ -375,6 +392,24 @@ function buildShares(
   return { ok: true, shares };
 }
 
+// The split's error and the payers', worked out separately so both show at once.
+function moneyErrors(
+  draft: ExpenseDraft,
+  next: { amount: number; currency: string; payers: PayerInput[] },
+  splitError: string | undefined,
+  fixedPayers: PayerInput[],
+  stored: SharedExpense | undefined,
+  amountError: string | undefined,
+): DraftErrors {
+  const paid = draft.severalPayers
+    ? payerError(draft, next, fixedPayers, stored, amountError !== undefined)
+    : undefined;
+  return {
+    ...(splitError !== undefined && { split: splitError }),
+    ...(paid !== undefined && { payers: paid }),
+  };
+}
+
 // What a draft that passed its checks sends. `payers` goes only when the draft or
 // the stored expense has several, and `shares` only when the split changed.
 function buildPayload(
@@ -411,7 +446,7 @@ function buildPayload(
 }
 
 // The people and amounts of a draft that may not change: those who have left.
-function departedMoney(
+export function departedMoney(
   stored: SharedExpense | undefined,
   options: AttributionOption[],
 ): DepartedMoney {
@@ -474,30 +509,17 @@ export function checkDraft(
   );
   if (stored && !unsentSplit) {
     const next = { amount, currency, shares: fixedShares, payers };
-    const refusal = fixedRefusal(next, stored, departed);
-    // The currency refusal replaces a field error; the amount one does not.
-    if (refusal) {
-      return invalid({
-        ...errors,
-        ...refusal,
-        ...(errors.amount !== undefined && { amount: errors.amount }),
-      });
-    }
+    const refused = refusedErrors(errors, next, stored, departed);
+    if (refused) return invalid(refused);
   }
   const split = unsentSplit
     ? null
     : checkSplit(draft, amount, fixedShares, stored, errors.amount !== undefined);
-  if (split?.error !== undefined) errors.split = split.error;
-  if (draft.severalPayers) {
-    const paid = payerError(
-      draft,
-      { amount, currency, payers },
-      fixedPayers,
-      stored,
-      errors.amount !== undefined,
-    );
-    if (paid !== undefined) errors.payers = paid;
-  }
+  const money = { amount, currency, payers };
+  Object.assign(
+    errors,
+    moneyErrors(draft, money, split?.error, fixedPayers, stored, errors.amount),
+  );
   if (Object.keys(errors).length > 0) return invalid(errors);
 
   const payload = buildPayload(

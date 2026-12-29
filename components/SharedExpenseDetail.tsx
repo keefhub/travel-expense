@@ -13,14 +13,13 @@ import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
 import {
   buildAttributionOptions,
   deleteSharedExpense,
-  fixedPayersOf,
   getSharedExpense,
-  partitionShares,
   updateSharedExpense,
   type AttributionOption,
 } from "@/lib/sharedExpenses";
 import {
   checkDraft,
+  departedMoney,
   draftOf,
   type EditExpensePayload,
 } from "@/lib/expenseDraft";
@@ -431,16 +430,17 @@ function seedEditor({ expense, members }: DetailData) {
         },
       ];
   const known = getAllCategories().map((category) => category.name);
+  const departed = departedMoney(expense, options);
+  const inCurrency = (entry: SharedExpenseShare) => ({
+    ...entry,
+    currency: expense.currency,
+  });
   return {
     options,
     payerOptions,
     initialDraft,
-    fixedShares: partitionShares(expense.shares, options).departed.map(
-      (share) => ({ ...share, currency: expense.currency }),
-    ),
-    fixedPayments: fixedPayersOf(expense.payers, (payer) =>
-      partitionShares([payer], options).departed.length > 0,
-    ).map((payer) => ({ ...payer, currency: expense.currency })),
+    fixedShares: departed.shares.map(inCurrency),
+    fixedPayments: departed.payers.map(inCurrency),
     categoryNames: known.includes(expense.category)
       ? known
       : [...known, expense.category],

@@ -6,33 +6,44 @@ import Field from "@/components/Field";
 import PersonAmounts from "@/components/PersonAmounts";
 
 const PAYER_MODES = [
-  { several: false, label: "One person paid" },
-  { several: true, label: "Several people paid" },
-];
+  { value: "one", label: "One person paid" },
+  { value: "several", label: "Several people paid" },
+] as const;
 
-function PayerMode({
-  severalPayers,
+// A titled row of radio buttons drawn as boxes.
+export function RadioBoxes<T extends string>({
+  title,
+  name,
+  columns,
+  options,
+  value,
   onChange,
-  oneDisabled,
+  disabledValue,
 }: {
-  severalPayers: boolean;
-  onChange(several: boolean): void;
-  oneDisabled: boolean;
+  title: string;
+  name: string;
+  // The grid's column classes.
+  columns: string;
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange(value: T): void;
+  disabledValue?: T;
 }): JSX.Element {
   return (
     <fieldset>
-      <legend className="mb-1.5">Who paid</legend>
-      <div className="grid grid-cols-2 gap-2">
-        {PAYER_MODES.map((mode) => (
-          <label key={mode.label} className="choice choice-box">
+      <legend className="mb-1.5">{title}</legend>
+      <div className={`grid ${columns} gap-2`}>
+        {options.map((option) => (
+          <label key={option.value} className="choice choice-box">
             <input
               type="radio"
-              name="severalPayers"
-              checked={severalPayers === mode.several}
-              disabled={!mode.several && oneDisabled}
-              onChange={() => onChange(mode.several)}
+              name={name}
+              value={option.value}
+              checked={value === option.value}
+              disabled={disabledValue === option.value}
+              onChange={() => onChange(option.value)}
             />
-            {mode.label}
+            {option.label}
           </label>
         ))}
       </div>
@@ -61,10 +72,14 @@ export default function PayerFields(props: {
 
   return (
     <>
-      <PayerMode
-        severalPayers={props.severalPayers}
-        onChange={props.onSeveralPayersChange}
-        oneDisabled={hasFixed}
+      <RadioBoxes
+        title="Who paid"
+        name="severalPayers"
+        columns="grid-cols-2"
+        options={PAYER_MODES}
+        value={props.severalPayers ? "several" : "one"}
+        onChange={(mode) => props.onSeveralPayersChange(mode === "several")}
+        disabledValue={hasFixed ? "one" : undefined}
       />
 
       {props.severalPayers ? (

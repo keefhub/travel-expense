@@ -9,7 +9,7 @@ import type {
   FixedShare,
   SplitMethod,
 } from "@/lib/sharedExpenses";
-import PayerFields from "@/components/PayerFields";
+import PayerFields, { RadioBoxes } from "@/components/PayerFields";
 import PersonAmounts from "@/components/PersonAmounts";
 
 const SPLIT_METHODS: { value: SplitMethod; label: string }[] = [
@@ -47,23 +47,14 @@ export default function AttributionFields({
     <div className="card flex flex-col gap-4">
       <PayerFields {...payers} />
 
-      <fieldset>
-        <legend className="mb-1.5">Split method</legend>
-        <div className="grid grid-cols-[2fr_3fr] gap-2">
-          {SPLIT_METHODS.map((method) => (
-            <label key={method.value} className="choice choice-box">
-              <input
-                type="radio"
-                name="splitMethod"
-                value={method.value}
-                checked={props.splitMethod === method.value}
-                onChange={() => props.onSplitMethodChange(method.value)}
-              />
-              {method.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <RadioBoxes
+        title="Split method"
+        name="splitMethod"
+        columns="grid-cols-[2fr_3fr]"
+        options={SPLIT_METHODS}
+        value={props.splitMethod}
+        onChange={props.onSplitMethodChange}
+      />
 
       <PersonAmounts
         title="Split among"

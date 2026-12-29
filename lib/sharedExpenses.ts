@@ -44,7 +44,7 @@ export function buildAttributionOptions(
 export type ShareInput = Pick<SharedExpenseShare, "participantId" | "amount">;
 
 // One person and what they paid.
-export type PayerInput = Pick<SharedExpenseShare, "participantId" | "amount">;
+export type PayerInput = ShareInput;
 
 // A share that cannot change, as the split lists it.
 export type FixedShare = Pick<SharedExpenseShare, "name" | "amount"> & {
