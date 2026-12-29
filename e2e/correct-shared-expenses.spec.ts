@@ -1356,3 +1356,74 @@ test("E2E-38: deleting after a settlement shows money owed back", async ({ page,
   await page.goto(`/trips/${trip.shareToken}/balances`);
   await expect(balanceLine(page, "Trip creator owes Alex USD 15.00")).toBeVisible();
 });
+
+test("ticking a person again previews the split that is saved", async ({ page, request }) => {
+  const trip = await createTrip(request, Y);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  const expenseId = await makeSplitExpense(request, trip, Y, {
+    amount: 1000,
+    shares: [{ amount: 333 }, { member: alex, amount: 333 }, { member: blair, amount: 334 }],
+    evenSplit: true,
+  });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
+  const expectPreview = async () => {
+    for (const [name, amount] of [["Trip creator", "333"], ["Alex", "333"], ["Blair", "334"]]) {
+      await expect(splitAmongRow(page, name).getByText(amount, { exact: true })).toBeVisible();
+    }
+  };
+  const retickCreator = async () => {
+    const creator = page.getByRole("checkbox", { name: "Trip creator", exact: true });
+    await creator.uncheck();
+    await creator.check();
+  };
+
+  await openEditor(page, trip, expenseId);
+  await retickCreator();
+  await expectPreview();
+  await editorField(page, "Amount").fill("1001");
+  await editorField(page, "Amount").fill("1000");
+  await expectPreview();
+  await saveChanges(page);
+  await expect(splitRow(page, "Blair", "334")).toHaveCount(1);
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+  await expect(page.getByRole("checkbox", { name: "Blair", exact: true })).toBeChecked();
+  await retickCreator();
+  await fillRecordForm(page, "1000");
+  await expectPreview();
+});
+
+test("a money edit beside a departed share keeps the old netting rule", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, Y);
+  const alex = await join(request, trip, "Alex");
+  const blair = await join(request, trip, "Blair");
+  await writeOldExpense(trip, Y, 1000, [
+    { amount: 333.33 },
+    { member: { id: alex.participantId, name: "Alex" }, amount: 333.33 },
+    { member: { id: blair.participantId, name: "Blair" }, amount: 333.34 },
+  ]);
+  const { id: expenseId } = await storedExpense(trip);
+  await removeMember(request, trip, alex);
+
+  const response = await request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+    headers: asCreator(trip),
+    data: {
+      amount: 1200,
+      shares: [
+        { participantId: null, amount: 433 },
+        { participantId: alex.participantId, amount: 333.33 },
+        { participantId: blair.participantId, amount: 433.67 },
+      ],
+    },
+  });
+
+  expect(response.status()).toBe(200);
+  expect(await storedExpense(trip)).toMatchObject({ amount: 1200, wholeUnits: false });
+  await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(balanceLine(page, "Alex owes Trip creator JPY 333.33")).toBeVisible();
+});

@@ -407,7 +407,9 @@ function seedEditor({ expense, members }: DetailData) {
     options,
     payerOptions,
     initialDraft,
-    fixedShares: partitionShares(expense.shares, options).departed,
+    fixedShares: partitionShares(expense.shares, options).departed.map(
+      (share) => ({ ...share, currency: expense.currency }),
+    ),
     categoryNames: known.includes(expense.category)
       ? known
       : [...known, expense.category],

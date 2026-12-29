@@ -16,10 +16,14 @@ export function formatMoney(amount: number, currency: string): string {
   return `${currency} ${formatAmount(amount, currency)}`;
 }
 
+export function wholeAmountsMessage(currency: string): string {
+  return `${currency} amounts are whole numbers.`;
+}
+
 // Why an amount is too fine for its currency, or null.
 export function amountProblem(amount: number, currency: string): string | null {
   return isWholeUnitCurrency(currency) && !Number.isInteger(amount)
-    ? `${currency} amounts are whole numbers.`
+    ? wholeAmountsMessage(currency)
     : null;
 }
 

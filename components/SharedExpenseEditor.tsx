@@ -1,7 +1,16 @@
 "use client";
 
-import { useState, type FormEvent, type JSX, type ReactNode } from "react";
-import type { AttributionOption, SplitMethod } from "@/lib/sharedExpenses";
+import {
+  useState,
+  type FormEvent,
+  type JSX,
+  type ReactNode,
+} from "react";
+import type {
+  AttributionOption,
+  FixedShare,
+  SplitMethod,
+} from "@/lib/sharedExpenses";
 import { validateExpenseForm } from "@/lib/expenses";
 import type {
   DraftCheck,
@@ -18,25 +27,11 @@ export type SaveOutcome =
   | { saved: true }
   | { saved: false; message: string | null };
 
-/** The fields of a shared expense over one draft. */
-export default function SharedExpenseEditor<Payload>({
-  initialDraft,
-  options,
-  payerOptions,
-  fixedShares,
-  trip,
-  categoryNames,
-  check,
-  submitLabel,
-  onSave,
-  onSubmitPress,
-  onCancel,
-  children,
-}: {
+type SharedExpenseEditorProps<Payload> = {
   initialDraft: ExpenseDraft;
   options: AttributionOption[];
   payerOptions: AttributionOption[];
-  fixedShares?: { name: string; amount: number }[];
+  fixedShares?: FixedShare[];
   trip: { startDate: string; endDate: string };
   categoryNames: string[];
   check(draft: ExpenseDraft): DraftCheck<Payload>;
@@ -47,7 +42,18 @@ export default function SharedExpenseEditor<Payload>({
   onCancel?(): void;
   // What the screen puts above the fields.
   children?: ReactNode;
-}): JSX.Element {
+};
+
+// One shared expense form: what it holds, its errors and its saving.
+function useExpenseDraft<Payload>({
+  initialDraft,
+  check,
+  onSave,
+  onSubmitPress,
+}: Pick<
+  SharedExpenseEditorProps<Payload>,
+  "initialDraft" | "check" | "onSave" | "onSubmitPress"
+>) {
   const [start] = useState(initialDraft);
   const [draft, setDraft] = useState(start);
   const [errors, setErrors] = useState<DraftErrors>({});
@@ -59,14 +65,14 @@ export default function SharedExpenseEditor<Payload>({
   const change = (changes: Partial<ExpenseDraft>) =>
     setDraft((current) => ({ ...current, ...changes }));
 
-  function handleSplitMethodChange(splitMethod: SplitMethod) {
+  function changeSplitMethod(splitMethod: SplitMethod) {
     change({
       splitMethod,
       ...(splitMethod === "exact" ? { exactAmounts: {} } : {}),
     });
   }
 
-  function handleSubmit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault();
     onSubmitPress?.();
     run(async () => {
@@ -84,12 +90,32 @@ export default function SharedExpenseEditor<Payload>({
     });
   }
 
+  return {
+    draft,
+    change,
+    changeSplitMethod,
+    errors,
+    saveError,
+    pending,
+    submit,
+    evenAmounts: check(draft).evenAmounts,
+  };
+}
+
+/** The fields of a shared expense over one draft. */
+export default function SharedExpenseEditor<Payload>(
+  props: SharedExpenseEditorProps<Payload>,
+): JSX.Element {
+  const { trip, categoryNames, onCancel } = props;
+  const form = useExpenseDraft(props);
+  const { draft, change, errors, pending } = form;
+
   return (
     <form
-      onSubmit={handleSubmit}
+      onSubmit={form.submit}
       className={onCancel ? "flex flex-col gap-4" : "page"}
     >
-      {children}
+      {props.children}
 
       <ExpenseFields
         values={draft}
@@ -102,15 +128,15 @@ export default function SharedExpenseEditor<Payload>({
       />
 
       <AttributionFields
-        options={options}
-        payerOptions={payerOptions}
+        options={props.options}
+        payerOptions={props.payerOptions}
         currency={draft.currency}
-        evenAmounts={check(draft).evenAmounts}
-        fixedShares={fixedShares}
+        evenAmounts={form.evenAmounts}
+        fixedShares={props.fixedShares}
         payerId={draft.payerId}
         onPayerChange={(payerId) => change({ payerId })}
         splitMethod={draft.splitMethod}
-        onSplitMethodChange={handleSplitMethodChange}
+        onSplitMethodChange={form.changeSplitMethod}
         selectedIds={draft.selectedIds}
         onSelectedIdsChange={(selectedIds) => change({ selectedIds })}
         exactAmounts={draft.exactAmounts}
@@ -118,22 +144,50 @@ export default function SharedExpenseEditor<Payload>({
         error={errors.split}
       />
 
-      {saveError && (
+      <EditorFooter
+        error={form.saveError}
+        submitLabel={props.submitLabel}
+        pending={pending}
+        onCancel={onCancel}
+      />
+    </form>
+  );
+}
+
+// Both buttons wait for a save in flight, so its reply cannot land on a newer action.
+function EditorFooter({
+  error,
+  submitLabel,
+  pending,
+  onCancel,
+}: {
+  error: string | null;
+  submitLabel: string;
+  pending: boolean;
+  onCancel?(): void;
+}): JSX.Element {
+  return (
+    <>
+      {error && (
         <p role="alert" className="notice notice-danger">
-          {saveError}
+          {error}
         </p>
       )}
-
       <div className="flex flex-col gap-2">
         <button type="submit" className="btn-primary" disabled={pending}>
           {submitLabel}
         </button>
         {onCancel && (
-          <button type="button" className="btn-secondary" onClick={onCancel}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={onCancel}
+            disabled={pending}
+          >
             Cancel
           </button>
         )}
       </div>
-    </form>
+    </>
   );
 }

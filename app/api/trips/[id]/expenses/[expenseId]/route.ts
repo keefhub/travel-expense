@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import {
+  invalidExpense,
   parseExpenseInput,
   sameExpenseInput,
   type ExpenseInput,
@@ -11,6 +12,7 @@ import {
   toSharedExpense,
   type ExpenseRow,
 } from "@/lib/expenseRecord";
+import { wholeAmountsMessage } from "@/lib/money";
 import { readBody } from "@/lib/requestBody";
 import {
   checkExpenseMoney,
@@ -50,10 +52,6 @@ export async function GET(
       { status: 500 }
     );
   }
-}
-
-function invalidExpense(): Response {
-  return Response.json({ error: "Invalid expense data." }, { status: 400 });
 }
 
 // Departed rows stay as they are stored; every other row is deleted and the
@@ -115,7 +113,7 @@ function refusalOf(
     case "whole-amount":
     case "whole-share":
       return Response.json(
-        { error: `${next.currency} amounts are whole numbers.` },
+        { error: wholeAmountsMessage(next.currency) },
         { status: 400 }
       );
     case "sum":

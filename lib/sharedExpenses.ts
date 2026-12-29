@@ -39,6 +39,13 @@ export function buildAttributionOptions(
 // Pick so the input shape stays tied to the shared type.
 export type ShareInput = Pick<SharedExpenseShare, "participantId" | "amount">;
 
+// A share that cannot change, as the split lists it.
+export type FixedShare = Pick<SharedExpenseShare, "name" | "amount"> & {
+  currency: string;
+};
+
+export const SUM_MISMATCH = "The amounts must add up to the total.";
+
 // The payer and whole split a split change sends.
 export type SplitChange = {
   payerParticipantId: string | null;
@@ -122,7 +129,7 @@ export type ExpenseMoneyRefusal =
 
 const toCents = (amount: number): number => Math.round(amount * 100);
 
-const sumCents = (shares: ShareInput[]): number =>
+export const sumCents = (shares: { amount: number }[]): number =>
   shares.reduce((sum, share) => sum + toCents(share.amount), 0);
 
 // The same amount, currency and shares, by person and cents.
@@ -232,7 +239,7 @@ export function validateExactSplit(
   const totalCents = Math.round(totalAmount * 100);
 
   if (sumCents !== totalCents) {
-    return { valid: false, error: "The amounts must add up to the total." };
+    return { valid: false, error: SUM_MISMATCH };
   }
 
   return { valid: true };

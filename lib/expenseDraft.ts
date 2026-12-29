@@ -4,17 +4,25 @@ import {
   validateExpenseForm,
   type ExpenseFormValues,
 } from "@/lib/expenses";
-import { amountProblem, formatAmount, formatMoney } from "@/lib/money";
 import {
+  amountProblem,
+  formatAmount,
+  formatMoney,
+  wholeAmountsMessage,
+} from "@/lib/money";
+import {
+  SUM_MISMATCH,
   TRIP_CREATOR_ID,
   calculateEvenSplit,
   checkExpenseMoney,
   partitionShares,
   remainingAmount,
+  sumCents,
   toSharesPayload,
   validateAttribution,
   type AttributionOption,
   type CreateSharedExpensePayload,
+  type ExpenseMoney,
   type ShareInput,
   type SplitMethod,
 } from "@/lib/sharedExpenses";
@@ -109,16 +117,27 @@ function sameSplit(a: ExpenseDraft, b: ExpenseDraft): boolean {
   return key(a) === key(b);
 }
 
+// The selection as the people are listed, so that ticking someone again does not
+// move who gets the extra unit of an even split.
+function inOptionOrder(
+  ids: string[],
+  options: AttributionOption[],
+): string[] {
+  const listed = options.map((o) => o.id);
+  const rank = (id: string) => {
+    const index = listed.indexOf(id);
+    return index === -1 ? listed.length : index;
+  };
+  return [...ids].sort((a, b) => rank(a) - rank(b));
+}
+
 // Why departed shares keep the amount or the currency where it is.
 function fixedMessage(
   departed: SharedExpense["shares"],
   currency: string,
   reason: "currency-fixed" | "below-fixed",
 ): string {
-  const total = departed.reduce(
-    (sum, s) => sum + Math.round(s.amount * 100),
-    0,
-  );
+  const total = sumCents(departed);
   return [
     ...departed.map(
       (s) =>
@@ -154,7 +173,7 @@ function fieldErrors(
 // Adds the refusal of an edit that departed shares do not allow, if there is one.
 function addFixedRefusal(
   errors: DraftErrors,
-  next: { amount: number; currency: string; shares: ShareInput[] },
+  next: ExpenseMoney,
   stored: SharedExpense,
   departed: SharedExpense["shares"],
 ): boolean {
@@ -199,8 +218,8 @@ function buildShares(
     ok: false,
     error:
       money.reason === "whole-share"
-        ? `${currency} amounts are whole numbers.`
-        : "The amounts must add up to the total.",
+        ? wholeAmountsMessage(currency)
+        : SUM_MISMATCH,
   };
 }
 
@@ -255,14 +274,16 @@ export function checkDraft(
   context: DraftContext & { stored: SharedExpense },
 ): DraftCheck<EditExpensePayload>;
 export function checkDraft(
-  draft: ExpenseDraft,
+  input: ExpenseDraft,
   context: DraftContext & { stored?: SharedExpense },
 ): DraftCheck<CreateSharedExpensePayload | EditExpensePayload> {
   const { options, stored } = context;
+  const draft = {
+    ...input,
+    selectedIds: inOptionOrder(input.selectedIds, options),
+  };
   const seed = stored ? draftOf(stored, options) : null;
-  const departed = stored
-    ? partitionShares(stored.shares, options).departed
-    : [];
+  const { current, departed } = partitionShares(stored?.shares ?? [], options);
   const fixedShares = departed.map(({ participantId, amount: share }) => ({
     participantId,
     amount: share,
@@ -274,15 +295,20 @@ export function checkDraft(
       : Number(draft.amount.trim());
   const remainder = remainingAmount(amount || 0, departed);
   const { splitMethod, selectedIds, exactAmounts, currency } = draft;
+  const unsentSplit = seed !== null && sameSplit(draft, seed);
+  // A split left as it was is not sent, so what is stored is what it previews.
   const evenAmounts =
-    splitMethod === "even"
-      ? calculateEvenSplit(Math.max(remainder, 0), selectedIds, currency)
-      : {};
+    splitMethod !== "even"
+      ? {}
+      : unsentSplit
+        ? Object.fromEntries(
+            current.map((s) => [s.participantId ?? TRIP_CREATOR_ID, s.amount]),
+          )
+        : calculateEvenSplit(Math.max(remainder, 0), selectedIds, currency);
   const invalid = (errors: DraftErrors) =>
     ({ ok: false, errors, evenAmounts }) as const;
 
   const errors = fieldErrors(draft, amount, context, stored);
-  const unsentSplit = seed !== null && sameSplit(draft, seed);
   if (stored && !unsentSplit) {
     const next = { amount, currency, shares: fixedShares };
     if (addFixedRefusal(errors, next, stored, departed)) return invalid(errors);

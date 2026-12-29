@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { findExpenses, toSharedExpense } from "@/lib/expenseRecord";
-import { parseExpenseInput } from "@/lib/expenseInput";
+import { invalidExpense, parseExpenseInput } from "@/lib/expenseInput";
 import { amountProblem } from "@/lib/money";
 import { readBody } from "@/lib/requestBody";
 import { checkExpenseMoney } from "@/lib/sharedExpenses";
@@ -37,10 +37,6 @@ export async function GET(
       { status: 500 }
     );
   }
-}
-
-function invalidExpense(): Response {
-  return Response.json({ error: "Invalid expense data." }, { status: 400 });
 }
 
 export async function POST(

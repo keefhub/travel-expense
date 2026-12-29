@@ -26,6 +26,10 @@ export type ParsedExpenseInput =
 
 const INVALID = { ok: false, reason: "invalid" } as const;
 
+export function invalidExpense(): Response {
+  return Response.json({ error: "Invalid expense data." }, { status: 400 });
+}
+
 function readShares(value: unknown): ShareInput[] | null {
   if (!Array.isArray(value) || value.length === 0) return null;
 

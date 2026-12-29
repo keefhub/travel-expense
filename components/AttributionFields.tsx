@@ -4,7 +4,11 @@
 // below is imported from "react" rather than referenced bare (same reason as
 // components/ManageParticipants.tsx and components/TripSwitcher.tsx).
 import type { JSX } from "react";
-import type { AttributionOption, SplitMethod } from "@/lib/sharedExpenses";
+import type {
+  AttributionOption,
+  FixedShare,
+  SplitMethod,
+} from "@/lib/sharedExpenses";
 import Field from "@/components/Field";
 import { formatAmount } from "@/lib/money";
 
@@ -39,7 +43,7 @@ export default function AttributionFields(props: {
   onExactAmountsChange: (amounts: Record<string, string>) => void;
   error?: string;
   // Shares that cannot change.
-  fixedShares?: { name: string; amount: number }[];
+  fixedShares?: FixedShare[];
 }): JSX.Element {
   function toggle(id: string, checked: boolean) {
     props.onSelectedIdsChange(
@@ -121,7 +125,7 @@ export default function AttributionFields(props: {
         {props.fixedShares?.map((share, index) => (
           <div key={index} className={`${SHARE_ROW} text-(--muted)`}>
             <span className="min-w-0 break-words">{share.name}</span>
-            <span className="shrink-0 font-mono">{formatAmount(share.amount, props.currency)}</span>
+            <span className="shrink-0 font-mono">{formatAmount(share.amount, share.currency)}</span>
           </div>
         ))}
       </div>
