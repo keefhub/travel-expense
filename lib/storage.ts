@@ -104,6 +104,8 @@ export function saveJoinedTrips(trips: JoinedTrip[]): SaveResult {
   return safeSetItem(STORAGE_KEYS.joinedTrips, trips);
 }
 
+// Never removes the shared link or the joined trips: their tokens are the only
+// proof of who this device is. A shared trip's record stays with its link.
 export function resetAppData(): SaveResult {
   if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };
   try {
@@ -113,12 +115,12 @@ export function resetAppData(): SaveResult {
     // itself is the last thing removed, so a reported failure leaves the
     // most-authoritative piece of data still intact rather than already
     // gone.
-    window.localStorage.removeItem(STORAGE_KEYS.sharedTripLink);
-    window.localStorage.removeItem(STORAGE_KEYS.joinedTrips);
     window.localStorage.removeItem(STORAGE_KEYS.expenses);
     window.localStorage.removeItem(STORAGE_KEYS.categories);
     window.localStorage.removeItem(STORAGE_KEYS.exchangeRates);
-    window.localStorage.removeItem(STORAGE_KEYS.trip);
+    if (getSharedTripLink() === null) {
+      window.localStorage.removeItem(STORAGE_KEYS.trip);
+    }
     return { ok: true };
   } catch {
     return { ok: false, error: SAVE_ERROR_MESSAGE };
