@@ -105,16 +105,27 @@ function buildAndSaveTrip(
   return { status: "saved", trip };
 }
 
+export const TRIP_ALREADY_SET_UP_MESSAGE =
+  "A trip was already set up in another tab. Reload the page to see it.";
+
+export type SubmitTripSetupResult = SubmitTripResult | { status: "trip-exists" };
+
+// First-run setup never replaces a trip: one saved while the form was open would
+// keep its rates and expenses beside the new currency.
 export function submitTripSetup(
   values: TripFormValues,
   deps: {
+    getSavedTrip: () => Trip | null;
     getCurrencyForCountry: (country: string) => string | null;
     saveTrip: (trip: Trip) => SaveResult;
   }
-): SubmitTripResult {
+): SubmitTripSetupResult {
   const { errors } = validateTripForm(values);
   if (Object.keys(errors).length > 0) {
     return { status: "invalid", errors };
+  }
+  if (deps.getSavedTrip()) {
+    return { status: "trip-exists" };
   }
   return buildAndSaveTrip(values, deps);
 }

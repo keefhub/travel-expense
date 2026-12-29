@@ -3,14 +3,15 @@
 import { useState, type FormEvent } from "react";
 import type { Trip } from "@/lib/types";
 import { SUPPORTED_COUNTRIES, getCurrencyForCountry } from "@/lib/countries";
-import { saveTrip, type SaveResult } from "@/lib/storage";
+import { getTrip, saveTrip, type SaveResult } from "@/lib/storage";
 import {
   submitTripSetup,
   type TripFormValues,
   type TripValidationResult,
-  type SubmitTripResult,
+  type SubmitTripSetupResult,
   type SubmitNewTripResult,
   SHARED_TRIP_NOT_DELETED_MESSAGE,
+  TRIP_ALREADY_SET_UP_MESSAGE,
 } from "@/lib/trip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import DateField from "@/components/DateField";
@@ -24,10 +25,14 @@ export default function TripSetupForm({
   submit?: (
     values: TripFormValues,
     deps: {
+      getSavedTrip: () => Trip | null;
       getCurrencyForCountry: (country: string) => string | null;
       saveTrip: (trip: Trip) => SaveResult;
     },
-  ) => SubmitTripResult | SubmitNewTripResult | Promise<SubmitTripResult | SubmitNewTripResult>;
+  ) =>
+    | SubmitTripSetupResult
+    | SubmitNewTripResult
+    | Promise<SubmitTripSetupResult | SubmitNewTripResult>;
   onNeedsConfirmation?: (sharedTripId: string | null) => void;
 }) {
   const [values, setValues] = useState<TripFormValues>({
@@ -45,7 +50,11 @@ export default function TripSetupForm({
     e.preventDefault();
     run(async () => {
       setSaveError(null);
-      const result = await submit(values, { getCurrencyForCountry, saveTrip });
+      const result = await submit(values, {
+        getSavedTrip: getTrip,
+        getCurrencyForCountry,
+        saveTrip,
+      });
       switch (result.status) {
         case "invalid":
           setErrors(result.errors);
@@ -57,6 +66,10 @@ export default function TripSetupForm({
         case "delete-failed":
           setErrors({});
           setSaveError(SHARED_TRIP_NOT_DELETED_MESSAGE);
+          return "again";
+        case "trip-exists":
+          setErrors({});
+          setSaveError(TRIP_ALREADY_SET_UP_MESSAGE);
           return "again";
         case "needs-confirmation":
           onNeedsConfirmation?.(result.sharedTripId);
