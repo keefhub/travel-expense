@@ -125,6 +125,7 @@ export async function seedDevice(
 
 /** Fills the trip setup form on the current page. Does not submit it. */
 export async function fillTripSetup(page: Page, data: TripData = J): Promise<void> {
+  await page.getByLabel("Your name").fill("Amira");
   await page.getByLabel("Destination country").selectOption(data.destinationCountry);
   await page.getByLabel("Start date").fill(data.startDate);
   await page.getByLabel("End date").fill(data.endDate);

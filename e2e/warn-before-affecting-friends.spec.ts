@@ -162,6 +162,7 @@ async function openNewTripForm(page: Page) {
 
 // N: France, 2026-03-01 to 2026-03-10.
 async function fillNewTrip(page: Page) {
+  await page.getByLabel("Your name").fill("Amira");
   await page.getByLabel("Destination country").selectOption("France");
   await page.getByLabel("Start date").fill("2026-03-01");
   await page.getByLabel("End date").fill("2026-03-10");

@@ -189,6 +189,7 @@ async function fillExpense(page: Page, amount: string) {
 
 /** Fills the setup form on screen, submits it and waits for the new trip's page. */
 async function startNewTrip(page: Page) {
+  await page.getByLabel("Your name").fill("Amira");
   await page.getByLabel("Destination country").selectOption("Japan");
   await page.getByLabel("Start date").fill("2027-04-01");
   await page.getByLabel("End date").fill("2027-04-05");

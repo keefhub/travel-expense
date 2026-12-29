@@ -17,6 +17,7 @@ async function openSetupForm(page: Page) {
 }
 
 async function fillSetupForm(page: Page) {
+  await page.getByLabel("Your name").fill("Amira");
   await page.getByLabel("Destination country").selectOption("Japan");
   await page.getByLabel("Start date").fill("2026-03-01");
   await page.getByLabel("End date").fill("2026-03-08");

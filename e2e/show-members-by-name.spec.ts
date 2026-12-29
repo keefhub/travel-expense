@@ -16,6 +16,7 @@ import {
   asCreator,
   asMember,
   createTrip,
+  fillTripSetup,
   join,
   removeMember,
   seedDevice,
@@ -1026,4 +1027,137 @@ test("E2E-27: a removal made while a name is being saved is kept", async ({ page
   await expect(nameField(page)).toHaveCount(0);
   await expect(rowOf(page, "Amy")).toHaveCount(1);
   await expect(rowOf(page, "Chen")).toHaveCount(0);
+});
+
+// Trip setup.
+
+const NAME_HINT = "Enter your name.";
+const startTracking = (page: Page) => page.getByRole("button", { name: "Start tracking" });
+
+/** Every POST that creates a shared trip, as sent by this page. */
+function countCreates(page: Page): string[] {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/trips") {
+      sent.push(request.url());
+    }
+  });
+  return sent;
+}
+
+async function expectSetupHolds(page: Page, name: string): Promise<void> {
+  await expect(nameField(page)).toHaveValue(name);
+  await expect(page.getByLabel("Destination country")).toHaveValue(J.destinationCountry);
+  await expect(page.getByLabel("Start date")).toHaveValue(J.startDate);
+  await expect(page.getByLabel("End date")).toHaveValue(J.endDate);
+  await expect(page.getByLabel("Budget (optional)")).toHaveValue(String(J.budget));
+}
+
+test("E2E-28: a new creator is listed, pays and is split with by their name", async ({ page }) => {
+  await page.goto("/");
+  await fillTripSetup(page);
+  await nameField(page).fill("Amira");
+  await startTracking(page).click();
+  await expect(page).toHaveURL(/\/trips\/[^/]+$/);
+  const tripPath = new URL(page.url()).pathname;
+
+  await page.getByRole("main").getByRole("link", { name: "Manage participants" }).click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).getByText("Amira", { exact: true })).toBeVisible();
+  await expect(rows(page).getByText("Trip creator", { exact: true })).toBeVisible();
+
+  await page.goto(`${tripPath}/expenses/new`);
+  await expect(page.getByLabel("Payer").getByRole("option")).toHaveText(["Amira"]);
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: "Amira" })).toBeVisible();
+});
+
+test("E2E-29: a trip is not set up without a name", async ({ page, browser }) => {
+  const attempt = async (device: Page, blank: string) => {
+    const creates = countCreates(device);
+    await device.goto("/");
+    await fillTripSetup(device);
+    await nameField(device).fill(blank);
+    await startTracking(device).click();
+
+    await expect(device.getByText(NAME_HINT)).toBeVisible();
+    // The message belongs to the name field.
+    await expect(nameField(device)).toHaveAccessibleDescription(NAME_HINT);
+    await expect(startTracking(device)).toBeEnabled();
+    expect(creates).toEqual([]);
+    expect(
+      await device.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEYS.createdTrips)
+    ).toBeNull();
+    await expect(device).toHaveURL("/");
+    await expectSetupHolds(device, blank);
+  };
+
+  await attempt(page, "");
+
+  const context = await browser.newContext();
+  try {
+    await attempt(await context.newPage(), "   ");
+  } finally {
+    await context.close();
+  }
+});
+
+test("E2E-30: a second trip's name starts empty, stops at 50 and survives a failure", async ({
+  page,
+  request,
+}) => {
+  const first = await createTrip(request, T);
+  await creatorDevice(page, first);
+  await page.route("**/api/trips", (route) =>
+    route.fulfill({ status: 500, json: { error: "x" } })
+  );
+
+  await page.goto("/trip/new");
+  await expect(nameField(page)).toHaveValue("");
+  // Typed, not filled: the field itself has to stop the input.
+  await nameField(page).pressSequentially("a".repeat(60));
+  await expect(nameField(page)).toHaveValue("a".repeat(50));
+
+  // Not fillTripSetup, which would replace the typed name.
+  await page.getByLabel("Destination country").selectOption(J.destinationCountry);
+  await page.getByLabel("Start date").fill(J.startDate);
+  await page.getByLabel("End date").fill(J.endDate);
+  await page.getByLabel("Budget (optional)").fill(String(J.budget));
+  const refused = page.waitForResponse(
+    (response) => response.request().method() === "POST" && response.status() === 500
+  );
+  await startTracking(page).click();
+  await refused;
+
+  // The screen's own alert: Next.js's route announcer has the same role.
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await expect(startTracking(page)).toBeEnabled();
+  await expectSetupHolds(page, "a".repeat(50));
+});
+
+test("E2E-31: the name is asked for with the trip fields and counts as unsaved input", async ({
+  page,
+}) => {
+  const dialogs: string[] = [];
+  page.on("dialog", async (dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.accept();
+  });
+  await page.goto("/");
+
+  await startTracking(page).click();
+  await expect(page.getByText("Enter a start date.")).toBeVisible();
+  await expect(page.getByText(NAME_HINT)).toBeVisible();
+
+  // A reload of the untouched form asks nothing; then only a name is typed.
+  await page.reload();
+  await expect(nameField(page)).toHaveValue("");
+  expect(dialogs).toEqual([]);
+  // A click first: the browser only warns on a page the user has touched.
+  await nameField(page).click();
+  await nameField(page).pressSequentially("Amira");
+  await page.reload();
+
+  await expect(nameField(page)).toHaveValue("");
+  expect(dialogs).toEqual(["beforeunload"]);
 });

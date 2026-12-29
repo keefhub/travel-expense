@@ -16,9 +16,10 @@ import {
   summaryOf,
   tripFromForm,
   validateTripForm,
-  type TripFormValues,
+  type SetupValues,
   type TripValidationResult,
 } from "@/lib/trip";
+import { nameProblem } from "@/lib/names";
 import { UNREACHABLE_MESSAGE, tripRequest } from "@/lib/tripApi";
 
 export type ShareLinkResult =
@@ -38,7 +39,7 @@ function storeLink(link: SharedTripLink): ShareLinkResult {
 }
 
 // No time limit: giving up invites a duplicate.
-function postTrip(trip: Trip) {
+function postTrip(trip: Trip, creatorName?: string) {
   return tripRequest<{
     id: string;
     shareToken: string;
@@ -51,6 +52,7 @@ function postTrip(trip: Trip) {
       startDate: trip.startDate,
       endDate: trip.endDate,
       budget: trip.budget,
+      creatorName,
     },
   });
 }
@@ -62,16 +64,23 @@ export const TRIP_NOT_SAVED_MESSAGE =
   "The trip could not be saved on this device. Local storage may be full or unavailable.";
 
 export type CreateSharedTripResult =
-  | { status: "invalid"; errors: TripValidationResult["errors"] }
+  | {
+      status: "invalid";
+      errors: TripValidationResult["errors"] & { creatorName?: string };
+    }
   | { status: "storage-error"; error: string }
   | { status: "failed"; error: string }
   | { status: "saved"; access: SharedTripLink };
 
 // Adds to the trips this device holds and removes nothing.
 export async function createSharedTrip(
-  values: TripFormValues
+  values: SetupValues
 ): Promise<CreateSharedTripResult> {
-  const { errors } = validateTripForm(values);
+  const nameError = nameProblem(values.creatorName);
+  const errors = {
+    ...validateTripForm(values).errors,
+    ...(nameError !== null ? { creatorName: nameError } : {}),
+  };
   if (Object.keys(errors).length > 0) return { status: "invalid", errors };
 
   // A trip whose creator token cannot be kept is not worth creating.
@@ -81,7 +90,7 @@ export async function createSharedTrip(
 
   const trip = tripFromForm(values, getCurrencyForCountry);
 
-  const result = await postTrip(trip);
+  const result = await postTrip(trip, values.creatorName);
   if (!result.ok) {
     return {
       status: "failed",

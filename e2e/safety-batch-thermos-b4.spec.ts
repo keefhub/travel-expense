@@ -20,6 +20,7 @@ const OTHER_TRIP = {
 async function fillWhileAnotherTabSaves(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Set up your trip" })).toBeVisible();
+  await page.getByLabel("Your name").fill("Amira");
   await page.getByLabel("Destination country").selectOption("Japan");
   await page.getByLabel("Start date").fill("2026-03-01");
   await page.getByLabel("End date").fill("2026-03-08");

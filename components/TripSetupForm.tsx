@@ -2,11 +2,12 @@
 
 import { useState, type FormEvent } from "react";
 import type { SharedTripLink } from "@/lib/types";
-import type { TripFormValues, TripValidationResult } from "@/lib/trip";
+import type { SetupValues } from "@/lib/trip";
 import { createSharedTrip, type CreateSharedTripResult } from "@/lib/sharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
 import DateField from "@/components/DateField";
+import NameField from "@/components/NameField";
 import { BudgetField, CountryField } from "@/components/TripFields";
 
 export default function TripSetupForm({
@@ -14,15 +15,18 @@ export default function TripSetupForm({
   submit = createSharedTrip,
 }: {
   onSaved: (access: SharedTripLink) => void;
-  submit?: (values: TripFormValues) => Promise<CreateSharedTripResult>;
+  submit?: (values: SetupValues) => Promise<CreateSharedTripResult>;
 }) {
-  const [values, setValues] = useState<TripFormValues>({
+  const [values, setValues] = useState<SetupValues>({
+    creatorName: "",
     destinationCountry: "",
     startDate: "",
     endDate: "",
     budget: "",
   });
-  const [errors, setErrors] = useState<TripValidationResult["errors"]>({});
+  const [errors, setErrors] = useState<
+    Extract<CreateSharedTripResult, { status: "invalid" }>["errors"]
+  >({});
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const { pending, run } = useSubmitOnce();
@@ -58,6 +62,12 @@ export default function TripSetupForm({
       <h1 className="page-title">Set up your trip</h1>
 
       <div className="card flex flex-col gap-4">
+        <NameField
+          id="creatorName"
+          value={values.creatorName}
+          onChange={(creatorName) => setValues({ ...values, creatorName })}
+          error={errors.creatorName ?? null}
+        />
         <CountryField
           value={values.destinationCountry}
           onChange={(destinationCountry) => setValues({ ...values, destinationCountry })}

@@ -177,6 +177,7 @@ test.describe("feature 016 — generate a shareable trip link", () => {
     });
     await page.goto("/trip/new");
 
+    await page.getByLabel("Your name").fill("Amira");
     await page.getByLabel("Destination country").selectOption("France");
     await page.getByLabel("Start date").fill("2026-03-01");
     await page.getByLabel("End date").fill("2026-03-10");

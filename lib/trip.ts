@@ -9,6 +9,9 @@ export interface TripFormValues {
   budget: string;
 }
 
+// Trip setup also asks the creator's name; the edit form does not.
+export type SetupValues = TripFormValues & { creatorName: string };
+
 export interface TripValidationResult {
   errors: Partial<Record<keyof TripFormValues, string>>;
 }
