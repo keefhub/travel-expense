@@ -302,3 +302,32 @@ content, not the Next.js route announcer.
   - `npx playwright test e2e/021-view-trip-balances.spec.ts e2e/022-settle-up-a-balance.spec.ts --workers=1` → all pass
 - **Stop-if:** an existing 021 or 022 test needs a changed assertion to pass.
 - **Notes:** remove the `ParticipantAuth` re-export from `lib/participants.ts`. `getTripBalances` and the settlement validation are not changed. In `REFERENCE.md`: add the new modules and the membership route to the file map; rewrite the entries for the screens and wrappers changed by Steps 1 to 4; in section 6 say that a joined trip is checked by trip id and token, and is forgotten only on a confirmed refusal.
+
+### Step 5 — thermos fix (Q1): One copy of the viewer decision and of the failure kinds
+
+- **Tests:** none
+- **Depends on:** Step 4
+- **Files:**
+  - change `components/JoinTrip.tsx`
+  - change `lib/tripErrors.ts`
+  - change `lib/tripApi.ts`
+- **Risk:** high — changes how the join screen decides that a device already holds a trip.
+- **Verify:**
+  - `npm run typecheck` → passes
+  - `npm run lint:new` → passes
+  - `npx playwright test e2e/keep-trip-access.spec.ts e2e/017-join-a-shared-trip-via-link.spec.ts e2e/018-switch-between-multiple-trips.spec.ts --workers=1` → all pass
+- **Stop-if:** `resolveViewer` in `lib/membership.ts` no longer decides as the Contract says (creator by the stored link's `shareToken`, else the joined entry with that `shareToken`); or an existing test needs a change to pass.
+- **Notes:** structure only; behaviour, texts and requests stay as they are.
+- **Done when:**
+  - `components/JoinTrip.tsx` calls `resolveViewer(token)` from `lib/membership.ts` before the link is looked up, going to `/` for the role `creator` and to `/trips/<token>` for `participant`.
+  - `components/JoinTrip.tsx` no longer names `findJoinedTrip` and no longer compares a `shareToken` with `token`.
+  - `components/JoinTrip.tsx` still matches the resolved trip's id against the stored shared link and the joined entries, as before.
+  - `lib/tripErrors.ts` exports `type TripFailureKind` as `"no-reply" | "server-error" | TripErrorCode`, and `leavesTrip` takes `{ kind: TripFailureKind }`.
+  - `lib/tripApi.ts` imports `TripFailureKind` from `lib/tripErrors.ts` and types `TripFailure["kind"]` with it; it no longer spells out `"no-reply" | "server-error" | TripErrorCode`.
+  - The `failed` variant of `ViewState` in `components/JoinTrip.tsx` is `Extract<SharedTripState<never>, { status: "failed" }>`, with `SharedTripState` imported as a type from `hooks/useSharedTrip.ts`; the file no longer imports `TripFailure`.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-29 | Step 5 added: thermos fix Q1 (structure only; no rule, test row or earlier Step changed) |
