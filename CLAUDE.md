@@ -216,3 +216,9 @@ Slices built by the factory, appended by its workers. The numbered features keep
 | 4     | `docs/features/record-shared-money-once/story.md` | Carries the only migration; its routes reuse slice 2's membership rule |
 | 5     | `docs/features/safe-country-change/story.md` | Solo only, independent of the shared-trip slices |
 | 6     | `docs/features/reliable-expense-entry/story.md` | Small independent fixes to the two expense forms and one route |
+| 7     | `docs/features/start-a-shared-trip/story.md` | Every later slice acts on a shared trip the creator can open |
+| 8     | `docs/features/show-members-by-name/story.md` | "Who did it" and the two-person settlement rule need the creator as a member |
+| 9     | `docs/features/keep-trip-details-current/story.md` | Records who changed details and rates, and gives balances their missing rates |
+| 10    | `docs/features/correct-shared-expenses/story.md` | Brings the money module and the expense list the last two slices use |
+| 11    | `docs/features/record-several-payers/story.md` | Extends the record and edit forms and the money module |
+| 12    | `docs/features/undo-a-settlement/story.md` | Uses the member record and the money module |
