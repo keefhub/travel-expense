@@ -4,10 +4,12 @@ import {
   getCreatedTrips,
   getJoinedTrips,
   getSharedTripLink,
+  getTrip,
   saveCreatedTrips,
   saveSharedTripLink,
   type SaveResult,
 } from "@/lib/storage";
+import { getSwitcherEntries, type SwitcherEntry } from "@/lib/tripSwitcher";
 import type {
   CreatedTrip,
   SharedTripLink,
@@ -79,4 +81,26 @@ export function forgetCreatedTrip(tripId: string): void {
   saveCreatedTrips(
     getCreatedTrips().filter((entry) => entry.tripId !== tripId)
   );
+}
+
+// Every trip this device holds, in the switcher's order.
+export function deviceEntries(): SwitcherEntry[] {
+  return getSwitcherEntries(
+    getTrip(),
+    getSharedTripLink(),
+    getCreatedTrips(),
+    getJoinedTrips()
+  );
+}
+
+// The trip the app opens on: the solo trip, else the newest created trip, else
+// the old link, else the first joined trip.
+export function homeEntry(): SwitcherEntry | null {
+  const entries = deviceEntries();
+  const newest = getTrip() === null ? getCreatedTrips().at(-1) : undefined;
+  if (newest !== undefined) {
+    const entry = entries.find((e) => e.shareToken === newest.shareToken);
+    if (entry !== undefined) return entry;
+  }
+  return entries[0] ?? null;
 }

@@ -5,6 +5,7 @@ import {
   asCreator,
   asMember,
   createTrip,
+  fillTripSetup,
   join,
   seedDevice,
   type CreatedSharedTrip,
@@ -519,4 +520,251 @@ test("E2E-18: a trip shared before opens its trip page from Settings", async ({
   await expect(page).toHaveURL(`/trips/${trip.shareToken}`);
   await expect(tripHeading(page)).toBeVisible();
   await expect(shareHeading(page)).toBeVisible();
+});
+
+const TH = {
+  destinationCountry: "Thailand",
+  currency: "THB",
+  startDate: "2026-11-05",
+  endDate: "2026-11-08",
+};
+
+// A second Japan trip, told apart from J by its dates.
+const J_LATER = { ...J_NO_BUDGET, startDate: "2027-04-02", endDate: "2027-04-06" };
+
+const barLink = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true });
+
+const categoriesLink = (page: Page) => page.getByRole("link", { name: "Categories", exact: true });
+
+const switchButton = (page: Page) => page.getByRole("button", { name: "Switch trip" });
+
+const resetButton = (page: Page) => page.getByRole("button", { name: "Reset app data" });
+
+const themeControl = (page: Page) => page.getByRole("main").getByLabel("Theme");
+
+async function createJapanAndThailand(request: APIRequestContext) {
+  const japan = await createTrip(request);
+  const thailand = await createTrip(request, TH);
+  return {
+    japan,
+    thailand,
+    createdTrips: [createdEntry(japan), createdEntry(thailand, TH)],
+  };
+}
+
+test("E2E-20: the app opens on the newest created trip", async ({ page, request }) => {
+  const { thailand, createdTrips } = await createJapanAndThailand(request);
+  await seedDevice(page, { createdTrips });
+
+  await page.goto("/");
+
+  await expect(page).toHaveURL(`/trips/${thailand.shareToken}`);
+  await expect(tripHeading(page, "Thailand")).toBeVisible();
+  await expect(page.getByText("Set up your trip")).toHaveCount(0);
+});
+
+test("E2E-21: the bottom bar acts on the trip on screen", async ({ page, request }) => {
+  const { japan, createdTrips } = await createJapanAndThailand(request);
+  await seedDevice(page, { createdTrips });
+
+  await page.goto(`/trips/${japan.shareToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+  await barLink(page, "Add Expense").click();
+
+  await expect(page).toHaveURL(`/trips/${japan.shareToken}/expenses/new`);
+  await expect(page.getByLabel("Currency", { exact: true })).toHaveValue("JPY");
+  await expect(categoriesLink(page)).toHaveCount(0);
+
+  await page.goto(`/trips/${japan.shareToken}/participants`);
+  await expect(
+    page.getByRole("main").getByRole("listitem").filter({ hasText: "Trip creator" })
+  ).toBeVisible();
+  await barLink(page, "Home").click();
+
+  await expect(page).toHaveURL(`/trips/${japan.shareToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+  await expect(categoriesLink(page)).toHaveCount(0);
+});
+
+test("E2E-22: the new expense address opens the created trip's form", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+
+  await page.goto("/expenses/new");
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}/expenses/new`);
+  await expect(page.getByLabel("Currency", { exact: true })).toHaveValue("JPY");
+});
+
+test("E2E-23: Settings with no solo trip offers the theme and reset only", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+
+  await barLink(page, "Settings").click();
+
+  await expect(themeControl(page)).toBeVisible();
+  await expect(resetButton(page)).toBeVisible();
+  await expect(page).toHaveURL("/settings");
+  const main = page.getByRole("main");
+  for (const text of ["Invite friends", "Export expenses", "Trip currency", "Exchange rate"]) {
+    await expect(main.getByText(text)).toHaveCount(0);
+  }
+  await expect(categoriesLink(page)).toHaveCount(0);
+});
+
+test("E2E-24: a reset with no solo trip keeps the created trips", async ({ page, request }) => {
+  const { japan, thailand, createdTrips } = await createJapanAndThailand(request);
+  await seedDevice(page, { createdTrips });
+
+  await page.goto("/settings");
+  await expect(resetButton(page)).toBeVisible();
+  await expect(switchButton(page)).toHaveText("Thailand — Created");
+  await resetButton(page).click();
+
+  await expect(
+    page.getByText(
+      "Resetting deletes the expenses, exchange rates and your own categories on this device. This cannot be undone."
+    )
+  ).toBeVisible();
+  await expect(page.getByText("Trips you created stay on this device.")).toBeVisible();
+  await page.getByRole("button", { name: "Delete private data" }).click();
+
+  // The reset leaves the confirmation and Settings once it has run.
+  await expect(page.getByRole("button", { name: "Delete private data" })).toHaveCount(0);
+  await expect(page).not.toHaveURL("/settings");
+  expect(await storedJson(page, STORAGE_KEYS.createdTrips)).toStrictEqual(createdTrips);
+  for (const [trip, name] of [
+    [japan, "Japan"],
+    [thailand, "Thailand"],
+  ] as const) {
+    await page.goto(`/trips/${trip.shareToken}`);
+    await expect(tripHeading(page, name)).toBeVisible();
+    await expect(shareHeading(page)).toBeVisible();
+  }
+});
+
+test("E2E-25: trips to the same destination are told apart by their dates", async ({
+  page,
+  request,
+}) => {
+  const first = await createTrip(request);
+  const second = await createTrip(request, J_LATER);
+  await seedDevice(page, {
+    trip: { ...SOLO, destinationCountry: "Japan", currency: "JPY" },
+    createdTrips: [createdEntry(first), createdEntry(second, J_LATER)],
+  });
+
+  await page.goto("/");
+  await switchButton(page).click();
+
+  const rows = page.getByRole("dialog").getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  const own = rows.filter({ hasText: "Japan — Own trip" });
+  await expect(own).toContainText("2026-05-01 to 2026-05-03");
+  await expect(rows.filter({ hasText: "Japan — Created" })).toHaveCount(2);
+  await expect(rows.filter({ hasText: "2026-10-01 to 2026-10-10" })).toContainText(
+    "Japan — Created"
+  );
+  const later = rows.filter({ hasText: "2027-04-02 to 2027-04-06" });
+  await expect(later).toContainText("Japan — Created");
+  await later.getByRole("link").click();
+
+  await expect(page).toHaveURL(`/trips/${second.shareToken}`);
+  await expect(switchButton(page)).toHaveText("Japan — Created");
+});
+
+test("E2E-26: a reset removes the solo trip and keeps the created trip", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, {
+    trip: SOLO,
+    expenses: [
+      {
+        id: "solo-1",
+        amount: 12,
+        currency: "EUR",
+        category: "Food",
+        date: "2026-05-02",
+        paymentMethod: "Cash",
+        location: "Lyon",
+      },
+    ],
+    createdTrips: [createdEntry(trip)],
+  });
+
+  await page.goto("/settings");
+  await resetButton(page).click();
+
+  await expect(
+    page.getByText(
+      "Resetting deletes your trip, expenses, categories, and exchange rates. This cannot be undone."
+    )
+  ).toBeVisible();
+  await expect(page.getByText("Trips you created stay on this device.")).toBeVisible();
+  await page.getByRole("button", { name: "Delete all app data" }).click();
+
+  await expect.poll(() => stored(page, STORAGE_KEYS.trip)).toBeNull();
+  expect((await storedJson(page, STORAGE_KEYS.expenses)) ?? []).toEqual([]);
+  expect(await storedJson(page, STORAGE_KEYS.createdTrips)).toStrictEqual([createdEntry(trip)]);
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(tripHeading(page)).toBeVisible();
+});
+
+test("E2E-27: [guard] a device with only a solo trip keeps its navigation", async ({ page }) => {
+  await seedDevice(page, { trip: SOLO });
+
+  await page.goto("/");
+  await barLink(page, "Add Expense").click();
+
+  await expect(page).toHaveURL("/expenses/new");
+  await expect(page.getByLabel("Amount", { exact: true })).toBeVisible();
+  await expect(barLink(page, "Home")).toHaveAttribute("href", "/");
+  await expect(barLink(page, "Categories")).toBeVisible();
+  await expect(switchButton(page)).toHaveCount(0);
+});
+
+test("E2E-44: [guard] an old link with a solo trip still redirects a new expense", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await seedDevice(page, { trip: SOLO, sharedTripLink: linkOf(trip) });
+
+  await page.goto("/expenses/new");
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}/expenses/new`);
+});
+
+test("E2E-45: an empty device can open Settings", async ({ page }) => {
+  await page.goto("/settings");
+
+  await expect(themeControl(page)).toBeVisible();
+  await expect(resetButton(page)).toBeVisible();
+  await expect(page).toHaveURL("/settings");
+});
+
+test("E2E-46: finishing setup on the opening screen updates the bottom bar at once", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByLabel("Destination country")).toBeVisible();
+  await expect(barLink(page, "Home")).toBeVisible();
+  await expect(categoriesLink(page)).toHaveCount(0);
+
+  await fillTripSetup(page);
+  await page.getByRole("button", { name: "Start tracking" }).click();
+
+  await expect(barLink(page, "Categories")).toBeVisible();
+  await expect(page).toHaveURL("/");
 });

@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare.
 import type { JSX } from "react";
-import { getTrip, getSharedTripLink, getJoinedTrips } from "@/lib/storage";
-import { getSwitcherEntries, type SwitcherEntry, type TripRole } from "@/lib/tripSwitcher";
+import { deviceEntries, homeEntry } from "@/lib/deviceTrips";
+import { viewedTripToken, type SwitcherEntry, type TripRole } from "@/lib/tripSwitcher";
+import { useStoredOnce } from "@/hooks/useStoredOnce";
 import Chevron from "@/components/Chevron";
 import Dialog from "@/components/Dialog";
 
@@ -17,19 +18,8 @@ const ROLE_LABEL: Record<TripRole, string> = {
   joined: "Joined",
 };
 
-// Hydration guard: false on the server and for the first client render, true once
-// mounted. This is a mount flag only, not a data store — entries are still
-// recomputed uncached in the render body below.
-const subscribeMounted = () => () => {};
-const getMountedSnapshot = () => true;
-const getServerMountedSnapshot = () => false;
-
 export default function TripSwitcher(): JSX.Element | null {
-  const mounted = useSyncExternalStore(
-    subscribeMounted,
-    getMountedSnapshot,
-    getServerMountedSnapshot,
-  );
+  const mounted = useStoredOnce(() => true);
 
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
@@ -45,14 +35,17 @@ export default function TripSwitcher(): JSX.Element | null {
   // (for example a joined trip pruned from storage). Recomputing on every
   // render is fresh enough because usePathname() re-renders this component on
   // every navigation, and isOpen toggles it on every open and close.
-  const entries = getSwitcherEntries(getTrip(), getSharedTripLink(), getJoinedTrips());
+  const entries = deviceEntries();
 
   if (entries.length < 2) return null;
 
-  // entries[0] is the local trip entry when one exists, which is the right
-  // fallback for every route except "/trips/[token]" (matched exactly below):
-  // every other route operates on the device's own local trip.
-  const activeEntry = entries.find((e) => e.href === pathname) ?? entries[0];
+  // The trip on screen; on any other address, the one the app opens on.
+  const token = viewedTripToken(pathname);
+  const homeHref = homeEntry()?.href;
+  const activeEntry =
+    entries.find((e) => token !== null && e.shareToken === token) ??
+    entries.find((e) => e.href === homeHref) ??
+    entries[0];
 
   return (
     <header className="border-b border-(--border) bg-(--surface)">
@@ -78,7 +71,14 @@ export default function TripSwitcher(): JSX.Element | null {
                   aria-current={entry === activeEntry ? "true" : undefined}
                   className={`row ${entry === activeEntry ? "bg-(--accent-soft)" : ""}`}
                 >
-                  <EntryName entry={entry} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <EntryName entry={entry} />
+                    {entry.dates && (
+                      <span className="font-mono text-xs text-(--muted)">
+                        {entry.dates.startDate} to {entry.dates.endDate}
+                      </span>
+                    )}
+                  </span>
                 </Link>
               </li>
             ))}

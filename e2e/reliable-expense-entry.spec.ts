@@ -128,7 +128,7 @@ test.describe("in Asia/Singapore", () => {
     await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
     await bottomBarLink(page, "Home").click();
 
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL(path.replace("/expenses/new", ""));
     expect(dialogs).toEqual([]);
   });
 
