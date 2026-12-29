@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { readBody } from "@/lib/requestBody";
 import { requireTripMember } from "@/lib/tripAccess";
 import { decidePayment } from "@/lib/balances";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
@@ -23,15 +24,10 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<Response> {
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return invalidSettlement();
-  }
+  const body = await readBody(request);
+  if (body === null) return invalidSettlement();
 
   try {
-    const body = (rawBody ?? {}) as Record<string, unknown>;
     const { id } = await params;
 
     return await withTripLock(db, id, async (tx) => {

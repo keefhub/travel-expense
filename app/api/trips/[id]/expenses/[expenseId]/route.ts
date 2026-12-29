@@ -1,5 +1,6 @@
 import type { ExpenseShare, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { readBody } from "@/lib/requestBody";
 import {
   checkSplitChange,
   type ShareInput,
@@ -85,8 +86,7 @@ function invalidExpense(): Response {
 
 // The payer and split of a request body, or null when its shape is wrong. The
 // endpoint updates only those two; every other expense field is ignored if sent.
-function parseSplit(rawBody: unknown): SplitChange | null {
-  const body = (rawBody ?? {}) as Record<string, unknown>;
+function parseSplit(body: Record<string, unknown>): SplitChange | null {
   const { payerParticipantId } = body;
 
   if (payerParticipantId !== null && typeof payerParticipantId !== "string") {
@@ -171,13 +171,8 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string; expenseId: string }> }
 ): Promise<Response> {
-  let rawBody: unknown;
-
-  try {
-    rawBody = await request.json();
-  } catch {
-    return invalidExpense();
-  }
+  const body = await readBody(request);
+  if (body === null) return invalidExpense();
 
   try {
     const { id, expenseId } = await params;
@@ -195,7 +190,7 @@ export async function PATCH(
         return Response.json({ error: "Expense not found." }, { status: 404 });
       }
 
-      const split = parseSplit(rawBody);
+      const split = parseSplit(body);
       if (split === null) return invalidExpense();
 
       const participants = await tx.participant.findMany({

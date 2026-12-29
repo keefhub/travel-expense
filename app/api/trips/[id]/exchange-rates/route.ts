@@ -1,41 +1,28 @@
 import { db } from "@/lib/db";
+import { readAmount, readBody, readText } from "@/lib/requestBody";
 import { requireTripMember } from "@/lib/tripAccess";
 
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<Response> {
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
+  const body = await readBody(request);
+  if (body === null) {
     return Response.json({ error: "Invalid exchange rate." }, { status: 400 });
   }
 
   try {
-    const body = (rawBody ?? {}) as Record<string, unknown>;
     const { id } = await params;
 
     const access = await requireTripMember(db, request, id);
     if (!access.ok) return access.response;
 
-    if (
-      typeof body.currency !== "string" ||
-      (body.currency as string).trim() === ""
-    ) {
+    const currency = readText(body.currency);
+    const rate = readAmount(body.rate);
+
+    if (currency === null || rate === null || rate <= 0) {
       return Response.json({ error: "Invalid exchange rate." }, { status: 400 });
     }
-
-    if (
-      typeof body.rate !== "number" ||
-      !Number.isFinite(body.rate) ||
-      (body.rate as number) <= 0
-    ) {
-      return Response.json({ error: "Invalid exchange rate." }, { status: 400 });
-    }
-
-    const currency = (body.currency as string).trim();
-    const rate = body.rate as number;
 
     const exchangeRate = await db.exchangeRate.upsert({
       where: { tripId_currency: { tripId: id, currency } },

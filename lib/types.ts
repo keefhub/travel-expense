@@ -41,6 +41,11 @@ export interface SharedTripSummary {
   endDate: string;
 }
 
+// What a member of a trip is told about it.
+export type SharedTripDetails = SharedTripSummary & { budget?: number };
+
+export type CreatedTrip = SharedTripLink & { trip: SharedTripSummary };
+
 export interface JoinedTrip {
   tripId: string;
   shareToken: string;

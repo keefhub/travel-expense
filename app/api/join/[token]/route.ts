@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { readBody, readText } from "@/lib/requestBody";
 import { toTripSummary } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 
@@ -33,10 +34,8 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ token: string }> }
 ): Promise<Response> {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const body = await readBody(request);
+  if (body === null) {
     return Response.json({ error: "Invalid join request." }, { status: 400 });
   }
 
@@ -48,13 +47,13 @@ export async function POST(
       return refuse("link-invalid");
     }
 
-    const { name } = (body as Record<string, unknown>) ?? {};
+    const name = readText(body.name);
 
-    if (typeof name !== "string" || name.trim() === "") {
+    if (name === null) {
       return Response.json({ error: "Enter your name to join." }, { status: 400 });
     }
 
-    const trimmedName = name.trim().slice(0, 50);
+    const trimmedName = name.slice(0, 50);
 
     const participant = await db.participant.create({
       data: {

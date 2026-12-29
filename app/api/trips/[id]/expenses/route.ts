@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
+import { readAmount, readBody, readDate, readText } from "@/lib/requestBody";
 import type { ShareInput } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
@@ -8,11 +9,8 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<Response> {
-  let rawBody: unknown;
-
-  try {
-    rawBody = await request.json();
-  } catch {
+  const body = await readBody(request);
+  if (body === null) {
     return Response.json({ error: "Invalid expense data." }, { status: 400 });
   }
 
@@ -22,44 +20,29 @@ export async function POST(
     const access = await requireTripMember(db, request, id);
     if (!access.ok) return access.response;
 
-    const body = (rawBody ?? {}) as Record<string, unknown>;
-
     // Field validation, checked in order.
-    if (
-      typeof body.amount !== "number" ||
-      !Number.isFinite(body.amount) ||
-      body.amount <= 0
-    ) {
+    const amount = readAmount(body.amount);
+    if (amount === null || amount <= 0) {
       return Response.json({ error: "Invalid expense data." }, { status: 400 });
     }
 
-    if (body.amount > MAX_EXPENSE_AMOUNT) {
+    if (amount > MAX_EXPENSE_AMOUNT) {
       return refuse("expense-amount-too-large");
     }
 
-    if (typeof body.currency !== "string" || body.currency.trim() === "") {
-      return Response.json({ error: "Invalid expense data." }, { status: 400 });
-    }
-
-    if (typeof body.category !== "string" || body.category.trim() === "") {
-      return Response.json({ error: "Invalid expense data." }, { status: 400 });
-    }
+    const currency = readText(body.currency);
+    const category = readText(body.category);
+    const date = readDate(body.date);
+    const paymentMethod = readText(body.paymentMethod);
+    const location = readText(body.location);
 
     if (
-      typeof body.date !== "string" ||
-      Number.isNaN(new Date(body.date).getTime())
+      currency === null ||
+      category === null ||
+      date === null ||
+      paymentMethod === null ||
+      location === null
     ) {
-      return Response.json({ error: "Invalid expense data." }, { status: 400 });
-    }
-
-    if (
-      typeof body.paymentMethod !== "string" ||
-      body.paymentMethod.trim() === ""
-    ) {
-      return Response.json({ error: "Invalid expense data." }, { status: 400 });
-    }
-
-    if (typeof body.location !== "string" || body.location.trim() === "") {
       return Response.json({ error: "Invalid expense data." }, { status: 400 });
     }
 
@@ -118,7 +101,7 @@ export async function POST(
       (sum, s) => sum + Math.round(s.amount * 100),
       0
     );
-    const totalCents = Math.round((body.amount as number) * 100);
+    const totalCents = Math.round(amount * 100);
 
     if (sharesCents !== totalCents) {
       return Response.json({ error: "Invalid expense data." }, { status: 400 });
@@ -165,12 +148,12 @@ export async function POST(
     const expense = await db.expense.create({
       data: {
         tripId: id,
-        amount: body.amount as number,
-        currency: (body.currency as string).trim(),
-        category: (body.category as string).trim(),
-        date: new Date(body.date as string),
-        paymentMethod: (body.paymentMethod as string).trim(),
-        location: (body.location as string).trim(),
+        amount,
+        currency,
+        category,
+        date,
+        paymentMethod,
+        location,
         ...(trimmedDescription !== "" ? { description: trimmedDescription } : {}),
         payerParticipantId,
         payerParticipantIdSnapshot: payerParticipantId,

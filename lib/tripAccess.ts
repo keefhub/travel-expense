@@ -1,7 +1,7 @@
 // Server only: decides who may read or change a shared trip.
 import type { Prisma, Trip } from "@prisma/client";
 import { refuse } from "@/lib/tripErrors";
-import type { SharedTripSummary } from "@/lib/types";
+import type { SharedTripDetails, SharedTripSummary } from "@/lib/types";
 
 export type TripMember =
   | { role: "creator" }
@@ -72,5 +72,13 @@ export function toTripSummary(trip: Trip): SharedTripSummary {
     currency: trip.currency,
     startDate: trip.startDate.toISOString().slice(0, 10),
     endDate: trip.endDate.toISOString().slice(0, 10),
+  };
+}
+
+// For members only: a link holder who has not joined gets the summary.
+export function toTripDetails(trip: Trip): SharedTripDetails {
+  return {
+    ...toTripSummary(trip),
+    ...(trip.budget !== null ? { budget: trip.budget } : {}),
   };
 }
