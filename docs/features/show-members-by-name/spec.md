@@ -1,7 +1,7 @@
 # The Creator And Members Appear By Name — Feature Specification
 
 > Story: [story.md](story.md). Impact: [impact.md](impact.md). Design: docs/requirements/shared-money-design.md.
-> Version 2 · 2026-12-29
+> Version 3 · 2026-12-29
 
 ## 1. Scenarios
 
@@ -212,11 +212,15 @@ No dependency, environment variable or change to a merged migration. No file und
   - change `e2e/safety-batch-thermos-b3.spec.ts`
   - change `e2e/safety-batch-thermos-b4.spec.ts`
   - change `e2e/warn-before-affecting-friends.spec.ts`
+  - change `e2e/keep-trip-access.spec.ts`
+  - change `e2e/start-a-shared-trip.spec.ts`
+  - change `lib/participants.ts`
+  - change `hooks/useSharedTrip.ts`
   - change `REFERENCE.md`
 - **Risk:** high — the only path that creates a trip and stores its creator access.
 - **Verify:**
   - `npx playwright test e2e/show-members-by-name.spec.ts -g "E2E-28:|E2E-29:|E2E-30:|E2E-31:"` → 4 passed
-  - `npx playwright test e2e/start-a-shared-trip.spec.ts e2e/016-generate-shareable-trip-link.spec.ts e2e/safety-batch-thermos-b3.spec.ts e2e/safety-batch-thermos-b4.spec.ts e2e/warn-before-affecting-friends.spec.ts e2e/safety-batch-acceptance.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/start-a-shared-trip.spec.ts e2e/016-generate-shareable-trip-link.spec.ts e2e/safety-batch-thermos-b3.spec.ts e2e/safety-batch-thermos-b4.spec.ts e2e/warn-before-affecting-friends.spec.ts e2e/safety-batch-acceptance.spec.ts e2e/keep-trip-access.spec.ts --workers=1` → all passed
   - `npx playwright test --workers=1` → all passed
 - **Stop-if:** an older test fails for anything but the missing name in the setup form.
-- **Notes:** `createSharedTrip` takes `SetupValues` and reports a blank name in `errors.creatorName` beside the trip errors, before it checks storage or sends; `generateShareLink` sends no name. In the older specs add only the typing of a name where they fill the setup form (test data, no assertion). `REFERENCE.md` records the two new modules, the two components, the `PATCH` route, the `creatorName` fields, the creator record and `FormerMember`.
+- **Notes:** `createSharedTrip` takes `SetupValues` and reports a blank name in `errors.creatorName` beside the trip errors, before it checks storage or sends; `generateShareLink` sends no name. In the older specs add the typing of a name where they fill the setup form (test data). Test helpers that the new spec copies from earlier specs (`countCreates`, `summaryOf`, the created and joined entries, `storedJoined`) move into `e2e/support/sharedTrips.ts`, and every spec holding a copy imports them; no test title or assertion changes. A participants read that answers after the member's saved name has changed must not put the old name back (D9): fix it in `lib/participants.ts`, touching `hooks/useSharedTrip.ts` only if that is not enough. `REFERENCE.md` records the two new modules, the two components, the `PATCH` route, the `creatorName` fields, the creator record and `FormerMember`.
