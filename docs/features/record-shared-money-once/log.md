@@ -49,6 +49,14 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T05:20:09.799Z | completion | 4 | - | - | e2e-pass | - | - | - |
 | 2026-12-29T05:21:32.225Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 12/12738/500655/159491 | 81.6s |
 | 2026-12-29T05:21:32.231Z | completion | 4 | - | - | review-pass | - | - | - |
+| 2026-12-29T06:39:19.639Z | dispatch | - | spec-revise | 3 | done | claude-sonnet-5-6 | 20/7979/579281/69483 | 52.2s |
+| 2026-12-29T06:43:38.768Z | dispatch | 5 | implement | 1 | done | claude-sonnet-5-6 | 14/3704/323132/42976 | 256.3s |
+| 2026-12-29T06:47:35.338Z | gate | 5 | - | - | pass | - | - | - |
+| 2026-12-29T06:48:06.210Z | dispatch | 5 | risk-review | 1 | pass | claude-sonnet-5-6 | 10/4281/138833/43879 | 29.9s |
+| 2026-12-29T06:48:06.382Z | commit | 5 | - | 1 | committed | - | - | - |
+| 2026-12-29T06:48:39.439Z | completion | 5 | - | - | e2e-pass | - | - | - |
+| 2026-12-29T06:50:22.034Z | dispatch | - | feature-review | 3 | pass | claude-sonnet-5-6 | 10/14716/357813/162884 | 101.8s |
+| 2026-12-29T06:50:22.039Z | completion | 5 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -58,6 +66,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2 | 1 | committed |
 | 3 | 2 | committed |
 | 4 | 1 | committed |
+| 5 | 1 | committed |
 
 Stops: risk-review-failed
 
@@ -94,14 +103,18 @@ Stops: risk-review-failed
 - Decision (implement a1): [auto] The repeated-departed-rows check sits inline in PATCH just before checkSplitChange, and every 400 'Invalid expense data.' reply in that route now goes through a local invalidExpense() function.
 - Deviation (implement a1): The test file e2e/safety-batch-thermos-b2.spec.ts was already in the working tree, untracked, when this Step was dispatched, so I ran it unchanged and did not write it.
 
+### Step 5
+
+- Decision (implement a1): [auto] The hook stores the marked data with a functional state update (`setStaleData(() => data)`), so a generic `data` value that happens to be a function is stored rather than called.
+
 ## Totals
 
-- Events: 43
-- Wall time: 3h 55m 1s (first to last event)
+- Events: 51
+- Wall time: 5h 23m 51s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 404 | 295201 | 12279038 | 2028051 |
+| claude-sonnet-5-6 | 458 | 325881 | 13678097 | 2347273 |
 
 ## Completion
 
