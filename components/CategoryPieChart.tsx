@@ -11,12 +11,63 @@ function getCategoryColor(index: number, total: number): string {
   return `light-dark(hsl(173 50% ${24 + step * 42}%), hsl(173 42% ${38 + step * 44}%))`;
 }
 
+// `amountText` is listed under the name. Entries that have it stay listed,
+// with no ring, when the amounts add to zero.
+export type CategoryEntry = CategoryTotal & { amountText?: string };
+
+type Segment = {
+  category: string;
+  amountText?: string;
+  percent: number;
+  start: number;
+  end: number;
+  color: string;
+};
+
+// The amount takes its own line: beside the ring on a phone there is no room
+// for it next to the name.
+function CategoryLegend({ segments }: { segments: Segment[] }) {
+  return (
+    <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
+      {segments.map((s) => {
+        const hasAmount = s.amountText !== undefined;
+        return (
+          <li key={s.category} className="flex items-baseline gap-2 text-sm">
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 shrink-0 rounded-xs"
+              style={{ backgroundColor: s.color }}
+            />
+            <span
+              className={`flex min-w-0 flex-1 ${hasAmount ? "flex-col" : "justify-between gap-2"}`}
+            >
+              <span className="min-w-0 break-words">
+                {s.category}
+                <span className="sr-only">: </span>
+              </span>
+              <span
+                className={`flex gap-x-2 font-mono ${hasAmount ? "min-w-0 flex-wrap" : "shrink-0"}`}
+              >
+                {hasAmount && (
+                  <>
+                    <span className="min-w-0 break-all">{s.amountText}</span>
+                    <span className="sr-only">, </span>
+                  </>
+                )}
+                <span className="text-(--muted)">{s.percent.toFixed(0)}%</span>
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export default function CategoryPieChart({
   categoryTotals,
 }: {
-  // `amountText` is listed beside the name. Entries that have it stay listed,
-  // with no ring, when the amounts add to zero.
-  categoryTotals: (CategoryTotal & { amountText?: string })[];
+  categoryTotals: CategoryEntry[];
 }) {
   const total = categoryTotals.reduce((sum, c) => sum + c.amount, 0);
   const hasRing = total > 0;
@@ -24,16 +75,7 @@ export default function CategoryPieChart({
     return null;
   }
 
-  const segments = categoryTotals.reduce<
-    {
-      category: string;
-      amountText?: string;
-      percent: number;
-      start: number;
-      end: number;
-      color: string;
-    }[]
-  >((acc, c, index) => {
+  const segments = categoryTotals.reduce<Segment[]>((acc, c, index) => {
     const percent = hasRing ? (c.amount / total) * 100 : 0;
     const start = acc.length > 0 ? acc[acc.length - 1].end : 0;
     acc.push({
@@ -69,32 +111,7 @@ export default function CategoryPieChart({
           <div className="h-14 w-14 rounded-full bg-(--surface)" />
         </div>
       )}
-      <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
-        {segments.map((s) => (
-          <li key={s.category} className="flex items-baseline gap-2 text-sm">
-            <span
-              aria-hidden="true"
-              className="h-2.5 w-2.5 shrink-0 rounded-xs"
-              style={{ backgroundColor: s.color }}
-            />
-            <span className="flex min-w-0 flex-1 justify-between gap-2">
-              <span className="min-w-0 break-words">
-                {s.category}
-                <span className="sr-only">: </span>
-              </span>
-              <span className="flex shrink-0 gap-2 font-mono">
-                {s.amountText !== undefined && (
-                  <>
-                    <span>{s.amountText}</span>
-                    <span className="sr-only">, </span>
-                  </>
-                )}
-                <span className="text-(--muted)">{s.percent.toFixed(0)}%</span>
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
+      <CategoryLegend segments={segments} />
     </div>
   );
 }

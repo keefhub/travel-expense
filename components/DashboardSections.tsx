@@ -4,8 +4,9 @@
 // marks, not trips.
 import { useState } from "react";
 import Link from "next/link";
-import CategoryPieChart from "@/components/CategoryPieChart";
-import type { CategoryTotal } from "@/lib/currency";
+import CategoryPieChart, {
+  type CategoryEntry,
+} from "@/components/CategoryPieChart";
 import { EXPENSE_BATCH_SIZE, RECENT_EXPENSE_LIMIT } from "@/lib/expenses";
 
 export function TotalSection({
@@ -95,7 +96,7 @@ export function CategorySection({
   categoryTotals,
   warning,
 }: {
-  categoryTotals: (CategoryTotal & { amountText?: string })[];
+  categoryTotals: CategoryEntry[];
   warning?: string;
 }) {
   return (
@@ -108,6 +109,45 @@ export function CategorySection({
         </p>
       )}
     </section>
+  );
+}
+
+function ShowMoreControls({
+  total,
+  visibleCount,
+  onChange,
+}: {
+  total: number;
+  visibleCount: number;
+  onChange: (count: number) => void;
+}) {
+  const hasMore = visibleCount < total;
+  const hasLess = visibleCount > RECENT_EXPENSE_LIMIT;
+  if (!hasMore && !hasLess) return null;
+
+  return (
+    <div className="flex justify-center gap-2">
+      {hasMore && (
+        <button
+          type="button"
+          className="btn-text"
+          onClick={() =>
+            onChange(Math.min(visibleCount + EXPENSE_BATCH_SIZE, total))
+          }
+        >
+          Show more
+        </button>
+      )}
+      {hasLess && (
+        <button
+          type="button"
+          className="btn-text"
+          onClick={() => onChange(RECENT_EXPENSE_LIMIT)}
+        >
+          Show less
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -149,32 +189,11 @@ export function RecentExpenses({
           ))}
         </ul>
       )}
-      {(visibleCount < rows.length || visibleCount > RECENT_EXPENSE_LIMIT) && (
-        <div className="flex justify-center gap-2">
-          {visibleCount < rows.length && (
-            <button
-              type="button"
-              className="btn-text"
-              onClick={() =>
-                setVisibleCount(
-                  Math.min(visibleCount + EXPENSE_BATCH_SIZE, rows.length),
-                )
-              }
-            >
-              Show more
-            </button>
-          )}
-          {visibleCount > RECENT_EXPENSE_LIMIT && (
-            <button
-              type="button"
-              className="btn-text"
-              onClick={() => setVisibleCount(RECENT_EXPENSE_LIMIT)}
-            >
-              Show less
-            </button>
-          )}
-        </div>
-      )}
+      <ShowMoreControls
+        total={rows.length}
+        visibleCount={visibleCount}
+        onChange={setVisibleCount}
+      />
     </section>
   );
 }

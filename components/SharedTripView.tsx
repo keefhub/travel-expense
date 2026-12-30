@@ -11,11 +11,7 @@ import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { loadTrip, type TripViewer } from "@/lib/membership";
 import { listSharedExpenses } from "@/lib/sharedExpenses";
 import { fetchTripRates } from "@/lib/sharedRates";
-import {
-  loadAll,
-  UNREACHABLE_MESSAGE,
-  type TripResult,
-} from "@/lib/tripApi";
+import { loadAll, unreachable, type TripResult } from "@/lib/tripApi";
 import { fetchTripCategories } from "@/lib/tripCategories";
 import { isOwner } from "@/lib/tripOwner";
 import type {
@@ -39,10 +35,7 @@ async function loadPage(viewer: TripViewer): Promise<TripResult<PageData>> {
   // The currency changed between the two reads: the rates are not for this trip.
   const [trip, , rates] = result.data;
   if (rates.tripCurrency !== trip.currency) {
-    return {
-      ok: false,
-      failure: { kind: "server-error", message: UNREACHABLE_MESSAGE },
-    };
+    return unreachable("server-error");
   }
   return result;
 }

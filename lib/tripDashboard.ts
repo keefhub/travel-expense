@@ -39,7 +39,7 @@ export function tripFigures(
       expense.currency === trip.currency
         ? 1
         : rates.find((r) => r.currency === expense.currency)?.rate;
-    if (rate === undefined || rate === null) {
+    if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
       missing.add(expense.currency);
       continue;
     }
