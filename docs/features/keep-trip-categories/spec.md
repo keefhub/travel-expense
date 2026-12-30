@@ -1,7 +1,7 @@
 # Categories That Belong To The Trip — Feature Specification
 
 > Story: [story.md](story.md). Impact: [impact.md](impact.md). Design: [docs/requirements/retire-solo-design.md](../../requirements/retire-solo-design.md).
-> Version 2 · 2026-12-30
+> Version 3 · 2026-12-30
 
 ## 1. Scenarios
 
@@ -230,6 +230,8 @@ No new dependency, environment variable or storage key. No file the design does 
   - change `components/SharedExpenseEditor.tsx`
   - change `components/SharedExpenseForm.tsx`
   - change `components/SharedExpenseDetail.tsx`
+  - change `components/Dialog.tsx`
+  - change `components/ConfirmDialog.tsx`
   - change `lib/expenseDraft.ts`
   - change `e2e/keep-trip-categories.spec.ts`
   - change `e2e/020-attribute-an-expense-to-payer-and-split.spec.ts`
