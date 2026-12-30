@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare (same reason as
 // components/ManageParticipants.tsx and components/SharedExpenseForm.tsx).
@@ -167,27 +167,20 @@ function useExpenseDelete({
   };
 }
 
-// Sends the editor's changes and applies what comes back.
-function useExpenseSave({
-  viewer,
-  data,
+// What the screen does about a refused save; the editor shows what is returned.
+function useRefusedSave({
   setOpen,
   setNotice,
   showDeleted,
-  reload,
   reloadStale,
-  setData,
+  rereadCategories,
   reportFailure,
-}: Pick<
-  ExpenseViewProps,
-  "viewer" | "data" | "reload" | "reloadStale" | "setData" | "reportFailure"
-> &
+}: Pick<ExpenseViewProps, "reloadStale" | "reportFailure"> &
   Pick<
     ReturnType<typeof useExpenseActions>,
     "setOpen" | "setNotice" | "showDeleted"
-  >) {
-  // What the screen does about a refused save; the editor shows what is returned.
-  function refusedSave(failure: TripFailure): string | null {
+  > & { rereadCategories(): void }) {
+  return function refusedSave(failure: TripFailure): string | null {
     if (reportFailure(failure)) return null;
     const { kind, message } = failure;
     if (
@@ -205,11 +198,35 @@ function useExpenseSave({
       return null;
     }
     // The editor stays open with what was typed; only the choices are re-read.
-    if (kind === "expense-category-changed") reload();
+    if (kind === "expense-category-changed") rereadCategories();
     return isUnconfirmed(failure)
       ? `Your change was not saved. ${message}`
       : message;
-  }
+  };
+}
+
+// Sends the editor's changes and applies what comes back.
+function useExpenseSave(
+  props: Pick<
+    ExpenseViewProps,
+    "viewer" | "data" | "reload" | "reloadStale" | "setData" | "reportFailure"
+  > &
+    Pick<
+      ReturnType<typeof useExpenseActions>,
+      "setOpen" | "setNotice" | "showDeleted"
+    >
+) {
+  const { viewer, data, setOpen, reload, setData } = props;
+  // A save that is stored overtakes the category re-read, which may still be on
+  // its way, so that read is asked for again.
+  const rereadRef = useRef(false);
+  const refusedSave = useRefusedSave({
+    ...props,
+    rereadCategories() {
+      rereadRef.current = true;
+      reload();
+    },
+  });
 
   return async function save(
     payload: EditExpensePayload
@@ -223,7 +240,12 @@ function useExpenseSave({
     if (!result.ok) {
       return { saved: false, message: refusedSave(result.failure) };
     }
-    setData({ ...data, expense: result.data });
+    // The newest data: the categories may have changed while this was sent.
+    setData((previous) => ({ ...previous, expense: result.data }));
+    if (rereadRef.current) {
+      rereadRef.current = false;
+      reload();
+    }
     setOpen(null);
     return { saved: true };
   };

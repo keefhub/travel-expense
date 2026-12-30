@@ -25,6 +25,7 @@ import {
   fixedPayersOf,
 } from "@/lib/sharedExpenses";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
+import { categoryKey } from "@/lib/tripCategories";
 import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
 import { loadTripPeople, type TripPeople } from "@/lib/tripPeople";
@@ -129,7 +130,12 @@ export async function PATCH(
       const stored = toExpenseInput(row);
       const parsed = parseExpenseInput(body, stored);
       if (!parsed.ok) return parseRefusal(parsed.reason);
-      const next = parsed.input;
+      // The held category keeps its stored spelling, so a page opened before a
+      // rename of capitals only cannot write the old name back.
+      const next =
+        categoryKey(parsed.input.category) === categoryKey(stored.category)
+          ? { ...parsed.input, category: stored.category }
+          : parsed.input;
       const { version } = body;
       if (version !== undefined && !Number.isInteger(version)) {
         return invalidExpense();

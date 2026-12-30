@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { SaveOutcome } from "@/lib/types";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
-import Dialog from "@/components/Dialog";
+import Dialog, { useBlockEscape } from "@/components/Dialog";
 import Field from "@/components/Field";
 
 export default function AddCategoryModal({
@@ -20,16 +20,7 @@ export default function AddCategoryModal({
   const [error, setError] = useState<string | null>(null);
   const { pending, run } = useSubmitOnce();
 
-  // As in ConfirmDialog: a browser closes a dialog on a second Escape whatever
-  // its cancel handler says, so the key itself is stopped while pending.
-  useEffect(() => {
-    if (!pending) return;
-    const stopEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") event.preventDefault();
-    };
-    window.addEventListener("keydown", stopEscape);
-    return () => window.removeEventListener("keydown", stopEscape);
-  }, [pending]);
+  useBlockEscape(pending);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();

@@ -983,3 +983,25 @@ test("E2E-27: two spellings on expenses are one choice, and the editor keeps its
     location: "Osaka",
   });
 });
+
+test("an edit open during a rename of capitals only keeps the new name", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const e = await spendOn(request, trip, "ski pass");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openEditor(page, trip, e);
+  expect(await categoriesOf(request, trip).rename("ski pass", "Ski Pass")).toEqual(
+    listed("Ski Pass")
+  );
+
+  await page.getByLabel("Location").fill("Osaka");
+  await button(page, "Save changes").click();
+  await expect(button(page, "Save changes")).toHaveCount(0);
+
+  await expect(detailRow(page, "Category", "Ski Pass")).toHaveCount(1);
+  expect(await readExpenses(request, trip)).toMatchObject([
+    { id: e, category: "Ski Pass", location: "Osaka" },
+  ]);
+});
