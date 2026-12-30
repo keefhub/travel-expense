@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import DeleteTrip from "@/components/DeleteTrip";
 import InvitePanel from "@/components/InvitePanel";
 import SharedTripHome from "@/components/SharedTripHome";
 import TripLoadState from "@/components/TripLoadState";
@@ -33,6 +34,15 @@ export default function SharedTripView({ token }: { token: string }) {
                 router.replace(`/trips/${shareToken}`)
               }
               reportFailure={reportFailure}
+            />
+          )
+        }
+        deleteTrip={
+          owns && (
+            <DeleteTrip
+              viewer={viewer}
+              reportFailure={reportFailure}
+              reload={reload}
             />
           )
         }

@@ -13,6 +13,7 @@ import {
   addExpense,
   asCreator,
   asMember,
+  button,
   createTrip,
   createdEntry,
   handOver,
@@ -21,6 +22,7 @@ import {
   linkOf,
   removeMember,
   seedDevice,
+  storedJoined,
   type CreatedSharedTrip,
   type Participant,
   type TripData,
@@ -377,4 +379,359 @@ test("E2E-02: a device told that the trip is gone forgets every access to it", a
     linkOf(other)
   );
   expect(await storedValue(third, "createdTrips"), "the third device's created trips").toEqual([]);
+});
+
+// The trip's page on the given device, once it has loaded.
+async function openTripPage(
+  page: Page,
+  trip: CreatedSharedTrip,
+  data: Parameters<typeof seedDevice>[1]
+): Promise<void> {
+  await seedDevice(page, data);
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(page.getByRole("link", { name: "Add expense" })).toBeVisible({ timeout: 30_000 });
+}
+
+const warning = (page: Page) => page.getByRole("dialog", { name: "Delete this trip?" });
+const confirmDelete = (page: Page) =>
+  warning(page).getByRole("button", { name: "Delete trip", exact: true });
+const cancel = (page: Page) => warning(page).getByRole("button", { name: "Cancel", exact: true });
+
+/** Presses the page's "Delete trip" button. */
+async function openWarning(page: Page): Promise<void> {
+  await button(page, "Delete trip").click();
+  await expect(warning(page)).toBeVisible();
+}
+
+/** Opens the warning and waits until the balances have been read. */
+async function openReadWarning(page: Page): Promise<void> {
+  await openWarning(page);
+  await expect(confirmDelete(page)).toBeEnabled();
+}
+
+const PERMANENT =
+  "Deleting is permanent. The trip, its expenses and its balances are removed for everyone, and nobody can get them back.";
+const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
+
+const pathOf = (page: Page) => new URL(page.url()).pathname;
+
+// An SGD trip where Ana paid 42.50: Ben owes 30.00 of it and Chen 12.50.
+async function unsettledTrip(request: APIRequestContext) {
+  const trip = await createTrip(request, SGD_BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  const chen = await join(request, trip, "Chen");
+  await spend(request, trip, 42.5, "SGD", [[null, 42.5]], [[ben, 30], [chen, 12.5]]);
+  return { trip, ben, chen };
+}
+
+const UNSETTLED_LINES = ["Ben owes Ana SGD 30.00", "Chen owes Ana SGD 12.50"];
+
+const J_BY_ANA: TripData & { creatorName: string } = { ...J, creatorName: "Ana" };
+const J_BY_BEN: TripData & { creatorName: string } = { ...J, creatorName: "Ben" };
+
+test("E2E-01: the owner deletes a trip and lands on the device's other trip", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, J_BY_BEN);
+  await join(request, trip, "Chen");
+  const ana = await join(request, trip, "Ana");
+  await addExpense(request, trip);
+  await handOver(request, trip, ana);
+  const other = await createTrip(request);
+  const anaOther = await join(request, other, "Ana");
+  await openTripPage(page, trip, {
+    joinedTrips: [joinedEntry(trip, ana, "Ana"), joinedEntry(other, anaOther, "Ana")],
+  });
+
+  await openReadWarning(page);
+  await expect(warning(page)).toContainText(PERMANENT);
+  await expect(warning(page)).not.toContainText("Still unsettled:");
+  await expect(warning(page)).not.toContainText("Balances are incomplete");
+  await confirmDelete(page).click();
+
+  await expect.poll(() => pathOf(page)).toBe(`/trips/${other.shareToken}`);
+  expect(await storedJoined(page)).toEqual([joinedEntry(other, anaOther, "Ana")]);
+  expect(
+    await reply(await request.get(`/api/trips/${trip.id}`, { headers: asMember(ana) }))
+  ).toMatchObject({ status: 404, body: { code: "trip-gone" } });
+});
+
+test("E2E-04: the warning names the balances still unsettled", async ({ page, request }) => {
+  const { trip } = await unsettledTrip(request);
+  await openTripPage(page, trip, { createdTrips: [createdEntry(trip, SGD_BY_ANA)] });
+
+  await openReadWarning(page);
+  await expect(warning(page)).toContainText("Still unsettled:");
+  await expect(warning(page).getByRole("listitem")).toHaveText(UNSETTLED_LINES);
+  await expect(confirmDelete(page)).toBeEnabled();
+  await expect(cancel(page)).toBeEnabled();
+  await expect(cancel(page)).toBeFocused();
+});
+
+test("E2E-05: the warning still names what it can when a rate is missing", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, SGD_BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  const chen = await join(request, trip, "Chen");
+  await spend(request, trip, 30, "SGD", [[null, 30]], [[ben, 30]]);
+  await spend(request, trip, 1500, "JPY", [[null, 1500]], [[chen, 1500]]);
+  await openTripPage(page, trip, { createdTrips: [createdEntry(trip, SGD_BY_ANA)] });
+
+  await openReadWarning(page);
+  await expect(warning(page)).toContainText("Balances are incomplete. Missing a rate for JPY.");
+  await expect(warning(page).getByRole("listitem")).toHaveText([
+    "Ben owes Ana SGD 30.00",
+    "Chen owes Ana JPY 1500",
+  ]);
+  await expect(warning(page)).not.toContainText("SGD 1500");
+  await expect(confirmDelete(page)).toBeEnabled();
+  await expect(cancel(page)).toBeEnabled();
+});
+
+test("E2E-08: the owner cancels at the warning and nothing is deleted", async ({
+  page,
+  request,
+}) => {
+  const { trip, ben } = await unsettledTrip(request);
+  const created = [createdEntry(trip, SGD_BY_ANA)];
+  await openTripPage(page, trip, { createdTrips: created });
+
+  await openReadWarning(page);
+  await expect(warning(page).getByRole("listitem")).toHaveText(UNSETTLED_LINES);
+  await cancel(page).click();
+  await expect(warning(page)).toHaveCount(0);
+
+  await spend(request, trip, 5, "SGD", [[null, 5]], [[ben, 5]]);
+  await openReadWarning(page);
+  await expect(warning(page).getByRole("listitem")).toHaveText([
+    "Ben owes Ana SGD 35.00",
+    "Chen owes Ana SGD 12.50",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(warning(page)).toHaveCount(0);
+
+  expect(await storedValue(page, "createdTrips")).toEqual(created);
+  const database = await localDatabase();
+  try {
+    expect(await database.expense.count({ where: { tripId: trip.id } })).toBe(2);
+  } finally {
+    await database.$disconnect();
+  }
+  const membership = await request.get(`/api/join/membership/${trip.id}`, {
+    headers: asMember(ben),
+  });
+  expect(membership.status()).toBe(200);
+});
+
+test("E2E-09: someone who is not the owner is not offered to delete the trip", async ({
+  browser,
+  request,
+}) => {
+  const trip = await createTrip(request, J_BY_BEN);
+  const ana = await join(request, trip, "Ana");
+  const chen = await join(request, trip, "Chen");
+  await handOver(request, trip, ana);
+
+  const device = async (data: Parameters<typeof seedDevice>[1]) => {
+    const page = await (await browser.newContext()).newPage();
+    await openTripPage(page, trip, data);
+    return page;
+  };
+  const anaPage = await device({ joinedTrips: [joinedEntry(trip, ana, "Ana")] });
+  await expect(button(anaPage, "Delete trip")).toHaveCount(1);
+  const chenPage = await device({ joinedTrips: [joinedEntry(trip, chen, "Chen")] });
+  await expect(button(chenPage, "Delete trip")).toHaveCount(0);
+  const benPage = await device({ createdTrips: [createdEntry(trip)] });
+  await expect(button(benPage, "Delete trip")).toHaveCount(0);
+});
+
+test("E2E-10: someone who is no longer the owner is refused at the confirmation", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, J_BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  await openTripPage(page, trip, { createdTrips: [createdEntry(trip)] });
+  await openReadWarning(page);
+
+  await handOver(request, trip, ben);
+  await confirmDelete(page).click();
+
+  await expect(warning(page)).toContainText("Only the trip owner can do this.");
+  expect(await storedValue(page, "createdTrips")).toEqual([createdEntry(trip)]);
+  const stays = await request.get(`/api/trips/${trip.id}`, { headers: asCreator(trip) });
+  expect(stays.status()).toBe(200);
+
+  await cancel(page).click();
+  await expect(warning(page)).toHaveCount(0);
+  await expect(button(page, "Delete trip")).toHaveCount(0);
+});
+
+test("E2E-12: the server cannot be reached, and the owner tries again", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, J_BY_ANA);
+  let mode: "abort" | "error" | "pass" = "abort";
+  await page.route(`**/api/trips/${trip.id}`, (route) => {
+    if (route.request().method() !== "DELETE" || mode === "pass") return route.fallback();
+    if (mode === "abort") return route.abort();
+    return route.fulfill({ status: 500, json: { error: "Boom." } });
+  });
+  await openTripPage(page, trip, { createdTrips: [createdEntry(trip)] });
+  await openReadWarning(page);
+
+  const failed = async () => {
+    await expect(warning(page)).toContainText(UNREACHABLE);
+    await expect(confirmDelete(page)).toBeEnabled();
+    expect(await storedValue(page, "createdTrips")).toEqual([createdEntry(trip)]);
+  };
+  await confirmDelete(page).click();
+  await failed();
+
+  mode = "error";
+  const serverError = page.waitForResponse(
+    (response) => response.request().method() === "DELETE" && response.status() === 500
+  );
+  await confirmDelete(page).click();
+  await serverError;
+  await failed();
+
+  mode = "pass";
+  await confirmDelete(page).click();
+  await expect.poll(() => pathOf(page)).toBe("/");
+  expect(await storedValue(page, "createdTrips")).toEqual([]);
+});
+
+test("E2E-13: the owner confirms again after the reply to a delete was lost", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, J_BY_ANA);
+  const other = await createTrip(request);
+  const solo = {
+    destinationCountry: "France",
+    currency: "EUR",
+    startDate: "2026-05-01",
+    endDate: "2026-05-03",
+  };
+  let lose = true;
+  await page.route(`**/api/trips/${trip.id}`, async (route) => {
+    if (route.request().method() !== "DELETE" || !lose) return route.fallback();
+    lose = false;
+    await route.fetch();
+    await route.abort();
+  });
+  await openTripPage(page, trip, {
+    trip: solo,
+    createdTrips: [createdEntry(trip), createdEntry(other)],
+    sharedTripLink: linkOf(trip),
+  });
+  await openReadWarning(page);
+
+  await confirmDelete(page).click();
+  await expect(warning(page)).toContainText(UNREACHABLE);
+  await confirmDelete(page).click();
+
+  const alerts = page.getByRole("main").getByRole("alert");
+  await expect(alerts).toContainText("This trip is no longer available.");
+  await expect(alerts).toHaveCount(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await storedValue(page, "createdTrips")).toEqual([createdEntry(other)]);
+  expect(await storedValue(page, "sharedTripLink")).toBeNull();
+  expect(await storedValue(page, "trip")).toEqual(solo);
+});
+
+test("E2E-14: the warning names the balances only once they have been read", async ({
+  page,
+  request,
+}) => {
+  const { trip } = await unsettledTrip(request);
+  let blocked = true;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/api/trips/${trip.id}/unsettled`, async (route) => {
+    if (!blocked) return route.fallback();
+    await released;
+    await route.abort();
+  });
+  await openTripPage(page, trip, { createdTrips: [createdEntry(trip, SGD_BY_ANA)] });
+
+  await openWarning(page);
+  await expect(warning(page)).toContainText("Checking the balances...");
+  await expect(confirmDelete(page)).toBeDisabled();
+
+  release();
+  await expect(warning(page)).toContainText(`The balances could not be loaded. ${UNREACHABLE}`);
+  await expect(confirmDelete(page)).toBeDisabled();
+
+  blocked = false;
+  await warning(page).getByRole("button", { name: "Try again" }).click();
+  await expect(warning(page).getByRole("listitem")).toHaveText(UNSETTLED_LINES);
+  await expect(confirmDelete(page)).toBeEnabled();
+});
+
+test("E2E-15: a long warning scrolls and keeps both buttons on a phone screen", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const trip = await createTrip(request, SGD_BY_ANA);
+  const shares: Entry[] = [];
+  for (let index = 1; index <= 20; index += 1) {
+    shares.push([await join(request, trip, `Member ${index}`), 1]);
+  }
+  await spend(request, trip, 20, "SGD", [[null, 20]], shares);
+  await openTripPage(page, trip, { createdTrips: [createdEntry(trip, SGD_BY_ANA)] });
+
+  await openReadWarning(page);
+  await expect(warning(page).getByRole("listitem")).toHaveCount(20);
+  const box = warning(page).getByRole("alert").filter({ hasText: PERMANENT });
+  expect(await box.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  await expect(confirmDelete(page)).toBeInViewport({ ratio: 1 });
+  await expect(cancel(page)).toBeInViewport({ ratio: 1 });
+  const overflow = await warning(page).evaluate((node) =>
+    Math.max(
+      document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      node.scrollWidth - node.clientWidth
+    )
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("E2E-16: the owner deletes a trip with one request however often it is pressed", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, J_BY_ANA);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const deletes: string[] = [];
+  await page.route(`**/api/trips/${trip.id}`, async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    deletes.push(route.request().url());
+    await released;
+    await route.fallback();
+  });
+  await openTripPage(page, trip, { createdTrips: [createdEntry(trip)] });
+  await openReadWarning(page);
+
+  await confirmDelete(page).dblclick();
+  await expect(warning(page).getByRole("button", { name: "Working..." })).toBeDisabled();
+  await expect(cancel(page)).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(warning(page)).toBeVisible();
+  expect(deletes).toHaveLength(1);
+
+  release();
+  await expect.poll(() => pathOf(page)).toBe("/");
+  expect(deletes).toHaveLength(1);
 });

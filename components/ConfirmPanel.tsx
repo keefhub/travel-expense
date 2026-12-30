@@ -7,6 +7,7 @@ export function ConfirmBody({
   tone,
   pending,
   confirmDisabled,
+  scrollText,
   error,
   onConfirm,
   onCancel,
@@ -16,6 +17,8 @@ export function ConfirmBody({
   tone: "danger" | "primary";
   pending: boolean;
   confirmDisabled?: boolean;
+  // A long text scrolls by itself, so the buttons stay in view.
+  scrollText?: boolean;
   error: string | null;
   onConfirm: () => void;
   onCancel: () => void;
@@ -27,7 +30,7 @@ export function ConfirmBody({
           role="alert"
           className={`notice flex flex-col gap-2 text-[0.9375rem] font-normal text-(--foreground) ${
             tone === "danger" ? "notice-danger" : "notice-neutral"
-          }`}
+          }${scrollText ? " max-h-[40dvh] overflow-y-auto" : ""}`}
         >
           {children}
         </div>

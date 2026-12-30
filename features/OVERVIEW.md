@@ -47,6 +47,8 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - Trip setup appears on first launch.
 - Users can edit trip details after setup.
 - Users can create a new trip at any time; it is shared, and no existing trip is deleted.
+- Only the trip owner can delete a shared trip. Deleting is permanent, removes it for everyone, and first names any
+  unsettled balances.
 - Users select a supported country from a fixed country list.
 - The app maps the selected country to the expected trip currency.
 - Unsupported countries cannot be selected.

@@ -25,6 +25,7 @@ import {
   tripRequest,
   type ParticipantAuth,
   type TripFailure,
+  type TripResult,
 } from "@/lib/tripApi";
 
 export type ShareLinkResult =
@@ -200,4 +201,16 @@ export async function saveTripDetails(
   });
   if (!result.ok) return { status: "failed", failure: result.failure };
   return { status: "saved" };
+}
+
+export function deleteTrip(viewer: {
+  tripId: string;
+  auth: ParticipantAuth;
+}): Promise<TripResult<{ ok: true }>> {
+  // Time limited: sending it again is safe.
+  return tripRequest<{ ok: true }>(`/api/trips/${viewer.tripId}`, {
+    method: "DELETE",
+    auth: viewer.auth,
+    timeoutMs: REPLY_TIMEOUT_MS,
+  });
 }

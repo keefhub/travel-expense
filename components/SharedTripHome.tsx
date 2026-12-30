@@ -39,6 +39,7 @@ export default function SharedTripHome({
   isOwner,
   storageWarning,
   sharePanel,
+  deleteTrip,
 }: {
   shareToken: string;
   trip: SharedTripDetails;
@@ -46,6 +47,7 @@ export default function SharedTripHome({
   isOwner: boolean;
   storageWarning?: string | null;
   sharePanel?: React.ReactNode;
+  deleteTrip?: React.ReactNode;
 }) {
   const base = `/trips/${shareToken}`;
   const days = calculateTripDurationDays(trip.startDate, trip.endDate);
@@ -90,6 +92,7 @@ export default function SharedTripHome({
       <Link href="/trip/new" className="btn-secondary">
         New trip
       </Link>
+      {deleteTrip}
       {memberName !== null && (
         <Link href="/" className="link self-start">
           Back to home
