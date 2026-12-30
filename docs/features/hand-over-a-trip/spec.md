@@ -253,3 +253,31 @@ No new dependency, storage key or environment variable; no token moved or rewrit
   - `npx playwright test e2e/016-generate-shareable-trip-link.spec.ts e2e/017-join-a-shared-trip-via-link.spec.ts e2e/start-a-shared-trip.spec.ts e2e/keep-trip-details-current.spec.ts e2e/keep-trip-access.spec.ts e2e/safety-batch-acceptance.spec.ts e2e/safety-batch-thermos-b1.spec.ts e2e/warn-before-affecting-friends.spec.ts e2e/show-members-by-name.spec.ts e2e/retire-solo-design.spec.ts --workers=1` → all passed
 - **Stop-if:** an older test can pass only if the trip page builds its link from the stored token.
 - **Notes:** `SharedTripEdit` judges ownership once the trip is loaded (no role check beforehand, so the `accept` argument of `useSharedTrip` goes); a failed save never re-runs that judgement. The late-reply cases of `safety-batch-thermos-b1` stay true on Settings: when the replaced trip is no longer held and another link is stored, the card shows that link, else the sentence. On Settings the fetched token changes only the link `ShareLinkPanel` shows and copies (the card's rows keep the stored token, which `resolveViewer` matches), and a replacement overtakes an older invite read. `features/OVERVIEW.md` §2: the creator-only lines (link, details, removal, "the creator cannot leave") become the owner's, and add that only the owner hands the trip over, at once. `REFERENCE.md`: the entries for the files this spec changes, the two routes and the two columns.
+
+### Step 5 — thermos fix (F1): A removal or a leave that gets no reply stops waiting
+
+- **Tests:** none
+- **Depends on:** Step 4
+- **Files:**
+  - change `lib/participants.ts`
+  - add `e2e/retire-solo-thermos-f1.spec.ts`
+- **Risk:** high — a request that ends a membership now gives up, and an unconfirmed end must keep the stored token.
+- **Verify:**
+  - `npm run typecheck` → no errors
+  - `npm run lint:new` → no errors
+  - `npx playwright test e2e/retire-solo-thermos-f1.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/019-manage-trip-participants.spec.ts e2e/hand-over-a-trip.spec.ts e2e/show-members-by-name.spec.ts e2e/keep-trip-access.spec.ts e2e/retire-solo-mode.spec.ts e2e/retire-solo-acceptance.spec.ts e2e/safety-batch-acceptance.spec.ts --workers=1` → all passed
+- **Stop-if:** an existing test needs a change to pass.
+- **Notes:** `removeParticipant` takes the `REPLY_TIMEOUT_MS` the file already imports, as its other calls do. A timeout is the existing `no-reply` failure, which `RemovalDialog` in `components/ManageParticipants.tsx` already handles, so no component changes. This supersedes, for the time limit only, the sentence "The request's time limit is not changed." in Step 4 of `docs/features/retire-solo-mode/spec.md`. The new test file is self-contained apart from `e2e/support/sharedTrips.ts`, which it imports unchanged; it holds the DELETE without ever answering it, and waits out the real limit (`test.setTimeout`, as `keep-trip-access` E2E-10 does).
+- **Done when:**
+  - `removeParticipant` in `lib/participants.ts` passes `timeoutMs: REPLY_TIMEOUT_MS` on its DELETE.
+  - A removal whose request gets no reply closes its window after `REPLY_TIMEOUT_MS`, shows "Could not reach the server. Check your connection and try again." above the list, and keeps the stored creator or participant token and the member in the list.
+  - A leave whose request gets no reply does the same, for a member and for a founder who is no longer the owner, and stays on the participants screen.
+  - A removal or a leave that is answered behaves as before: `removeParticipant` still returns the failure of a refused request and `{ ok: true, data: null }` otherwise, and `components/ManageParticipants.tsx` is unchanged.
+  - `e2e/retire-solo-thermos-f1.spec.ts` has a test for each of the three: the owner removes a member, a member leaves, and the founder leaves after a hand-over. Each fails on the tree Step 4 leaves, with no `E2E-` id in its title.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-30 | Step 5 added: thermos fix F1 (no earlier rule, test row, decision or Step changed) |
