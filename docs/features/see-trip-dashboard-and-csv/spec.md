@@ -1,7 +1,7 @@
 # Trip Dashboard And CSV Download — Feature Specification
 
 > Story: [story.md](story.md). Impact: [impact.md](impact.md). Design: docs/requirements/retire-solo-design.md.
-> Version 2 · 2026-12-30
+> Version 3 · 2026-12-30
 
 ## 1. Scenarios
 
@@ -182,6 +182,7 @@ that section's heading.
 - **Depends on:** Step 1
 - **Files:**
   - change `lib/export.ts`
+  - change `lib/tripApi.ts`
   - add `lib/download.ts`
   - add `components/ExportExpenses.tsx`
   - change `components/SharedTripView.tsx`
@@ -199,3 +200,9 @@ that section's heading.
   - `npx playwright test e2e/009-dashboard-show-more.spec.ts e2e/016-generate-shareable-trip-link.spec.ts e2e/redesign.spec.ts e2e/safe-country-change.spec.ts e2e/safety-batch-acceptance.spec.ts e2e/safety-batch-thermos-b1.spec.ts e2e/shared-money-acceptance.spec.ts e2e/warn-before-affecting-friends.spec.ts e2e/patched-framework-fresh-install.spec.ts e2e/hand-over-a-trip.spec.ts e2e/keep-trip-details-current.spec.ts --workers=1` → all passed
 - **Stop-if:** code other than `app/settings/page.tsx` calls `formatExpensesAsCsv`, a CSV cell can reach a file without passing through `csvOf`, or `GET /api/trips/[id]/expenses` answers without `requireTripMember`.
 - **Notes:** Both files go through `csvOf` and `downloadCsv`; the Settings page keeps no download or quoting code of its own.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-30 | Plan correction: `lib/tripApi.ts` added to Step 2's Files (no rule, test row or decision changed) |
