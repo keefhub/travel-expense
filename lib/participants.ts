@@ -48,6 +48,20 @@ export async function renameParticipant(
   );
 }
 
+// Sending it again is safe: it answers the list when the owner already is that one.
+export async function makeOwner(
+  tripId: string,
+  ownerId: string,
+  auth: ParticipantAuth
+): Promise<TripResult<TripMembers>> {
+  return tripRequest<TripMembers>(`/api/trips/${tripId}/owner`, {
+    method: "PUT",
+    auth,
+    body: { ownerId },
+    timeoutMs: REPLY_TIMEOUT_MS,
+  });
+}
+
 export async function removeParticipant(
   tripId: string,
   participantId: string,

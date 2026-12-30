@@ -542,3 +542,242 @@ test("E2E-11: the founder who still owns the trip cannot leave or be removed", a
   });
   await read(request, trip, "");
 });
+
+// The participants screen.
+
+const participantsScreen = (page: Page) =>
+  page.getByRole("heading", { name: "Participants", exact: true }).locator("..");
+const rows = (page: Page) => participantsScreen(page).getByRole("listitem");
+const rowOf = (page: Page, name: string) =>
+  rows(page).filter({ has: page.getByText(name, { exact: true }) });
+const ownerMarks = (scope: ReturnType<typeof rows>) => scope.getByText("Owner", { exact: true });
+const rowButton = (page: Page, person: string, name: string) =>
+  rowOf(page, person).getByRole("button", { name, exact: true });
+const dialogButton = (page: Page, name: string) =>
+  page.getByRole("dialog").getByRole("button", { name, exact: true });
+const handOverDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "Make Ben the owner?", exact: true });
+const alertWith = (page: Page, text: string) =>
+  page.getByRole("alert").filter({ hasText: text });
+
+async function openParticipants(
+  page: Page,
+  trip: CreatedSharedTrip,
+  count: number
+): Promise<void> {
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+  await expect(rows(page)).toHaveCount(count, { timeout: 30_000 });
+}
+
+const storedCreatedIds = (page: Page) =>
+  page.evaluate(
+    (key) =>
+      (JSON.parse(window.localStorage.getItem(key) ?? "[]") as { tripId: string }[]).map(
+        (entry) => entry.tripId
+      ),
+    STORAGE_KEYS.createdTrips
+  );
+
+const SOLO_TRIP = {
+  destinationCountry: "France",
+  currency: "EUR",
+  startDate: "2026-05-01",
+  endDate: "2026-05-03",
+};
+
+test("E2E-12: a trip saved on a phone before this change keeps its owner", async ({
+  page,
+  request,
+}) => {
+  const { trip } = await createF(request);
+  await seedDevice(page, { trip: SOLO_TRIP, sharedTripLink: linkOf(trip) });
+  await openParticipants(page, trip, 3);
+
+  const ana = rowOf(page, "Ana");
+  await expect(ana.getByText("Trip creator", { exact: true })).toBeVisible();
+  await expect(ownerMarks(ana)).toBeVisible();
+  await expect(ownerMarks(rows(page))).toHaveCount(1);
+  await expect(rowButton(page, "Ben", "Make owner")).toBeVisible();
+  await expect(rowButton(page, "Chloe", "Make owner")).toBeVisible();
+  await expect(rowButton(page, "Ana", "Make owner")).toHaveCount(0);
+  await expect(button(page, "Leave")).toHaveCount(0);
+});
+
+test("E2E-13: the owner hands the trip to a member", async ({ page, request }) => {
+  const { trip } = await createF(request);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  const puts: string[] = [];
+  page.on("request", (sent) => {
+    if (sent.method() === "PUT") puts.push(sent.url());
+  });
+  await openParticipants(page, trip, 3);
+
+  await rowButton(page, "Ben", "Make owner").click();
+  const dialog = handOverDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "This happens at once. Only Ben can hand the trip back to you. If Ben has lost access to this trip on their phone, nobody can manage it.",
+      { exact: true }
+    )
+  ).toBeVisible();
+  await expect(dialogButton(page, "Make owner")).toBeVisible();
+  await expect(dialogButton(page, "Cancel")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(puts).toEqual([]);
+  await expect(ownerMarks(rowOf(page, "Ana"))).toBeVisible();
+  expect(await read(request, trip, "")).not.toHaveProperty("ownerId");
+
+  await rowButton(page, "Ben", "Make owner").click();
+  await dialogButton(page, "Make owner").click();
+
+  await expect(ownerMarks(rowOf(page, "Ben"))).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(ownerMarks(rows(page))).toHaveCount(1);
+  await expect(button(page, "Make owner")).toHaveCount(0);
+  await expect(button(page, "Remove")).toHaveCount(0);
+  await expect(button(page, "Leave")).toHaveCount(1);
+  await expect(rowButton(page, "Ana", "Leave")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test("E2E-14: nobody but the owner can hand the trip over", async ({ page, request }) => {
+  const { trip, chloe } = await createF(request);
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, chloe, "Chloe")] });
+  await openParticipants(page, trip, 3);
+
+  await expect(ownerMarks(rowOf(page, "Ana"))).toBeVisible();
+  await expect(ownerMarks(rows(page))).toHaveCount(1);
+  await expect(button(page, "Make owner")).toHaveCount(0);
+});
+
+test("E2E-15: the former owner leaves and their records keep their name", async ({
+  page,
+  request,
+  browser,
+}) => {
+  // Two devices and three screens.
+  test.slow();
+  const { trip, ben } = await createHandedWithExpense(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openParticipants(page, trip, 3);
+
+  await rowButton(page, "Ana", "Leave").click();
+  await dialogButton(page, "Leave").click();
+  await expect(page).toHaveURL("/");
+  await expect.poll(() => storedCreatedIds(page)).toEqual([]);
+
+  const context = await browser.newContext();
+  try {
+    const benPage = await context.newPage();
+    await seedDevice(benPage, { joinedTrips: [joinedEntry(trip, ben, "Ben")] });
+    await openParticipants(benPage, trip, 2);
+    await expect(rowOf(benPage, "Ben")).toBeVisible();
+    await expect(rowOf(benPage, "Chloe")).toBeVisible();
+    await expect(rowOf(benPage, "Ana")).toHaveCount(0);
+    // Ben owns the trip, so he has no "Leave" of his own.
+    await expect(button(benPage, "Leave")).toHaveCount(0);
+    await benPage.goto(`/trips/${trip.shareToken}/expenses`);
+    await expect(benPage.getByText("Paid by Ana", { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test("E2E-16: the chosen member leaves before the owner confirms", async ({ page, request }) => {
+  // Two trips.
+  test.slow();
+  const { trip, ben } = await createF(request);
+  const lone = await createTrip(request, J_BY_ANA);
+  await seedDevice(page, { createdTrips: [createdEntry(trip), createdEntry(lone)] });
+  await openParticipants(page, trip, 3);
+
+  await rowButton(page, "Ben", "Make owner").click();
+  await expect(handOverDialog(page)).toBeVisible();
+  const benPath = `/participants/${ben.participantId}`;
+  const left = await call(request, trip, "DELETE", benPath, asMember(ben));
+  expect(left.status).toBe(200);
+  await dialogButton(page, "Make owner").click();
+
+  await expect(alertWith(page, NEW_OWNER_LEFT.error)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rowOf(page, "Ben")).toHaveCount(0);
+  await expect(rowButton(page, "Chloe", "Remove")).toBeEnabled();
+
+  await openParticipants(page, lone, 1);
+  await expect(
+    page.getByText("Someone has to join before you can hand the trip over.", { exact: true })
+  ).toBeVisible();
+  await expect(button(page, "Make owner")).toHaveCount(0);
+});
+
+test("E2E-17: the reply to a hand-over is lost", async ({ page, request }) => {
+  const { trip } = await createF(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  let lost = 0;
+  await page.route(`**/api/trips/${trip.id}/owner`, async (route) => {
+    if (route.request().method() !== "PUT" || lost > 0) return route.continue();
+    lost += 1;
+    await route.fetch();
+    await route.abort();
+  });
+  await openParticipants(page, trip, 3);
+
+  await rowButton(page, "Ben", "Make owner").click();
+  await dialogButton(page, "Make owner").click();
+  await expect(
+    handOverDialog(page).getByRole("alert").filter({
+      hasText: "The hand-over could not be confirmed. Check your connection and try again.",
+    })
+  ).toBeVisible();
+  expect(lost).toBe(1);
+
+  await dialogButton(page, "Make owner").click();
+  await expect(ownerMarks(rowOf(page, "Ben"))).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(ownerMarks(rows(page))).toHaveCount(1);
+  expect(await storedCreatedIds(page)).toEqual([trip.id]);
+});
+
+test("E2E-18: the former owner acts from a screen opened before the hand-over", async ({
+  page,
+  request,
+}) => {
+  const { trip, ben } = await createF(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openParticipants(page, trip, 3);
+
+  await handOver(request, trip, ben);
+  await rowButton(page, "Chloe", "Remove").click();
+  await dialogButton(page, "Remove").click();
+
+  await expect(alertWith(page, OWNER_ONLY.error)).toBeVisible();
+  await expect(ownerMarks(rowOf(page, "Ben"))).toBeVisible();
+  await expect(button(page, "Remove")).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(3);
+  await expect(rowOf(page, "Chloe")).toBeVisible();
+});
+
+test("E2E-24: the former owner leaves and their records keep their name", async ({
+  page,
+  request,
+}) => {
+  const { trip, ben } = await createF(request);
+  await handOver(request, trip, ben);
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, ben, "Ben")] });
+  await openParticipants(page, trip, 3);
+
+  await rowButton(page, "Ana", "Remove").click();
+  await dialogButton(page, "Remove").click();
+
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rowOf(page, "Ana")).toHaveCount(0);
+  await expect(rowOf(page, "Chloe")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});

@@ -16,6 +16,9 @@ export type SharedTripState<T> =
   | { status: "out"; reason: TripExit }
   | { status: "ready"; viewer: TripViewer; data: T };
 
+// New data for a ready screen, or a change to the newest data.
+type DataUpdate<T> = T | ((previous: T) => T);
+
 // What a confirmed refusal does to the screen, or null when the failure says
 // nothing about whether this device still belongs to the trip.
 function stateAfterRefusal(
@@ -59,12 +62,17 @@ function useTokenState<T>(token: string) {
     [token]
   );
   const replaceData = useCallback(
-    (data: T) =>
-      setSnapshot((previous) =>
-        previous.token === token && previous.state.status === "ready"
-          ? { token, state: { ...previous.state, data } }
-          : previous
-      ),
+    (next: DataUpdate<T>) =>
+      setSnapshot((previous) => {
+        if (previous.token !== token || previous.state.status !== "ready") {
+          return previous;
+        }
+        const data =
+          typeof next === "function"
+            ? (next as (previous: T) => T)(previous.state.data)
+            : next;
+        return { token, state: { ...previous.state, data } };
+      }),
     [token]
   );
   const state: SharedTripState<T> =
@@ -110,12 +118,21 @@ export function useSharedTrip<T>(
   reload(): void;
   reloadStale(): void;
   isStale: boolean;
-  setData(data: T): void;
+  setData(next: DataUpdate<T>): void;
   reportFailure(failure: TripFailure): boolean;
 } {
   const router = useRouter();
   const { state, show, replaceData } = useTokenState<T>(token);
   const viewerRef = useRef<{ token: string; viewer: TripViewer } | null>(null);
+
+  // True from a refused write until a read answers. The ref is for replies held
+  // by a callback made before the refusal.
+  const [isStale, setStale] = useState(false);
+  const staleRef = useRef(false);
+  const markStale = useCallback((stale: boolean) => {
+    staleRef.current = stale;
+    setStale(stale);
+  }, []);
 
   const read = useCallback(
     async (isNewest: () => boolean) => {
@@ -128,6 +145,7 @@ export function useSharedTrip<T>(
 
       const result = await load(viewer);
       if (!isNewest()) return;
+      markStale(false);
 
       if (result.ok) {
         show({ status: "ready", viewer, data: result.data });
@@ -135,27 +153,25 @@ export function useSharedTrip<T>(
         show({ status: "failed", kind: result.failure.kind });
       }
     },
-    [token, load, accept, router, show]
+    [token, load, accept, router, show, markStale]
   );
   const { reload, overtake } = useNewestRead(read);
 
-  // What was on screen at a refused write. Nothing is written from it: the
-  // reload's answer replaces it.
-  const [staleData, setStaleData] = useState<T | null>(null);
-  const data = state.status === "ready" ? state.data : null;
-  const isStale = data !== null && data === staleData;
+  // Nothing is written from what is on screen: the reload's answer replaces it.
   const reloadStale = useCallback(() => {
-    setStaleData(() => data);
+    markStale(true);
     reload();
-  }, [data, reload]);
+  }, [markStale, reload]);
 
   const setData = useCallback(
-    (data: T) => {
+    (next: DataUpdate<T>) => {
       if (viewerRef.current?.token !== token) return;
       overtake();
-      replaceData(data);
+      replaceData(next);
+      // A change overtakes the re-read after a refusal, so it starts again.
+      if (staleRef.current) reload();
     },
-    [token, overtake, replaceData]
+    [token, overtake, replaceData, reload]
   );
 
   const reportFailure = useCallback(
