@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { Trip } from "@/lib/types";
-import { getAllCategories } from "@/lib/categories";
+import type { SaveOutcome, Trip } from "@/lib/types";
+import { addCategory, getAllCategories } from "@/lib/categories";
 import { localToday } from "@/lib/localDate";
 import { getExpenses, saveExpenses } from "@/lib/storage";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
@@ -35,6 +35,18 @@ export default function ExpenseForm({ trip }: { trip: Trip }) {
   const [showAddCategory, setShowAddCategory] = useState(false);
   const categoryNames = categories.map((c) => c.name);
   const dateWarning = validateExpenseForm(values, trip, categoryNames).warnings.date;
+
+  function add(name: string): SaveOutcome {
+    const result = addCategory(name);
+    if (result.ok) return { saved: true };
+    if (result.reason === "duplicate") {
+      return { saved: false, message: "This category already exists." };
+    }
+    if (result.reason === "storage") {
+      return { saved: false, message: result.error };
+    }
+    return { saved: false, message: "Enter a category name." };
+  }
 
   function save(): "done" | "again" {
     const result = submitExpense(values, trip, categoryNames, {
@@ -91,6 +103,7 @@ export default function ExpenseForm({ trip }: { trip: Trip }) {
 
       {showAddCategory && (
         <AddCategoryModal
+          add={add}
           onAdded={(name) => {
             setCategories(getAllCategories());
             setValues({ ...values, category: name });

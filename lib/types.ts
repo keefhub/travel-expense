@@ -11,6 +11,12 @@ export interface Category {
   isDefault: boolean;
 }
 
+// How a save ended. `message` is the failure to show under the fields; null means
+// the screen has already dealt with it.
+export type SaveOutcome =
+  | { saved: true }
+  | { saved: false; message: string | null };
+
 export interface Expense {
   id: string;
   amount: number;

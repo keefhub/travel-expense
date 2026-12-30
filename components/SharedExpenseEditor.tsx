@@ -19,15 +19,11 @@ import {
   type DraftErrors,
   type ExpenseDraft,
 } from "@/lib/expenseDraft";
+import type { SaveOutcome } from "@/lib/types";
 import AttributionFields from "@/components/AttributionFields";
 import ExpenseFields from "@/components/ExpenseFields";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
-
-// `message` is the failure to show under the fields, if there is one to show.
-export type SaveOutcome =
-  | { saved: true }
-  | { saved: false; message: string | null };
 
 type SharedExpenseEditorProps<Payload> = {
   initialDraft: ExpenseDraft;

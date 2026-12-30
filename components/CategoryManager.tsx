@@ -1,20 +1,40 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import {
-  getAllCategories,
-  isDefaultCategoryName,
-  renameCategory,
-  deleteCategory,
-} from "@/lib/categories";
+import { isDefaultCategoryName } from "@/lib/tripCategories";
+import type { Category, SaveOutcome } from "@/lib/types";
+import { useSubmitOnce } from "@/hooks/useSubmitOnce";
+import AddCategoryModal from "@/components/AddCategoryModal";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import Field from "@/components/Field";
 
-export default function CategoryManager() {
-  const [categories, setCategories] = useState(() => getAllCategories());
+type CategoryManagerProps = {
+  categories: Category[];
+  rename: (from: string, to: string) => SaveOutcome | Promise<SaveOutcome>;
+  remove: (name: string) => SaveOutcome | Promise<SaveOutcome>;
+  // Given when the screen adds categories itself: adds the "Add category" button.
+  add?: (name: string) => SaveOutcome | Promise<SaveOutcome>;
+  // Given when a delete is for everyone on a trip: asks before it.
+  confirmDelete?: boolean;
+  // What the screen has to say above the list.
+  notice?: string | null;
+};
+
+export default function CategoryManager({
+  categories,
+  rename,
+  remove,
+  add,
+  confirmDelete,
+  notice,
+}: CategoryManagerProps) {
   const [editingName, setEditingName] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
+  const [deletingName, setDeletingName] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const { pending, run } = useSubmitOnce();
   const customCategoryCount = categories.filter(
     (c) => !isDefaultCategoryName(c.name)
   ).length;
@@ -33,45 +53,52 @@ export default function CategoryManager() {
 
   function handleRenameSubmit(e: FormEvent, oldName: string) {
     e.preventDefault();
-    const result = renameCategory(oldName, renameValue);
-    if (!result.ok) {
-      if (result.reason === "duplicate") {
-        setRenameError("This category already exists.");
-      } else if (result.reason === "storage") {
-        setRenameError(result.error);
-      } else if (result.reason === "invalid") {
-        setRenameError("Enter a category name.");
-      } else {
-        // "default" or "not-found" shouldn't normally happen — rename is only offered for
-        // a custom category that was present in the list a moment ago — but could arise
-        // from a concurrent change elsewhere (e.g. another tab deleting it mid-edit).
-        setRenameError("This category could not be renamed. It may have been changed elsewhere.");
+    run(async (): Promise<"again"> => {
+      setRenameError(null);
+      const outcome = await rename(oldName, renameValue);
+      if (!outcome.saved && outcome.message !== null) {
+        setRenameError(outcome.message);
+        return "again";
       }
-      return;
-    }
-    setCategories(getAllCategories());
-    setEditingName(null);
-    setRenameError(null);
-    setDeleteError(null);
+      setEditingName(null);
+      if (outcome.saved) setDeleteError(null);
+      return "again";
+    });
   }
 
   function handleDelete(name: string) {
-    const result = deleteCategory(name);
-    if (!result.ok) {
-      setDeleteError(
-        result.reason === "storage" ? result.error : "Could not delete this category."
-      );
-      return;
-    }
+    run(async (): Promise<"again"> => {
+      setDeleteError(null);
+      const outcome = await remove(name);
+      if (!outcome.saved && outcome.message !== null) {
+        setDeleteError(outcome.message);
+        return "again";
+      }
+      setDeletingName(null);
+      if (outcome.saved) setRenameError(null);
+      return "again";
+    });
+  }
+
+  function askDelete(name: string) {
     setDeleteError(null);
-    setRenameError(null);
-    setCategories(getAllCategories());
+    setDeletingName(name);
+  }
+
+  function cancelDelete() {
+    setDeletingName(null);
+    setDeleteError(null);
   }
 
   return (
     <div className="page">
       <h1 className="page-title">Categories</h1>
-      {deleteError && (
+      {notice && (
+        <p role="alert" className="notice notice-danger">
+          {notice}
+        </p>
+      )}
+      {!confirmDelete && deleteError && (
         <p role="alert" className="notice notice-danger">
           {deleteError}
         </p>
@@ -101,10 +128,15 @@ export default function CategoryManager() {
                     )}
                   </Field>
                   <div className="flex gap-2">
-                    <button type="submit" className="btn-primary">
+                    <button type="submit" className="btn-primary" disabled={pending}>
                       Save
                     </button>
-                    <button type="button" onClick={cancelRename} className="btn-text">
+                    <button
+                      type="button"
+                      onClick={cancelRename}
+                      disabled={pending}
+                      className="btn-text"
+                    >
                       Cancel
                     </button>
                   </div>
@@ -121,13 +153,19 @@ export default function CategoryManager() {
                   <button
                     type="button"
                     onClick={() => startRename(category.name)}
+                    disabled={pending}
                     className="btn-text"
                   >
                     Rename
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDelete(category.name)}
+                    onClick={() =>
+                      confirmDelete
+                        ? askDelete(category.name)
+                        : handleDelete(category.name)
+                    }
+                    disabled={pending}
                     className="btn-text danger"
                   >
                     Delete
@@ -142,6 +180,43 @@ export default function CategoryManager() {
         <p className="empty-state">
           No custom categories yet. Add one from the record-expense page.
         </p>
+      )}
+      {add && (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          disabled={pending}
+          className="btn-secondary"
+        >
+          Add category
+        </button>
+      )}
+      {add && adding && (
+        <AddCategoryModal
+          add={add}
+          onAdded={() => {
+            setRenameError(null);
+            setDeleteError(null);
+            setAdding(false);
+          }}
+          onCancel={() => setAdding(false)}
+        />
+      )}
+      {deletingName !== null && (
+        <ConfirmDialog
+          title="Delete this category?"
+          confirmLabel="Delete for everyone"
+          tone="danger"
+          pending={pending}
+          error={deleteError}
+          onConfirm={() => handleDelete(deletingName)}
+          onCancel={cancelDelete}
+        >
+          <p>
+            &quot;{deletingName}&quot; is deleted for everyone on this trip. Past
+            expenses still show it.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

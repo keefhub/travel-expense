@@ -9,7 +9,12 @@ import { useRouter } from "next/navigation";
 import { loadParticipants } from "@/lib/participants";
 import { loadTrip, type TripViewer } from "@/lib/membership";
 import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
-import type { SharedTripDetails, Trip, TripMembers } from "@/lib/types";
+import type {
+  SaveOutcome,
+  SharedTripDetails,
+  Trip,
+  TripMembers,
+} from "@/lib/types";
 import {
   buildAttributionOptions,
   createSharedExpense,
@@ -18,9 +23,7 @@ import {
 import { checkDraft, newDraft } from "@/lib/expenseDraft";
 import { getAllCategories } from "@/lib/categories";
 import { localToday } from "@/lib/localDate";
-import SharedExpenseEditor, {
-  type SaveOutcome,
-} from "@/components/SharedExpenseEditor";
+import SharedExpenseEditor from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 

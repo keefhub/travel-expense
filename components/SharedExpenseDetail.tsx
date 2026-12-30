@@ -27,6 +27,7 @@ import { getAllCategories } from "@/lib/categories";
 import { formatAmount, formatMoney } from "@/lib/money";
 import { isUnconfirmed } from "@/lib/tripErrors";
 import type {
+  SaveOutcome,
   SharedExpense,
   SharedExpenseShare,
   SharedTripDetails,
@@ -34,9 +35,7 @@ import type {
 } from "@/lib/types";
 import ConfirmPanel from "@/components/ConfirmPanel";
 import { ExpenseHeading, FieldList } from "@/components/ExpenseSummary";
-import SharedExpenseEditor, {
-  type SaveOutcome,
-} from "@/components/SharedExpenseEditor";
+import SharedExpenseEditor from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
