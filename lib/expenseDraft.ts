@@ -48,11 +48,12 @@ export type DraftErrors = Partial<
   Record<keyof ExpenseFormValues | "split" | "payers", string>
 >;
 
-// A split left as it was is not sent.
+// A split left as it was is not sent, nor is a category.
 export type EditExpensePayload = Omit<
   CreateSharedExpensePayload,
-  "shares" | "evenSplit" | "description"
+  "category" | "shares" | "evenSplit" | "description"
 > & {
+  category?: string;
   description: string;
   shares?: ShareInput[];
   evenSplit?: boolean;
@@ -469,7 +470,6 @@ function buildPayload(
   const fields = {
     amount,
     currency: draft.currency,
-    category: draft.category,
     date: draft.date,
     paymentMethod: draft.paymentMethod,
     location: draft.location,
@@ -481,11 +481,22 @@ function buildPayload(
     shares,
     evenSplit: draft.splitMethod === "even",
   };
+  const { category } = draft;
   if (stored) {
-    return { ...fields, ...split, description, version: stored.version };
+    // The category the editor opened with is left out, so the server keeps its
+    // own: another member may have renamed it and added the old name again.
+    const changed = categoryKey(category) !== categoryKey(stored.category);
+    return {
+      ...fields,
+      ...(changed && { category }),
+      ...split,
+      description,
+      version: stored.version,
+    };
   }
   return {
     ...fields,
+    category,
     ...split!,
     ...(description !== "" ? { description } : {}),
   };

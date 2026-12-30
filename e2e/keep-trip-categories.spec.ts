@@ -1005,3 +1005,30 @@ test("an edit open during a rename of capitals only keeps the new name", async (
     { id: e, category: "Ski Pass", location: "Osaka" },
   ]);
 });
+
+test("an edit open while its category is renamed and the old name added again keeps the new name", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const categories = categoriesOf(request, trip);
+  expect(await categories.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
+  const e = await spendOn(request, trip, "Ski pass");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openEditor(page, trip, e);
+  expect(await categories.rename("Ski pass", "Lift tickets")).toEqual(
+    listed("Lift tickets")
+  );
+  expect(await categories.add("Ski pass", "k2")).toEqual(
+    listed("Lift tickets", "Ski pass")
+  );
+
+  await page.getByLabel("Location").fill("Osaka");
+  await button(page, "Save changes").click();
+  await expect(button(page, "Save changes")).toHaveCount(0);
+
+  await expect(detailRow(page, "Category", "Lift tickets")).toHaveCount(1);
+  expect(await readExpenses(request, trip)).toMatchObject([
+    { id: e, category: "Lift tickets", location: "Osaka" },
+  ]);
+});
