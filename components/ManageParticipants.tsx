@@ -306,52 +306,62 @@ type Screen = {
   reportFailure: (failure: TripFailure) => boolean;
 };
 
-// Confirms removing a person, or the viewer on "Leave", who is then forgotten
-// here. The window stays until the reply, so a second DELETE cannot be sent.
-function RemovalDialog({
+// Removes a person, or the viewer on "Leave", who is then forgotten here.
+function useRemoval({
   viewer,
-  action,
-  person,
+  reportFailure,
   onRemoved,
   onOutdated,
   onFailed,
-  reportFailure,
-  onClose,
 }: {
   viewer: TripViewer;
-  action: "remove" | "leave";
-  person: AttributionOption;
+  reportFailure: (failure: TripFailure) => boolean;
   onRemoved: (id: string) => void;
   onOutdated: (message: string) => void;
   onFailed: (message: string) => void;
-  reportFailure: (failure: TripFailure) => boolean;
-  onClose: () => void;
 }) {
   const router = useRouter();
-  const { pending, run } = useSubmitOnce();
+  // Ids with a removal in flight: a second tap must not send another DELETE,
+  // which would answer "not-a-member" to someone who has just left.
+  const pendingRef = useRef(new Set<string>());
 
-  function confirm() {
-    run(async (): Promise<"done"> => {
-      const { tripId, auth, optionId } = viewer;
-      const result = await removeParticipant(tripId, person.id, auth);
-      // A failure is shown above the list: this window's title names the person.
-      onClose();
-      if (!result.ok) {
-        const { failure } = result;
-        if (reportFailure(failure)) return "done";
-        if (isOutdated(failure)) onOutdated(failure.message);
-        else onFailed(failure.message);
-        return "done";
-      }
-      onRemoved(person.id);
-      if (person.id === optionId) {
-        forgetAfterExit(viewer);
-        router.push("/");
-      }
-      return "done";
-    });
-  }
+  return async function remove(removedId: string, close: () => void) {
+    if (pendingRef.current.has(removedId)) return;
+    pendingRef.current.add(removedId);
+    const result = await removeParticipant(
+      viewer.tripId,
+      removedId,
+      viewer.auth
+    );
+    pendingRef.current.delete(removedId);
+    close();
 
+    if (!result.ok) {
+      if (reportFailure(result.failure)) return;
+      if (isOutdated(result.failure)) onOutdated(result.failure.message);
+      else onFailed(result.failure.message);
+      return;
+    }
+
+    onRemoved(removedId);
+    if (removedId === viewer.optionId) {
+      forgetAfterExit(viewer);
+      router.push("/");
+    }
+  };
+}
+
+function RemovalDialog({
+  action,
+  person,
+  onConfirm,
+  onCancel,
+}: {
+  action: "remove" | "leave";
+  person: AttributionOption;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
   return (
     <ConfirmDialog
       title={
@@ -361,10 +371,10 @@ function RemovalDialog({
       }
       confirmLabel={ACTION_LABELS[action]}
       tone="danger"
-      pending={pending}
+      pending={false}
       error={null}
-      onConfirm={confirm}
-      onCancel={onClose}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
     />
   );
 }
@@ -377,11 +387,20 @@ function useRowActions({
   viewer,
   setData,
   reloadStale,
-}: Pick<Screen, "viewer" | "setData" | "reloadStale">) {
+  reportFailure,
+}: Omit<Screen, "members" | "isStale">) {
   const [target, setTarget] = useState<Target | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const list = useListChanges(viewer, setData);
   const close = () => setTarget(null);
+  // A removal's reply can arrive late, over a window opened since: only the
+  // removal's own window closes.
+  const closeRemoval = (id: string) =>
+    setTarget((current) =>
+      current?.action !== "make-owner" && current?.person.id === id
+        ? null
+        : current
+    );
 
   // The caller closes its own window.
   function showOutdated(message: string) {
@@ -389,23 +408,30 @@ function useRowActions({
     reloadStale();
   }
 
+  const remove = useRemoval({
+    viewer,
+    reportFailure,
+    onRemoved: (id) => {
+      setActionError(null);
+      list.showRemoval(id);
+    },
+    onOutdated: showOutdated,
+    onFailed: setActionError,
+  });
+
   return {
     target,
     actionError,
     open: setTarget,
     close,
     showOutdated,
-    showFailure: setActionError,
     showName: list.showName,
-    showRemoval(id: string) {
-      setActionError(null);
-      list.showRemoval(id);
-    },
     showHandOver(reply: TripMembers) {
       close();
       setActionError(null);
       list.showReply(reply);
     },
+    remove: (id: string) => void remove(id, () => closeRemoval(id)),
   };
 }
 
@@ -438,14 +464,10 @@ function RowDialog({
   }
   return (
     <RemovalDialog
-      viewer={viewer}
       action={action}
       person={person}
-      onRemoved={rows.showRemoval}
-      onOutdated={rows.showOutdated}
-      onFailed={rows.showFailure}
-      reportFailure={reportFailure}
-      onClose={rows.close}
+      onConfirm={() => rows.remove(person.id)}
+      onCancel={rows.close}
     />
   );
 }
