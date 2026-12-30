@@ -32,15 +32,6 @@ export type PersonRow = Pick<
   "participantId" | "participantIdSnapshot" | "name" | "amount"
 >;
 
-// A share whose person has left the trip: the live link is gone and the
-// snapshot remains. The trip creator's share has neither and is never departed.
-export function isDepartedShare(share: {
-  participantId: string | null;
-  participantIdSnapshot: string | null;
-}): boolean {
-  return share.participantId === null && share.participantIdSnapshot !== null;
-}
-
 /** Who paid what: the payer rows, else the one payer of the expense's columns. */
 export function payersOf(row: ExpenseRow): PersonRow[] {
   if (row.payers.length > 0) return row.payers;
@@ -201,22 +192,19 @@ export function createExpense(
 // entries of `next` for other people are to take their place. Deleted first, so
 // the delete cannot take the new rows with it.
 async function keepDeparted<
-  R extends {
-    id: string;
-    participantId: string | null;
-    participantIdSnapshot: string | null;
-  },
+  R extends { id: string; participantIdSnapshot: string | null },
 >(
+  people: TripPeople,
   stored: R[],
   next: PayerInput[],
   deleteAllBut: (ids: string[]) => Promise<unknown>
 ): Promise<{ kept: R[]; added: PayerInput[] }> {
-  const kept = stored.filter(isDepartedShare);
+  const kept = stored.filter((row) =>
+    people.isDeparted(row.participantIdSnapshot)
+  );
   const keptIds = new Set(kept.map((row) => row.participantIdSnapshot));
   await deleteAllBut(kept.map((row) => row.id));
-  const added = next.filter(
-    (s) => s.participantId === null || !keptIds.has(s.participantId)
-  );
+  const added = next.filter((s) => !keptIds.has(s.participantId));
   return { kept, added };
 }
 
@@ -227,7 +215,7 @@ async function replacePayers(
   payers: PayerInput[],
   people: TripPeople
 ) {
-  const { kept, added } = await keepDeparted(row.payers, payers, (ids) =>
+  const { kept, added } = await keepDeparted(people, row.payers, payers, (ids) =>
     tx.expensePayer.deleteMany({
       where: {
         expenseId: row.id,
@@ -245,7 +233,7 @@ async function replaceShares(
   shares: PayerInput[],
   people: TripPeople
 ) {
-  const { added } = await keepDeparted(row.shares, shares, (ids) =>
+  const { added } = await keepDeparted(people, row.shares, shares, (ids) =>
     tx.expenseShare.deleteMany({
       where: { expenseId: row.id, id: { notIn: ids } },
     })
@@ -265,8 +253,8 @@ export async function updateExpense(
   const stored = toExpenseInput(row);
   // A record involving someone who has left keeps the rule it already had.
   const departedInvolved =
-    row.shares.some(isDepartedShare) ||
-    stored.payers.some((p) => !people.isCurrent(p.participantId));
+    row.shares.some((s) => people.isDeparted(s.participantIdSnapshot)) ||
+    stored.payers.some((p) => people.isDeparted(p.participantId));
   const moneyChanged = !sameMoney(next, stored);
   // A sole payer who stays is left as stored: one who has left has no row to
   // point at.

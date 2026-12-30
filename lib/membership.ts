@@ -3,7 +3,7 @@
 import { getJoinedTrips, saveJoinedTrips } from "@/lib/storage";
 import {
   findCreatorAccess,
-  forgetCreatedTrip,
+  forgetCreatorAccess,
   updateCreatorAccess,
   type CreatorAccess,
 } from "@/lib/deviceTrips";
@@ -133,12 +133,11 @@ export function forgetMembership(
   );
 }
 
-// After a confirmed refusal. A creator access is forgotten only when the server
-// has said the trip is gone.
+// After a confirmed refusal, which proves this access is of no more use.
 export function forgetAfterExit(viewer: TripViewer, reason: TripExit): void {
   if (viewer.role === "participant") {
     forgetMembership(viewer.tripId, viewer.auth.token);
-  } else if (reason === "deleted") {
-    forgetCreatedTrip(viewer.tripId);
+  } else {
+    forgetCreatorAccess(viewer.tripId, reason);
   }
 }

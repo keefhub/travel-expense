@@ -33,6 +33,9 @@ export async function requireTripMember(
   const creatorToken = request.headers.get("x-creator-token");
 
   if (creatorToken !== null && creatorToken === trip.creatorToken) {
+    if (trip.founderLeft) {
+      return { ok: false, response: refuse("creator-left") };
+    }
     return { ok: true, trip, member: { role: "creator" } };
   }
 
@@ -84,7 +87,7 @@ export async function toTripDetails(
   client: Prisma.TransactionClient,
   trip: Trip
 ): Promise<SharedTripDetails> {
-  const people = await loadTripPeople(client, trip.id);
+  const people = await loadTripPeople(client, trip);
   const editedByName = people.actorName(trip.editedBy);
   return {
     ...toTripSummary(trip),

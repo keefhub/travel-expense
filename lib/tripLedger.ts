@@ -9,7 +9,6 @@ import type {
 import { getCurrenciesNeedingRates } from "@/lib/currency";
 import {
   findExpenses,
-  isDepartedShare,
   payersOf,
   type ExpenseRow,
 } from "@/lib/expenseRecord";
@@ -46,7 +45,7 @@ export async function loadTripRates(
   const saved = await client.exchangeRate.findMany({
     where: { tripId: trip.id },
   });
-  const people = await loadTripPeople(client, trip.id);
+  const people = await loadTripPeople(client, trip);
 
   const rates = getCurrenciesNeedingRates(
     [...expenses, ...saved],
@@ -67,7 +66,8 @@ export async function loadTripRates(
 // Given only for an expense with several payers; one payer is netted from
 // `payerId` alone.
 function severalPayersOf(
-  expense: ExpenseRow
+  expense: ExpenseRow,
+  people: TripPeople
 ): Pick<BalanceExpenseInput, "payers"> {
   const payers = payersOf(expense);
   if (payers.length < 2) return {};
@@ -76,26 +76,29 @@ function severalPayersOf(
       id: payer.participantIdSnapshot,
       name: payer.name,
       amount: payer.amount,
-      departed: isDepartedShare(payer),
+      departed: people.isDeparted(payer.participantIdSnapshot),
     })),
   };
 }
 
 // Read the snapshot columns rather than the live foreign keys: a departed
 // participant's FK is null but their snapshot survives.
-function toBalanceExpense(expense: ExpenseRow): BalanceExpenseInput {
+function toBalanceExpense(
+  expense: ExpenseRow,
+  people: TripPeople
+): BalanceExpenseInput {
   return {
     amount: expense.amount,
     currency: expense.currency,
     payerId: expense.payerParticipantIdSnapshot,
     payerName: expense.payerName,
-    ...severalPayersOf(expense),
+    ...severalPayersOf(expense, people),
     wholeUnits: expense.wholeUnits,
     shares: expense.shares.map((share) => ({
       id: share.participantIdSnapshot,
       name: share.name,
       amount: share.amount,
-      departed: isDepartedShare(share),
+      departed: people.isDeparted(share.participantIdSnapshot),
     })),
   };
 }
@@ -157,8 +160,10 @@ export async function loadBalancesReply(
     .filter((s) => s.undoneAt === null)
     .map((s) => ({ fromId: s.fromId, toId: s.toId, amount: s.amount }));
 
+  const people = await loadTripPeople(client, trip);
+
   const result = getTripBalances(
-    expenses.map(toBalanceExpense),
+    expenses.map((expense) => toBalanceExpense(expense, people)),
     trip.currency,
     rates.map((r) => ({ currency: r.currency, rate: r.rate })),
     balanceSettlements
@@ -166,7 +171,6 @@ export async function loadBalancesReply(
 
   // Netting and matching use the stored names, so a rename cannot change who
   // owes whom. Only the finished lines take the current names.
-  const people = await loadTripPeople(client, trip.id);
   const lines = result.lines
     .map((line) => ({
       ...line,

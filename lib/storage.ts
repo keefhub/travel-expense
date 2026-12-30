@@ -95,6 +95,16 @@ export function saveSharedTripLink(link: SharedTripLink): SaveResult {
   return safeSetItem(STORAGE_KEYS.sharedTripLink, link);
 }
 
+// Only the old single link, and only when it is that trip's.
+export function removeSharedTripLink(tripId: string): void {
+  if (!isStorageAvailable() || getSharedTripLink()?.tripId !== tripId) return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.sharedTripLink);
+  } catch {
+    // Kept: the server refuses it again on the next visit.
+  }
+}
+
 // Newest last. Only lib/deviceTrips.ts calls these two.
 export function getCreatedTrips(): CreatedTrip[] {
   return safeGetItem<CreatedTrip[]>(STORAGE_KEYS.createdTrips, []);

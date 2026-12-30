@@ -69,6 +69,7 @@ export interface TripMembers {
   participants: ParticipantSummary[];
   creatorName: string | null; // null = the creator has not given a name
   ownerId?: string; // a participant id; left out while the creator owns the trip
+  creatorLeft?: true; // left out while the creator is on the trip
 }
 
 export interface SharedExpenseShare {

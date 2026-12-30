@@ -24,8 +24,9 @@ function stateAfterRefusal(
 ): SharedTripState<never> | null {
   const reason = leavesTrip(failure);
   if (reason === null) return null;
-  // A creator is never "removed": treat it as a server fault.
-  if (role === "creator" && reason === "removed") {
+  // A creator who left is refused as `creator-left`, so `not-a-member` for one
+  // is a server fault.
+  if (role === "creator" && failure.kind === "not-a-member") {
     return { status: "failed", kind: "server-error" };
   }
   return { status: "out", reason };

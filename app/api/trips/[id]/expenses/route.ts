@@ -28,7 +28,7 @@ export async function GET(
     if (!access.ok) return access.response;
 
     const rows = await findExpenses(db, id);
-    const people = await loadTripPeople(db, id);
+    const people = await loadTripPeople(db, access.trip);
 
     // Newest date first. The sort is stable, so reversing first leaves the
     // newest entry first within a day.
@@ -73,7 +73,7 @@ export async function POST(
       if (!money.ok) return moneyRefusal(money.reason, currency);
 
       // Referential validation against this trip's participants.
-      const people = await loadTripPeople(tx, id);
+      const people = await loadTripPeople(tx, access.trip);
       const referencedIds = [...payers, ...shares].map((p) => p.participantId);
 
       const gone = referencedIds.filter((pid) => !people.isCurrent(pid));

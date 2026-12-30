@@ -30,10 +30,11 @@ export interface AttributionOption {
 export type SplitMethod = "even" | "exact";
 
 export function buildAttributionOptions(
-  { participants, creatorName }: TripMembers
+  { participants, creatorName, creatorLeft }: TripMembers
 ): AttributionOption[] {
+  const creator = { id: TRIP_CREATOR_ID, name: creatorName ?? UNNAMED_CREATOR };
   return [
-    { id: TRIP_CREATOR_ID, name: creatorName ?? UNNAMED_CREATOR },
+    ...(creatorLeft ? [] : [creator]),
     ...participants.map((p) => ({ id: p.id, name: p.name })),
   ];
 }
@@ -59,8 +60,8 @@ export type SplitChange = {
   shares: ShareInput[];
 };
 
-// A departed share names someone who is no longer an option (the creator, null,
-// always is).
+// A departed share names someone who is no longer an option; null is the
+// creator.
 export function partitionShares(
   shares: SharedExpenseShare[],
   options: AttributionOption[]
@@ -104,14 +105,14 @@ export function fixedPayersOf<T>(
 // payment must be carried unchanged, and everyone else named must still be on
 // the trip. A sole stored payer may stay, though departed.
 export function checkSplitChange(
-  departed: { participantId: string; amount: number }[],
+  departed: ShareInput[],
   change: SplitChange,
-  currentIds: string[],
+  currentIds: (string | null)[],
   storedPayers: PayerInput[]
 ): { ok: true } | { ok: false; reason: "members-changed" } {
   const refused = { ok: false, reason: "members-changed" } as const;
   const current = new Set(currentIds);
-  const isCurrent = (id: string | null) => id === null || current.has(id);
+  const isCurrent = (id: string | null) => current.has(id);
   const departedIds = new Set(departed.map((s) => s.participantId));
   const fixed = fixedPayersOf(storedPayers, (p) => !isCurrent(p.participantId));
   const carries = (entries: PayerInput[], stored: PayerInput) =>
@@ -136,9 +137,7 @@ export function checkSplitChange(
   if (!carried || !payersAllowed) return refused;
 
   const known = change.shares.every(
-    (s) =>
-      isCurrent(s.participantId) ||
-      (s.participantId !== null && departedIds.has(s.participantId))
+    (s) => isCurrent(s.participantId) || departedIds.has(s.participantId)
   );
   return known ? { ok: true } : refused;
 }

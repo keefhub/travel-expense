@@ -4,9 +4,8 @@ import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
-import { isOwner, ownerFieldOf } from "@/lib/tripOwner";
-import { loadTripPeople } from "@/lib/tripPeople";
-import type { TripMembers } from "@/lib/types";
+import { isOwner } from "@/lib/tripOwner";
+import { loadTripPeople, toTripMembers } from "@/lib/tripPeople";
 
 export async function PUT(
   request: Request,
@@ -28,16 +27,9 @@ export async function PUT(
         return Response.json({ error: "Invalid owner." }, { status: 400 });
       }
 
-      const people = await loadTripPeople(tx, id);
-      const { participants, creatorName } = people;
-      const reply = (owned: { ownerId: string | null }) => {
-        const members: TripMembers = {
-          participants,
-          creatorName,
-          ...ownerFieldOf(owned),
-        };
-        return Response.json(members, { status: 200 });
-      };
+      const people = await loadTripPeople(tx, trip);
+      const reply = (owned: typeof trip) =>
+        Response.json(toTripMembers(people, owned), { status: 200 });
 
       // Already as asked: a request sent again after a lost reply.
       if (isOwner(newOwner, trip)) return reply(trip);

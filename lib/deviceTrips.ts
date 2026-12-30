@@ -5,11 +5,13 @@ import {
   getJoinedTrips,
   getSharedTripLink,
   getTrip,
+  removeSharedTripLink,
   saveCreatedTrips,
   saveSharedTripLink,
   type SaveResult,
 } from "@/lib/storage";
 import { getSwitcherEntries, type SwitcherEntry } from "@/lib/tripSwitcher";
+import type { TripExit } from "@/lib/tripErrors";
 import type {
   CreatedTrip,
   SharedTripLink,
@@ -76,8 +78,10 @@ export function updateCreatorAccess(
   );
 }
 
-// Never touches the old single link.
-export function forgetCreatedTrip(tripId: string): void {
+// The old single link goes only when the server has said the creator was
+// removed; a deleted trip keeps it.
+export function forgetCreatorAccess(tripId: string, reason: TripExit): void {
+  if (reason === "removed") removeSharedTripLink(tripId);
   saveCreatedTrips(
     getCreatedTrips().filter((entry) => entry.tripId !== tripId)
   );

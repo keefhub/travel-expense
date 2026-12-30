@@ -1,7 +1,8 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, Trip } from "@prisma/client";
 import { db } from "@/lib/db";
 import { cleanName, NAME_REQUIRED } from "@/lib/names";
 import { readBody } from "@/lib/requestBody";
+import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
@@ -28,6 +29,42 @@ async function saveCreatorName(
       },
     });
   }
+}
+
+// Who a removal addresses, by actor id, or null when nobody on the trip. The
+// creator's record only holds a name, so its own id addresses nobody.
+async function findTarget(
+  tx: Prisma.TransactionClient,
+  trip: Trip,
+  participantId: string
+) {
+  if (participantId === TRIP_CREATOR_ID) {
+    return trip.founderLeft ? null : { id: TRIP_CREATOR_ID };
+  }
+  const row = await tx.participant.findUnique({
+    where: { id: participantId },
+  });
+  return !row || row.tripId !== trip.id || row.isCreator ? null : row;
+}
+
+// The creator's record stays, so what they are on can still name them.
+async function removeCreator(tx: Prisma.TransactionClient, tripId: string) {
+  await tx.trip.update({
+    where: { id: tripId },
+    data: { founderLeft: true },
+  });
+}
+
+// Remembered in the same transaction, so what they are on can name them.
+async function removeParticipant(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  { id, name }: { id: string; name: string }
+) {
+  await tx.formerMember.create({
+    data: { participantId: id, tripId, name },
+  });
+  await tx.participant.delete({ where: { id } });
 }
 
 export async function PATCH(
@@ -89,12 +126,8 @@ export async function DELETE(
       const access = await requireTripMember(tx, request, id);
       if (!access.ok) return access.response;
 
-      const target = await tx.participant.findUnique({
-        where: { id: participantId },
-      });
-
-      // The creator's record only holds a name; it is not a member to remove.
-      if (!target || target.tripId !== id || target.isCreator) {
+      const target = await findTarget(tx, access.trip, participantId);
+      if (target === null) {
         return Response.json({ error: "Participant not found." }, { status: 404 });
       }
 
@@ -105,11 +138,11 @@ export async function DELETE(
       }
       if (isOwner(target.id, access.trip)) return refuse("owner-stays");
 
-      // Remembered in the same transaction, so what they are on can name them.
-      await tx.formerMember.create({
-        data: { participantId: target.id, tripId: id, name: target.name },
-      });
-      await tx.participant.delete({ where: { id: participantId } });
+      if ("name" in target) {
+        await removeParticipant(tx, id, target);
+      } else {
+        await removeCreator(tx, id);
+      }
 
       return Response.json({ ok: true }, { status: 200 });
     });

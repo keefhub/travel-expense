@@ -19,7 +19,8 @@ export type TripErrorCode =
   | "not-your-settlement"
   | "owner-only"
   | "owner-stays"
-  | "new-owner-left";
+  | "new-owner-left"
+  | "creator-left";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -134,6 +135,12 @@ export const TRIP_ERRORS: Record<
     error: "The people on this trip have changed. Nothing was saved.",
     message: "The people on this trip have changed. Nothing was saved.",
     leaves: null,
+  },
+  "creator-left": {
+    status: 403,
+    error: "Not authorized.",
+    message: "You have been removed from this trip.",
+    leaves: "removed",
   },
 };
 

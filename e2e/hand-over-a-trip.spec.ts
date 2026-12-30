@@ -11,7 +11,10 @@ import {
   handOver,
   join,
   joinedEntry,
+  linkOf,
+  openEditor,
   removeMember,
+  saveChanges,
   seedDevice,
   type CreatedSharedTrip,
   type Participant,
@@ -24,6 +27,12 @@ const NOT_A_MEMBER = { error: "Not authorized.", code: "not-a-member" };
 const OWNER_STAYS = {
   error: "The trip owner cannot leave. Make someone else the owner first.",
   code: "owner-stays",
+};
+const CREATOR_LEFT = { error: "Not authorized.", code: "creator-left" };
+const MEMBERS_CHANGED = {
+  error:
+    "The people on this trip have changed. Nothing was saved. Check the split and save again.",
+  code: "members-changed",
 };
 const NEW_OWNER_LEFT = {
   error: "The people on this trip have changed. Nothing was saved.",
@@ -388,4 +397,148 @@ test("E2E-20: the former owner saving from an open edit screen is refused", asyn
     STORAGE_KEYS.createdTrips
   );
   expect(created.map((entry) => entry.tripId)).toContain(trip.id);
+});
+
+/** 900 JPY that Ana paid, owed 300 each by Ana, Ben and Chloe. */
+const anaPaid900 = ({ ben, chloe }: Trip) => ({
+  amount: 900,
+  currency: "JPY",
+  category: "Food",
+  date: "2026-10-02",
+  paymentMethod: "Cash",
+  location: "Tokyo",
+  payerParticipantId: null,
+  shares: [null, ben.participantId, chloe.participantId].map((participantId) => ({
+    participantId,
+    amount: 300,
+  })),
+});
+
+/** F, handed to Ben, with Ana's 900 JPY expense on it. */
+async function createHandedWithExpense(
+  request: APIRequestContext
+): Promise<Trip & { expenseId: string }> {
+  const f = await createF(request);
+  await handOver(request, f.trip, f.ben);
+  const added = await call(request, f.trip, "POST", "/expenses", asCreator(f.trip), anaPaid900(f));
+  expect(added.status).toBe(201);
+  return { ...f, expenseId: (added.body as { expense: { id: string } }).expense.id };
+}
+
+test("E2E-08: the former owner who leaves is shut out and their records keep their name", async ({
+  request,
+}) => {
+  const handed = await createHandedWithExpense(request);
+  const { trip, ben } = handed;
+  const before = await read(request, trip, "/balances", asMember(ben));
+  const creatorPath = `/participants/${CREATOR}`;
+
+  const left = await call(request, trip, "DELETE", creatorPath, asCreator(trip));
+  expect(left.status).toBe(200);
+
+  const refused = { status: 403, body: CREATOR_LEFT };
+  expect(await call(request, trip, "GET", "", asCreator(trip))).toEqual(refused);
+  expect(
+    await call(request, trip, "POST", "/expenses", asCreator(trip), anaPaid900(handed))
+  ).toEqual(refused);
+
+  const participants = await read(request, trip, "/participants", asMember(ben));
+  expect(participants.creatorLeft).toBe(true);
+  const { expenses } = await read(request, trip, "/expenses", asMember(ben));
+  expect(expenses).toHaveLength(1);
+  expect(expenses).toMatchObject([{ payerName: "Ana" }]);
+  const after = await read(request, trip, "/balances", asMember(ben));
+  expect(after.balances).toEqual(before.balances);
+
+  const again = await call(request, trip, "DELETE", creatorPath, asMember(ben));
+  expect(again).toEqual({ status: 404, body: { error: "Participant not found." } });
+});
+
+test("E2E-09: the removed founder's device is told so and forgets only that trip", async ({
+  page,
+  request,
+}) => {
+  const { trip, ben } = await createF(request);
+  await handOver(request, trip, ben);
+  const other = await createTrip(request);
+  await seedDevice(page, {
+    sharedTripLink: linkOf(trip),
+    createdTrips: [createdEntry(trip), createdEntry(other)],
+  });
+
+  const removed = await call(request, trip, "DELETE", `/participants/${CREATOR}`, asMember(ben));
+  expect(removed.status).toBe(200);
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  await expect(
+    page.getByRole("alert").filter({ hasText: "You have been removed from this trip." })
+  ).toBeVisible({ timeout: 30_000 });
+  const stored = () =>
+    page.evaluate(
+      ([linkKey, createdKey]) => ({
+        link: window.localStorage.getItem(linkKey),
+        created: (
+          JSON.parse(window.localStorage.getItem(createdKey) ?? "[]") as { tripId: string }[]
+        ).map((entry) => entry.tripId),
+      }),
+      [STORAGE_KEYS.sharedTripLink, STORAGE_KEYS.createdTrips] as const
+    );
+  await expect.poll(stored).toEqual({ link: null, created: [other.id] });
+});
+
+test("E2E-10: a founder who left is offered nowhere and keeps their payment and share", async ({
+  page,
+  request,
+}) => {
+  const { trip, ben, expenseId } = await createHandedWithExpense(request);
+  const left = await call(request, trip, "DELETE", `/participants/${CREATOR}`, asCreator(trip));
+  expect(left.status).toBe(200);
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, ben, "Ben")] });
+
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+  const payer = page.getByLabel("Payer");
+  await expect(payer.locator("option")).toHaveText(["Ben", "Chloe"], { timeout: 30_000 });
+  await expect(page.getByRole("checkbox", { name: "Chloe", exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Ana/ })).toHaveCount(0);
+
+  await openEditor(page, trip, expenseId);
+  await expect(page.getByLabel("Payer").locator("option:checked")).toHaveText(
+    "Ana (left the trip)"
+  );
+  await page.getByLabel("Location").fill("Kyoto");
+  await saveChanges(page);
+
+  await expect(page.getByRole("listitem").filter({ hasText: /^Ana\s*300$/ })).toHaveCount(1);
+  const { expenses } = await read(request, trip, "/expenses", asMember(ben));
+  expect(expenses).toMatchObject([{ location: "Kyoto", payerName: "Ana", amount: 900 }]);
+  const [saved] = expenses as { shares: unknown[] }[];
+  expect(saved.shares).toContainEqual({ participantId: null, name: "Ana", amount: 300 });
+
+  const nullShare = await call(request, trip, "POST", "/expenses", asMember(ben), {
+    amount: 300,
+    currency: "JPY",
+    category: "Food",
+    date: "2026-10-02",
+    paymentMethod: "Cash",
+    location: "Tokyo",
+    payerParticipantId: ben.participantId,
+    shares: [{ participantId: null, amount: 300 }],
+  });
+  expect(nullShare).toEqual({ status: 409, body: MEMBERS_CHANGED });
+});
+
+test("E2E-11: the founder who still owns the trip cannot leave or be removed", async ({
+  request,
+}) => {
+  const { trip, ben } = await createF(request);
+  const creatorPath = `/participants/${CREATOR}`;
+
+  expect({
+    byAna: await call(request, trip, "DELETE", creatorPath, asCreator(trip)),
+    byBen: await call(request, trip, "DELETE", creatorPath, asMember(ben)),
+  }).toEqual({
+    byAna: { status: 409, body: OWNER_STAYS },
+    byBen: { status: 403, body: OWNER_ONLY },
+  });
+  await read(request, trip, "");
 });

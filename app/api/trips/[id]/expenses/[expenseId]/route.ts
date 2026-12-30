@@ -9,7 +9,6 @@ import {
 } from "@/lib/expenseInput";
 import {
   findExpense,
-  isDepartedShare,
   toExpenseInput,
   toSharedExpense,
   updateExpense,
@@ -39,7 +38,7 @@ export async function GET(
     const found = await findExpense(db, id, expenseId);
     if (found.status !== "live") return refuse("expense-not-found");
 
-    const people = await loadTripPeople(db, id);
+    const people = await loadTripPeople(db, access.trip);
 
     return Response.json(
       { expense: toSharedExpense(found.expense, people) },
@@ -61,10 +60,12 @@ function refusalOf(
   people: TripPeople,
   sendsShares: boolean
 ): Response | null {
-  const departed = row.shares.filter(isDepartedShare).map((s) => ({
-    participantId: s.participantIdSnapshot!,
-    amount: s.amount,
-  }));
+  const departed = row.shares
+    .filter((s) => people.isDeparted(s.participantIdSnapshot))
+    .map((s) => ({
+      participantId: s.participantIdSnapshot,
+      amount: s.amount,
+    }));
   // Two departed rows for one person (a past double save) cannot be carried by a
   // split that names each person once, so the split cannot be changed.
   const departedPeople = new Set(departed.map((s) => s.participantId));
@@ -74,7 +75,10 @@ function refusalOf(
   const split = checkSplitChange(
     departed,
     next,
-    people.participants.map((p) => p.id),
+    [
+      ...(people.isCurrent(null) ? [null] : []),
+      ...people.participants.map((p) => p.id),
+    ],
     stored.payers
   );
   if (!split.ok) return refuse(split.reason);
@@ -83,7 +87,7 @@ function refusalOf(
     shares: departed,
     payers: fixedPayersOf(
       stored.payers,
-      (p) => !people.isCurrent(p.participantId)
+      (p) => people.isDeparted(p.participantId)
     ),
   });
   if (money.ok) return null;
@@ -127,7 +131,7 @@ export async function PATCH(
         return invalidExpense();
       }
 
-      const people = await loadTripPeople(tx, id);
+      const people = await loadTripPeople(tx, access.trip);
 
       // A page that sends no `payers` for several would drop all but one.
       if (body.payers === undefined && stored.payers.length > 1) {
