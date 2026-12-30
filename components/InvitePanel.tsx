@@ -5,9 +5,11 @@ import ShareLinkPanel from "@/components/ShareLinkPanel";
 import { useNewestRead } from "@/hooks/useSharedTrip";
 import {
   buildShareUrl,
+  canShareInvite,
   copyInviteLink,
   fetchInvite,
   replaceInvite,
+  shareInvite,
   type InviteViewer,
 } from "@/lib/invite";
 import type { TripFailure } from "@/lib/tripApi";
@@ -17,26 +19,50 @@ type InviteState =
   | { status: "failed" }
   | { status: "ready"; shareToken: string };
 
-// The invite as last read, and the two things a person can do about it.
+const SHARE_MENU_FAILED_MESSAGE =
+  "Could not open the share menu. Copy the link instead.";
+
+// The invite as last read, and what a person can do about it.
 function useInvite(
   viewer: InviteViewer,
   onReplaced: (shareToken: string) => void,
   reportFailure?: (failure: TripFailure) => boolean
 ) {
   const [invite, setInvite] = useState<InviteState>({ status: "loading" });
+  // Shows what a read answered. The token, or null when it failed.
+  const settle = useCallback(
+    (result: Awaited<ReturnType<typeof fetchInvite>>): string | null => {
+      if (result.ok) {
+        const { shareToken } = result.data;
+        setInvite({ status: "ready", shareToken });
+        return shareToken;
+      }
+      if (!reportFailure?.(result.failure)) setInvite({ status: "failed" });
+      return null;
+    },
+    [reportFailure]
+  );
   const read = useCallback(
     async (isNewest: () => boolean) => {
       const result = await fetchInvite(viewer);
-      if (!isNewest()) return;
-      if (result.ok) {
-        setInvite({ status: "ready", shareToken: result.data.shareToken });
-      } else if (!reportFailure?.(result.failure)) {
-        setInvite({ status: "failed" });
-      }
+      if (isNewest()) settle(result);
     },
-    [viewer, reportFailure]
+    [viewer, settle]
   );
   const { reload, overtake } = useNewestRead(read);
+
+  // Reads again before a use. An older read still waiting is ignored.
+  async function check(): Promise<string | null> {
+    overtake();
+    return settle(await fetchInvite(viewer));
+  }
+
+  async function share(): Promise<string | null> {
+    const shareToken = await check();
+    if (shareToken === null) return null;
+    const outcome = await shareInvite(shareToken);
+    return outcome === "failed" ? SHARE_MENU_FAILED_MESSAGE : null;
+  }
 
   async function replace(): Promise<string | null> {
     const result = await replaceInvite(viewer);
@@ -56,10 +82,11 @@ function useInvite(
     reload();
   }
 
-  return { invite, replace, retry };
+  return { invite, check, share, replace, retry };
 }
 
-// The current invite link of a shared trip. Only the owner can replace it.
+// The current invite link of a shared trip, checked again before each use. Only
+// the owner can replace it.
 export default function InvitePanel({
   viewer,
   isOwner,
@@ -71,18 +98,18 @@ export default function InvitePanel({
   onReplaced: (shareToken: string) => void;
   reportFailure?: (failure: TripFailure) => boolean;
 }) {
-  const { invite, replace, retry } = useInvite(
+  const { invite, check, share, replace, retry } = useInvite(
     viewer,
     onReplaced,
     reportFailure
   );
 
   if (invite.status === "ready") {
-    const { shareToken } = invite;
     return (
       <ShareLinkPanel
-        url={buildShareUrl(shareToken)}
-        onCopy={() => copyInviteLink(shareToken)}
+        url={buildShareUrl(invite.shareToken)}
+        onCopy={() => copyInviteLink(check())}
+        onShare={canShareInvite() ? share : undefined}
         onReplace={isOwner ? replace : undefined}
       />
     );

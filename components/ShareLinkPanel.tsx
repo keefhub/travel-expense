@@ -3,42 +3,46 @@
 import { useState } from "react";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
-// The share link of a trip. `onCopy` and `onReplace` answer the sentence to show
-// when they fail; without `onReplace` the link cannot be replaced.
-export default function ShareLinkPanel({
-  url,
-  onCopy,
-  onReplace,
-}: {
-  url: string;
-  onCopy: () => Promise<string | null>;
-  onReplace?: () => Promise<string | null>;
-}) {
+type LinkAction = () => Promise<string | null>;
+
+// Runs one action at a time and shows what it answered.
+function useLinkActions() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const { pending, run } = useSubmitOnce();
 
-  function handleReplace(replace: () => Promise<string | null>) {
+  // `action` is called inside the press: a copy depends on it.
+  function act(action: LinkAction, isCopy = false) {
     run(async () => {
       setError(null);
-      const problem = await replace();
-      if (problem === null) {
-        setCopied(false);
-      } else {
+      setCopied(false);
+      const problem = await action();
+      if (problem !== null) {
         setError(problem);
+      } else if (isCopy) {
+        setCopied(true);
       }
       return "again" as const;
     });
   }
 
-  async function handleCopy() {
-    const problem = await onCopy();
-    if (problem === null) {
-      setCopied(true);
-    } else {
-      setError(problem);
-    }
-  }
+  return { error, copied, pending, act };
+}
+
+// The share link of a trip. Each action answers the sentence to show when it
+// fails; without `onShare` or `onReplace` that action is not offered.
+export default function ShareLinkPanel({
+  url,
+  onCopy,
+  onShare,
+  onReplace,
+}: {
+  url: string;
+  onCopy: LinkAction;
+  onShare?: LinkAction;
+  onReplace?: LinkAction;
+}) {
+  const { error, copied, pending, act } = useLinkActions();
 
   return (
     <div className="flex flex-col gap-4">
@@ -60,11 +64,21 @@ export default function ShareLinkPanel({
       )}
 
       <div className="flex flex-wrap gap-2">
+        {onShare && (
+          <button
+            type="button"
+            className="btn-primary flex-1"
+            disabled={pending}
+            onClick={() => act(onShare)}
+          >
+            Share invite
+          </button>
+        )}
         <button
           type="button"
-          className="btn-primary flex-1"
+          className={`${onShare ? "btn-secondary" : "btn-primary"} flex-1`}
           disabled={pending}
-          onClick={handleCopy}
+          onClick={() => act(onCopy, true)}
         >
           Copy link
         </button>
@@ -73,7 +87,7 @@ export default function ShareLinkPanel({
             type="button"
             className="btn-text min-h-12"
             disabled={pending}
-            onClick={() => handleReplace(onReplace)}
+            onClick={() => act(onReplace)}
           >
             Generate new link
           </button>

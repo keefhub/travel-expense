@@ -69,17 +69,13 @@ export default function SharedTripView({ token }: { token: string }) {
           <ExportExpenses viewer={viewer} reportFailure={reportFailure} />
         }
         sharePanel={
-          owns && (
-            <InvitePanel
-              viewer={viewer}
-              isOwner
-              // The page's address holds the old token.
-              onReplaced={(shareToken) =>
-                router.replace(`/trips/${shareToken}`)
-              }
-              reportFailure={reportFailure}
-            />
-          )
+          <InvitePanel
+            viewer={viewer}
+            isOwner={owns}
+            // The page's address holds the old token.
+            onReplaced={(shareToken) => router.replace(`/trips/${shareToken}`)}
+            reportFailure={reportFailure}
+          />
         }
         deleteTrip={
           owns && (

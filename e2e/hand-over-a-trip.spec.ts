@@ -792,7 +792,7 @@ const joinPath = (shareToken: string) => new RegExp(`/join/${shareToken}$`);
 const storedJoinedTokens = async (page: Page) =>
   (await storedJoined(page)).map((entry) => entry.shareToken);
 
-test("E2E-19: the invite and the owner's screens follow the new owner", async ({
+test("E2E-19: the owner's actions follow the new owner and the former owner keeps only the invite", async ({
   page,
   request,
   browser,
@@ -836,9 +836,9 @@ test("E2E-19: the invite and the owner's screens follow the new owner", async ({
     });
     await anaPage.goto(`/trips/${current}`);
     await expect(tripLink(anaPage, "View participants")).toBeVisible({ timeout: 30_000 });
-    await expect(anaPage.getByRole("heading", { name: "Share link", exact: true })).toHaveCount(0);
-    await expect(inviteLink(anaPage)).toHaveCount(0);
-    await expect(button(anaPage, "Copy link")).toHaveCount(0);
+    await expect(anaPage.getByRole("heading", { name: "Share link", exact: true })).toBeVisible();
+    await expect(inviteLink(anaPage)).toHaveText(joinPath(next));
+    await expect(button(anaPage, "Copy link")).toBeVisible();
     await expect(button(anaPage, "Generate new link")).toHaveCount(0);
     await expect(tripLink(anaPage, "Edit trip details")).toHaveCount(0);
 

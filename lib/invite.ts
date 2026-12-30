@@ -80,14 +80,51 @@ export async function replaceInvite(
   return { ok: true, shareToken };
 }
 
-// Null once copied, else the sentence to show.
+const COPY_FAILED_MESSAGE =
+  "Could not copy the link. Copy it manually instead.";
+
+// Null once copied, or when the pending token turns out null; else the sentence
+// to show. Nothing is awaited before the clipboard call: some phone browsers
+// refuse a copy made after a network wait.
 export async function copyInviteLink(
-  shareToken: string
+  shareToken: string | Promise<string | null>
 ): Promise<string | null> {
+  const pending = Promise.resolve(shareToken);
   try {
-    await navigator.clipboard.writeText(buildShareUrl(shareToken));
+    if (typeof ClipboardItem === "undefined") {
+      const token = await pending;
+      if (token === null) return null;
+      await navigator.clipboard.writeText(buildShareUrl(token));
+    } else {
+      const text = pending.then((token) => {
+        if (token === null) throw new Error("No link to copy");
+        return new Blob([buildShareUrl(token)], { type: "text/plain" });
+      });
+      // The clipboard may refuse without ever reading it.
+      text.catch(() => {});
+      await navigator.clipboard.write([
+        new ClipboardItem({ "text/plain": text }),
+      ]);
+    }
     return null;
   } catch {
-    return "Could not copy the link. Copy it manually instead.";
+    return (await pending) === null ? null : COPY_FAILED_MESSAGE;
+  }
+}
+
+export function canShareInvite(): boolean {
+  return typeof navigator.share === "function";
+}
+
+// Hands the join address, and nothing else, to the phone's share menu.
+export async function shareInvite(
+  shareToken: string
+): Promise<"shared" | "closed" | "failed"> {
+  try {
+    await navigator.share({ url: buildShareUrl(shareToken) });
+    return "shared";
+  } catch (error) {
+    const closed = error instanceof DOMException && error.name === "AbortError";
+    return closed ? "closed" : "failed";
   }
 }
