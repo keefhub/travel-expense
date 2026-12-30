@@ -56,6 +56,14 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T00:41:22.159Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 12/7245/260429/92713 | 49.1s |
 | 2026-12-30T00:41:22.341Z | commit | 4 | - | 1 | committed | - | - | - |
 | 2026-12-30T00:41:55.916Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-30T00:43:18.912Z | dispatch | - | feature-review | 5 | fail | claude-sonnet-5-6 | 16/12545/858195/172715 | 82.0s |
+| 2026-12-30T00:43:18.914Z | completion | 4 | - | - | review-fix | - | - | - |
+| 2026-12-30T00:52:11.949Z | dispatch | 4 | fix | 2 | done | claude-sonnet-5-6 | 10/3045/212586/42818 | 532.1s |
+| 2026-12-30T01:00:53.655Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-30T01:01:28.791Z | dispatch | 4 | risk-review | 2 | pass | claude-sonnet-5-6 | 12/5014/212080/63055 | 34.3s |
+| 2026-12-30T01:01:28.964Z | commit | 4 | - | 2 | committed | - | - | - |
+| 2026-12-30T01:03:55.921Z | dispatch | - | feature-review | 6 | pass | claude-sonnet-5-6 | 20/16159/1339481/199157 | 107.5s |
+| 2026-12-30T01:03:55.926Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -64,7 +72,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 2 | committed |
 | 2 | 2 | committed |
 | 3 | 2 | committed |
-| 4 | 1 | committed |
+| 4 | 2 | committed |
 
 ## Decisions and deviations
 
@@ -103,15 +111,20 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Decision (implement a1): [auto] Because `ConfirmPanel` is reused unchanged, an open undo confirmation shows its pending state while a settlement is being sent.
 - Deviation (implement a1): `e2e/shared-money-thermos-r2.spec.ts` was already in the working tree, untracked, when this Step started, so it was run as it stood and not edited.
 - Deviation (implement a1): Three changed functions are slightly over 60 lines: `useSettlement` (64), the `SettlementHistory` component (63) and `useExpenseDraft` (62).
+- Decision (fix a2): [auto] `handleUndone` closes the "Settle" dialog instead of re-seeding it from the new balances, so the user reopens it on the current line and anything typed in it is discarded.
+- Deviation (fix a2): As the finding asked, I added one assertion to the Step 4 test "the Settle dialog cannot send a payment while an undo is being sent": the dialog is hidden after the held undo is released. No existing title or assertion changed.
+- Deviation (fix a2): The note about `useSettlement`, `SettlementHistory` and `useExpenseDraft` being slightly over 60 lines is left as it is, because the review read them as within "about 60".
+- Deviation (fix a2): The note that an open undo confirmation reads "Working..." and disables "Cancel" while a payment is being sent is left as it is.
+- Deviation (fix a2): The note about the unused `CREATOR` constant in `e2e/undo-a-settlement.spec.ts` is left as it is, because Step 4 allows no other change under `e2e/`; it is the one lint warning.
 
 ## Totals
 
-- Events: 50
-- Wall time: 15h 9m 1s (first to last event)
+- Events: 58
+- Wall time: 15h 31m 1s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 484 | 324133 | 17657199 | 2599006 |
+| claude-sonnet-5-6 | 542 | 360896 | 20279541 | 3076751 |
 
 ## Completion
 
