@@ -829,7 +829,9 @@ test("E2E-19: the invite and the owner's screens follow the new owner", async ({
   const context = await browser.newContext();
   try {
     const anaPage = await context.newPage();
+    // The solo trip keeps home on `/`: without one, home forwards to the held trip at once.
     await seedDevice(anaPage, {
+      trip: SOLO_TRIP,
       createdTrips: [createdEntry({ ...trip, shareToken: current })],
     });
     await anaPage.goto(`/trips/${current}`);
