@@ -17,6 +17,20 @@ export function getExpenseTotalsByCurrency(
     .sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
+// The one rule for a usable rate: what an amount in `currency` is multiplied by
+// to be in the trip currency, or null when there is nothing to convert it with.
+export function usableRate(
+  rates: { currency: string; rate: number | null }[],
+  currency: string,
+  tripCurrency: string
+): number | null {
+  if (currency === tripCurrency) return 1;
+  const rate = rates.find((r) => r.currency === currency)?.rate;
+  return typeof rate === "number" && Number.isFinite(rate) && rate > 0
+    ? rate
+    : null;
+}
+
 export function validateExchangeRateInput(
   currency: string,
   rateInput: string,

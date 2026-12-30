@@ -11,6 +11,7 @@ import {
   formatMoney,
   isWholeUnitCurrency,
 } from "@/lib/money";
+import { usableRate } from "@/lib/currency";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import {
   REPLY_TIMEOUT_MS,
@@ -220,14 +221,9 @@ export function getTripBalances(
   rates: Pick<SharedExchangeRate, "currency" | "rate">[],
   settlements: BalanceSettlementInput[] = []
 ): TripBalancesResult {
-  const usedCurrencies = Array.from(
-    new Set(expenses.map((e) => e.currency).filter((c) => c !== tripCurrency))
-  );
+  const usedCurrencies = Array.from(new Set(expenses.map((e) => e.currency)));
   const missingCurrencies = usedCurrencies
-    .filter(
-      (c) =>
-        !rates.some((r) => r.currency === c && Number.isFinite(r.rate) && r.rate > 0)
-    )
+    .filter((c) => usableRate(rates, c, tripCurrency) === null)
     .sort();
 
   if (missingCurrencies.length > 0) {
@@ -243,10 +239,8 @@ export function getTripBalances(
   }
 
   for (const expense of expenses) {
-    const rate =
-      expense.currency === tripCurrency
-        ? 1
-        : rates.find((r) => r.currency === expense.currency)!.rate;
+    // Not null: every missing currency returned above.
+    const rate = usableRate(rates, expense.currency, tripCurrency)!;
     const wholeUnits = expense.wholeUnits && isWholeUnitCurrency(tripCurrency);
     const convert = wholeUnits ? convertInWholeUnits : convertExpense;
     const { creditCents, shareCents } = convert(expense, rate);

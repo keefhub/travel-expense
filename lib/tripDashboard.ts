@@ -1,7 +1,9 @@
-// The figures of a shared trip's dashboard, and the one statement of how its
-// expenses are converted and when a figure is incomplete. Pure.
+// The figures of a shared trip's dashboard. An expense without a usable rate is
+// left out and its currency reported as missing; lib/currency.ts's usableRate
+// decides whether a rate is usable. Pure.
 import {
   getExpenseTotalsByCurrency,
+  usableRate,
   type CategoryTotal,
   type CurrencyTotal,
 } from "@/lib/currency";
@@ -35,11 +37,8 @@ export function tripFigures(
   let totalUnits = 0;
 
   for (const expense of expenses) {
-    const rate =
-      expense.currency === trip.currency
-        ? 1
-        : rates.find((r) => r.currency === expense.currency)?.rate;
-    if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
+    const rate = usableRate(rates, expense.currency, trip.currency);
+    if (rate === null) {
       missing.add(expense.currency);
       continue;
     }
