@@ -1,5 +1,4 @@
-import type { Trip, ExchangeRate, SharedTripSummary } from "@/lib/types";
-import type { SaveResult } from "@/lib/storage";
+import type { Trip, SharedTripSummary } from "@/lib/types";
 import { getCurrencyForCountry, isSupportedCountry } from "@/lib/countries";
 
 export interface TripFormValues {
@@ -96,28 +95,6 @@ export function summaryOf(trip: SharedTripSummary): SharedTripSummary {
   return { id, destinationCountry, currency, startDate, endDate };
 }
 
-export type SubmitTripResult =
-  | { status: "invalid"; errors: TripValidationResult["errors"] }
-  | { status: "saved"; trip: Trip }
-  | { status: "storage-error"; error: string };
-
-function buildAndSaveTrip(
-  values: TripFormValues,
-  deps: {
-    getCurrencyForCountry: (country: string) => string | null;
-    saveTrip: (trip: Trip) => SaveResult;
-  }
-): SubmitTripResult {
-  const trip = tripFromForm(values, deps.getCurrencyForCountry);
-
-  const result = deps.saveTrip(trip);
-  if (!result.ok) {
-    return { status: "storage-error", error: result.error };
-  }
-
-  return { status: "saved", trip };
-}
-
 export type CurrencyChange = { from: string; to: string };
 
 // The change still to be agreed to before a save from one currency to another,
@@ -131,42 +108,4 @@ export function currencyChangeToConfirm(
     return null;
   }
   return { from, to };
-}
-
-export type SubmitTripEditResult =
-  | SubmitTripResult
-  | ({ status: "needs-currency-confirmation" } & CurrencyChange);
-
-// `confirmed` is the pair of currencies the traveller agreed to, or null. The
-// rates are cleared before the trip is written, so a half-failed save can lose
-// rates but never pairs an old rate or budget with the new currency.
-export function submitTripEdit(
-  values: TripFormValues,
-  confirmed: CurrencyChange | null,
-  deps: {
-    getSavedTrip: () => Trip;
-    getCurrencyForCountry: (country: string) => string | null;
-    saveTrip: (trip: Trip) => SaveResult;
-    saveExchangeRates: (rates: ExchangeRate[]) => SaveResult;
-  }
-): SubmitTripEditResult {
-  const { errors } = validateTripForm(values);
-  if (Object.keys(errors).length > 0) {
-    return { status: "invalid", errors };
-  }
-
-  const from = deps.getSavedTrip().currency;
-  const to = deps.getCurrencyForCountry(values.destinationCountry) ?? "";
-  const unconfirmed = currencyChangeToConfirm(from, to, confirmed);
-  if (unconfirmed !== null) {
-    return { status: "needs-currency-confirmation", ...unconfirmed };
-  }
-  if (from !== to) {
-    const clearedRates = deps.saveExchangeRates([]);
-    if (!clearedRates.ok) {
-      return { status: "storage-error", error: clearedRates.error };
-    }
-  }
-
-  return buildAndSaveTrip(values, deps);
 }

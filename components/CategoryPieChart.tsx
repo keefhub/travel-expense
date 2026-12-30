@@ -11,13 +11,13 @@ function getCategoryColor(index: number, total: number): string {
   return `light-dark(hsl(173 50% ${24 + step * 42}%), hsl(173 42% ${38 + step * 44}%))`;
 }
 
-// `amountText` is listed under the name. Entries that have it stay listed,
-// with no ring, when the amounts add to zero.
-export type CategoryEntry = CategoryTotal & { amountText?: string };
+// `amountText` is listed under the name. Entries stay listed, with no ring,
+// when the amounts add to zero.
+export type CategoryEntry = CategoryTotal & { amountText: string };
 
 type Segment = {
   category: string;
-  amountText?: string;
+  amountText: string;
   percent: number;
   start: number;
   end: number;
@@ -29,37 +29,26 @@ type Segment = {
 function CategoryLegend({ segments }: { segments: Segment[] }) {
   return (
     <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
-      {segments.map((s) => {
-        const hasAmount = s.amountText !== undefined;
-        return (
-          <li key={s.category} className="flex items-baseline gap-2 text-sm">
-            <span
-              aria-hidden="true"
-              className="h-2.5 w-2.5 shrink-0 rounded-xs"
-              style={{ backgroundColor: s.color }}
-            />
-            <span
-              className={`flex min-w-0 flex-1 ${hasAmount ? "flex-col" : "justify-between gap-2"}`}
-            >
-              <span className="min-w-0 break-words">
-                {s.category}
-                <span className="sr-only">: </span>
-              </span>
-              <span
-                className={`flex gap-x-2 font-mono ${hasAmount ? "min-w-0 flex-wrap" : "shrink-0"}`}
-              >
-                {hasAmount && (
-                  <>
-                    <span className="min-w-0 break-all">{s.amountText}</span>
-                    <span className="sr-only">, </span>
-                  </>
-                )}
-                <span className="text-(--muted)">{s.percent.toFixed(0)}%</span>
-              </span>
+      {segments.map((s) => (
+        <li key={s.category} className="flex items-baseline gap-2 text-sm">
+          <span
+            aria-hidden="true"
+            className="h-2.5 w-2.5 shrink-0 rounded-xs"
+            style={{ backgroundColor: s.color }}
+          />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="min-w-0 break-words">
+              {s.category}
+              <span className="sr-only">: </span>
             </span>
-          </li>
-        );
-      })}
+            <span className="flex min-w-0 flex-wrap gap-x-2 font-mono">
+              <span className="min-w-0 break-all">{s.amountText}</span>
+              <span className="sr-only">, </span>
+              <span className="text-(--muted)">{s.percent.toFixed(0)}%</span>
+            </span>
+          </span>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -71,7 +60,7 @@ export default function CategoryPieChart({
 }) {
   const total = categoryTotals.reduce((sum, c) => sum + c.amount, 0);
   const hasRing = total > 0;
-  if (!hasRing && !categoryTotals.some((c) => c.amountText !== undefined)) {
+  if (categoryTotals.length === 0) {
     return null;
   }
 

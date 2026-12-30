@@ -60,7 +60,6 @@ function CategoryList({
         showNotice(null);
         return actions.remove(name);
       }}
-      confirmDelete
       notice={notice}
     />
   );

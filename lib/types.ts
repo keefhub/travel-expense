@@ -28,11 +28,6 @@ export interface Expense {
   description?: string;
 }
 
-export interface ExchangeRate {
-  currency: string;
-  rate: number;
-}
-
 export interface SharedTripLink {
   tripId: string;
   shareToken: string;

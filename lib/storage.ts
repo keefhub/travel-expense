@@ -1,8 +1,4 @@
 import type {
-  Trip,
-  Category,
-  Expense,
-  ExchangeRate,
   SharedTripLink,
   CreatedTrip,
   JoinedTrip,
@@ -53,38 +49,6 @@ function safeSetItem(key: string, value: unknown): SaveResult {
   } catch {
     return { ok: false, error: SAVE_ERROR_MESSAGE };
   }
-}
-
-export function getTrip(): Trip | null {
-  return safeGetItem<Trip | null>(STORAGE_KEYS.trip, null);
-}
-
-export function saveTrip(trip: Trip): SaveResult {
-  return safeSetItem(STORAGE_KEYS.trip, trip);
-}
-
-export function getCategories(): Category[] {
-  return safeGetItem<Category[]>(STORAGE_KEYS.categories, []);
-}
-
-export function saveCategories(categories: Category[]): SaveResult {
-  return safeSetItem(STORAGE_KEYS.categories, categories);
-}
-
-export function getExpenses(): Expense[] {
-  return safeGetItem<Expense[]>(STORAGE_KEYS.expenses, []);
-}
-
-export function saveExpenses(expenses: Expense[]): SaveResult {
-  return safeSetItem(STORAGE_KEYS.expenses, expenses);
-}
-
-export function getExchangeRates(): ExchangeRate[] {
-  return safeGetItem<ExchangeRate[]>(STORAGE_KEYS.exchangeRates, []);
-}
-
-export function saveExchangeRates(rates: ExchangeRate[]): SaveResult {
-  return safeSetItem(STORAGE_KEYS.exchangeRates, rates);
 }
 
 export function getSharedTripLink(): SharedTripLink | null {

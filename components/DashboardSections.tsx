@@ -1,7 +1,7 @@
 "use client";
 
-// The sections of a trip dashboard, solo and shared. They take prepared text and
-// marks, not trips.
+// The sections of a trip dashboard. They take prepared text and marks, not
+// trips.
 import { useState } from "react";
 import Link from "next/link";
 import CategoryPieChart, {
@@ -57,31 +57,27 @@ export function BudgetSection({
   budgetText,
   warnings,
 }: {
-  // How much of the budget is gone, 0 to 1, for the bar. Null draws no bar.
-  spentShare: number | null;
+  // How much of the budget is gone, 0 to 1, for the bar.
+  spentShare: number;
   isOverBudget: boolean;
-  remainingText: string | null;
+  remainingText: string;
   budgetText: string;
   warnings: string[];
 }) {
   return (
     <section className="card flex flex-col gap-2">
       <h2 className="section-title">Budget</h2>
-      {spentShare !== null && (
-        <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-(--border)">
-          <div
-            className={`h-full rounded-full ${isOverBudget ? "bg-(--danger)" : "bg-(--accent)"}`}
-            style={{ width: `${spentShare * 100}%` }}
-          />
-        </div>
-      )}
-      {remainingText !== null && (
-        <p
-          className={`font-mono font-semibold break-words ${isOverBudget ? "text-(--danger)" : ""}`}
-        >
-          Remaining: {remainingText}
-        </p>
-      )}
+      <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-(--border)">
+        <div
+          className={`h-full rounded-full ${isOverBudget ? "bg-(--danger)" : "bg-(--accent)"}`}
+          style={{ width: `${spentShare * 100}%` }}
+        />
+      </div>
+      <p
+        className={`font-mono font-semibold break-words ${isOverBudget ? "text-(--danger)" : ""}`}
+      >
+        Remaining: {remainingText}
+      </p>
       {warnings.map((warning) => (
         <p key={warning} role="status" className="text-sm font-medium text-(--warning)">
           {warning}

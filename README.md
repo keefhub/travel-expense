@@ -1,20 +1,21 @@
 # Travel Expense Tracker
 
-A mobile-first travel expense tracker for small groups of friends. Every new trip is shared and
-server-backed (API routes and a Postgres database), and adds to the trips the device holds. A solo
-trip made earlier stays in the browser's `localStorage`. There are no accounts.
+A mobile-first travel expense tracker for small groups of friends. There is one kind of trip, shared
+and server-backed (API routes and a Postgres database), and a new one adds to the trips the device
+holds. Data of an old solo trip left in the browser's `localStorage` can only be downloaded or erased.
+There are no accounts.
 
 ## Features
 
 - Trip setup with country → currency mapping and an optional budget
 - Share a trip by link; split expenses, see balances and settle up
-- Edit a solo trip, or start a new trip without deleting any
+- Edit a trip, or start a new one without deleting any
 - Record expenses in multiple currencies
 - Manual exchange rates
 - Expense categories (defaults + custom)
-- Home dashboard with total spend, budget, and pie chart
+- Trip dashboard with total spend, budget, and pie chart
 - Export expenses to CSV
-- Reset app data
+- Download or erase the data of an old solo trip
 - Mobile-responsive navigation
 
 ## Tech stack

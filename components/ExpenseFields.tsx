@@ -11,8 +11,8 @@ import Field from "@/components/Field";
 const ADD_NEW_CATEGORY = "__add_new_category__";
 
 /**
- * The seven fields of an expense, laid out the same for a solo and a shared trip. Fully
- * controlled. With `onAddCategory`, the category list starts with "+ Add New".
+ * The seven fields of an expense. Fully controlled. The category list starts with
+ * "+ Add New".
  */
 export default function ExpenseFields({
   values,
@@ -27,7 +27,7 @@ export default function ExpenseFields({
   errors: ExpenseValidationResult["errors"];
   dateWarning?: string;
   categoryNames: string[];
-  onAddCategory?: () => void;
+  onAddCategory: () => void;
 }) {
   return (
     <div className="card flex flex-col gap-4">
@@ -70,14 +70,14 @@ export default function ExpenseFields({
             {...control}
             value={values.category}
             onChange={(e) => {
-              if (onAddCategory && e.target.selectedIndex === 0) {
+              if (e.target.selectedIndex === 0) {
                 onAddCategory();
                 return;
               }
               onChange({ ...values, category: e.target.value });
             }}
           >
-            {onAddCategory && <option value={ADD_NEW_CATEGORY}>+ Add New</option>}
+            <option value={ADD_NEW_CATEGORY}>+ Add New</option>
             <option value="">Select a category</option>
             {categoryNames.map((name) => (
               <option key={name} value={name}>

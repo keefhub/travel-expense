@@ -174,8 +174,8 @@ UI, `lib/` data and domain logic, `hooks/` React hooks, `prisma/` the schema and
 
 - A mobile-first travel expense tracker for small groups of friends, on the public internet, with no accounts. A trip has
   a handful of people and at most a few hundred expenses. Do not design for large scale or many tenants.
-- A trip that was never shared (a solo trip) lives only in the browser's local storage. A shared trip lives in Postgres
-  (Neon, connected through Vercel) and is reached through `app/api/`.
+- There is one kind of trip, shared: it lives in Postgres (Neon, connected through Vercel) and is reached through
+  `app/api/`. Data of an old solo trip left in local storage can only be downloaded or erased.
 - There is no sign-in. The creator token and the participant token kept in the browser are the only proof of who someone
   is. Losing one locks that person out for good.
 

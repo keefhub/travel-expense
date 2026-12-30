@@ -12,10 +12,7 @@ type CategoryManagerProps = {
   categories: Category[];
   rename: (from: string, to: string) => SaveOutcome | Promise<SaveOutcome>;
   remove: (name: string) => SaveOutcome | Promise<SaveOutcome>;
-  // Given when the screen adds categories itself: adds the "Add category" button.
-  add?: (name: string) => SaveOutcome | Promise<SaveOutcome>;
-  // Given when a delete is for everyone on a trip: asks before it.
-  confirmDelete?: boolean;
+  add: (name: string) => SaveOutcome | Promise<SaveOutcome>;
   // What the screen has to say above the list.
   notice?: string | null;
 };
@@ -229,7 +226,7 @@ function AddCategory({
   pending,
   onAdded,
 }: {
-  add: NonNullable<CategoryManagerProps["add"]>;
+  add: CategoryManagerProps["add"];
   pending: boolean;
   onAdded: () => void;
 }) {
@@ -263,11 +260,9 @@ function AddCategory({
 function CategoryList({
   categories,
   editing,
-  confirmDelete,
 }: {
   categories: Category[];
   editing: ReturnType<typeof useCategoryEditing>;
-  confirmDelete?: boolean;
 }) {
   const { pending } = editing;
 
@@ -289,9 +284,7 @@ function CategoryList({
             name={name}
             pending={pending}
             onRename={() => editing.startRename(name)}
-            onDelete={() =>
-              confirmDelete ? editing.askDelete(name) : editing.sendDelete(name)
-            }
+            onDelete={() => editing.askDelete(name)}
           />
         )
       )}
@@ -336,7 +329,6 @@ export default function CategoryManager({
   rename,
   remove,
   add,
-  confirmDelete,
   notice,
 }: CategoryManagerProps) {
   const editing = useCategoryEditing({ rename, remove });
@@ -353,28 +345,17 @@ export default function CategoryManager({
           {notice}
         </p>
       )}
-      {!confirmDelete && deleteError && (
-        <p role="alert" className="notice notice-danger">
-          {deleteError}
-        </p>
-      )}
-      <CategoryList
-        categories={categories}
-        editing={editing}
-        confirmDelete={confirmDelete}
-      />
+      <CategoryList categories={categories} editing={editing} />
       {customCategoryCount === 0 && (
         <p className="empty-state">
           No custom categories yet. Add one from the record-expense page.
         </p>
       )}
-      {add && (
-        <AddCategory
-          add={add}
-          pending={pending}
-          onAdded={editing.clearErrors}
-        />
-      )}
+      <AddCategory
+        add={add}
+        pending={pending}
+        onAdded={editing.clearErrors}
+      />
       {deletingName !== null && (
         <DeleteCategoryDialog
           name={deletingName}

@@ -1,12 +1,6 @@
 import type { Trip, SharedTripDetails, SharedTripLink } from "@/lib/types";
 import { getCurrencyForCountry } from "@/lib/countries";
-import {
-  SAVE_ERROR_MESSAGE,
-  getSharedTripLink,
-  getTrip,
-  isStorageAvailable,
-  saveSharedTripLink,
-} from "@/lib/storage";
+import { isStorageAvailable } from "@/lib/storage";
 import { addCreatedTrip } from "@/lib/deviceTrips";
 import {
   currencyChangeToConfirm,
@@ -28,20 +22,8 @@ import {
   type TripResult,
 } from "@/lib/tripApi";
 
-export type ShareLinkResult =
-  | { ok: true; link: SharedTripLink }
-  | { ok: false; error: string };
-
-function storeLink(link: SharedTripLink): ShareLinkResult {
-  const saveResult = saveSharedTripLink(link);
-  if (!saveResult.ok) {
-    return { ok: false, error: saveResult.error };
-  }
-  return { ok: true, link };
-}
-
 // No time limit: giving up invites a duplicate.
-function postTrip(trip: Trip, creatorName?: string) {
+function postTrip(trip: Trip, creatorName: string) {
   return tripRequest<{
     id: string;
     shareToken: string;
@@ -117,45 +99,6 @@ export async function createSharedTrip(
   }
 
   return { status: "saved", access };
-}
-
-// A stored link holds a creator token, so it is never replaced by a new trip.
-export async function generateShareLink(trip: Trip): Promise<ShareLinkResult> {
-  const existing = getSharedTripLink();
-  if (existing) return { ok: true, link: existing };
-
-  // Another tab may have edited the trip since the caller read it.
-  const posted = getTrip() ?? trip;
-
-  const result = await postTrip(posted);
-
-  // Another tab may have stored a link while this request was waiting.
-  const stored = getSharedTripLink();
-  if (stored) return { ok: true, link: stored };
-
-  if (!result.ok) {
-    return { ok: false, error: UNREACHABLE_MESSAGE };
-  }
-
-  // Broken storage would read as "no trip".
-  if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };
-
-  // The trip may have been replaced or removed too: the new link is not its link.
-  const current = getTrip();
-  if (
-    !current ||
-    current.destinationCountry !== posted.destinationCountry ||
-    current.startDate !== posted.startDate ||
-    current.endDate !== posted.endDate
-  ) {
-    return { ok: false, error: UNREACHABLE_MESSAGE };
-  }
-
-  return storeLink({
-    tripId: result.data.id,
-    shareToken: result.data.shareToken,
-    creatorToken: result.data.creatorToken,
-  });
 }
 
 export type SaveTripDetailsResult =

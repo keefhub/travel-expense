@@ -93,7 +93,7 @@ function RateForm({
   disabled,
 }: {
   label: string;
-  hint: string | null | undefined;
+  hint: string | null;
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
@@ -191,22 +191,21 @@ function NoCurrencies() {
   );
 }
 
-// The exchange rate card, for a solo or a shared trip. `currencies` are those a
-// rate can be entered for.
+// The exchange rate card. `currencies` are those a rate can be entered for.
 export default function RateEditor({
   currencies,
   tripCurrency,
   savedRate,
   hint,
   save,
-  disabled = false,
+  disabled,
 }: {
   currencies: string[];
   tripCurrency: string;
   savedRate: (currency: string) => number | null;
-  hint?: (currency: string) => string | null;
+  hint: (currency: string) => string | null;
   save: SaveRate;
-  disabled?: boolean;
+  disabled: boolean;
 }) {
   const [draft, setDraft, draftFor] = useRateDraft(currencies, savedRate);
   const rateSave = useRateSave(save);
@@ -238,7 +237,7 @@ export default function RateEditor({
           />
           <RateForm
             label={`Rate (1 ${currency} = ? ${tripCurrency})`}
-            hint={hint?.(currency)}
+            hint={hint(currency)}
             value={rateInput}
             onChange={(value) => setDraft({ currency, rateInput: value })}
             onSubmit={() => rateSave.submit(currency, rateInput, false)}

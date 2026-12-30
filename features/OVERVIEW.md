@@ -4,9 +4,10 @@
 
 The Travel Expense Tracker is a mobile-first, browser-responsive web application that helps users track expenses during a trip.
 
-Every new trip is a shared trip: it is stored server-side, backed by an API and a database, so the
+There is one kind of trip, shared: it is stored server-side, backed by an API and a database, so the
 friends who join it see the same data. A new trip adds to the trips the device holds and deletes
-none of them. A solo trip made earlier stays in browser local storage, with no backend involved.
+none of them. Data of an old solo trip left in browser local storage can only be downloaded or
+erased.
 
 ---
 
@@ -15,11 +16,10 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - The app is mainly used on mobile.
 - The app must also be responsive on desktop browsers.
 - The app is a web app only, not a Progressive Web App.
-- New trips are stored server-side; a solo trip made earlier stays in browser local storage.
-- The app works offline after it has been loaded, for trips that have not been shared.
+- Trips are stored server-side. Offline use is a non-goal.
+- Data of an old solo trip left on a device is offered on the home screen and on Settings, to download
+  as CSV or erase. Erasing never touches the device's shared trips.
 - A device can hold several trips; a new trip adds to them.
-- A trip becomes server-backed the moment its creator generates a shareable link (feature 16);
-  an unshared trip remains in local storage exclusively.
 - Generating or regenerating a shared trip's link requires connectivity; it is not available offline.
 - Only the trip owner can generate a new link for a shared trip; every member can read the current one and may send it from the phone's share menu, copy it or show it as a QR code.
 - A shared trip has one owner, its creator at first. Only the owner hands the trip to another member, and it
@@ -31,22 +31,22 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - Participant display names are not required to be unique and are limited to 50 characters.
 - A participant who joins via link has no elevated permissions beyond being listed on the trip;
   only the trip owner can edit trip details or replace the share link.
-- A user's set of trips is the union of their own solo trip, shared trips they created, and shared
-  trips they joined; a trip switcher lets them view and switch between all of these, shown only
+- A user's set of trips is the union of the trips they created and the trips they joined; a trip
+  switcher lets them view and switch between all of these, shown only
   when they belong to more than one trip.
 - Only the trip owner can remove other people from a shared trip; anyone else, the creator included, can
   leave voluntarily, but the owner cannot leave without first handing the trip over.
 - Removing or leaving does not rewrite past recorded expenses; they keep the departed
   participant's name, consistent with the deleted-custom-category precedent in §3.
 - Shared-trip expenses support attributing a payer and splitting among participants, either
-  evenly or by exact amount (no percentage splits in v2); solo trips have no payer/split fields.
+  evenly or by exact amount (no percentage splits in v2).
 - Trip balances (who owes whom) are always shown converted into the trip currency and simplified
   to the minimum number of settlements; they are incomplete if any used currency lacks a rate.
 - Either party to a balance can mark it settled (fully or partially) unilaterally; settling
   records that payment happened outside the app and does not move real money.
 - Trip setup appears on first launch.
 - Users can edit trip details after setup.
-- Users can create a new trip at any time; it is shared, and no existing trip is deleted.
+- Users can create a new trip at any time; no existing trip is deleted.
 - Only the trip owner can delete a shared trip. Deleting is permanent, removes it for everyone, and first names any
   unsettled balances.
 - Users select a supported country from a fixed country list.
@@ -78,7 +78,7 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - Expense date defaults to today.
 - Future-dated expenses are allowed.
 - Receipt or photo attachment is not required.
-- After saving an expense, the app shows a success message and redirects to the dashboard.
+- After saving an expense, the app opens the saved expense.
 - If the user has unsaved input on the record expense page, the app warns them before refresh or navigation.
 - Unsaved input is discarded on refresh.
 - Standard browser refresh warning is acceptable.
@@ -91,11 +91,11 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - Export is supported.
 - Every member of a shared trip sees its dashboard on the trip's page and may download every expense as CSV.
 - Import is not supported.
-- Reset app data is supported.
+- An old solo trip can be erased from the device; there is no other reset.
 - Local storage errors should show a user-friendly error message.
 - The app uses a minimal design style.
 - Mobile view should include bottom navigation.
-- Creating a trip via the server-backed setup flow (feature 23 onward) always adds a new trip to
+- Creating a trip via the setup flow (feature 23 onward) always adds a new trip to
   the device's set of trips; it does not replace or remove any existing trip.
 - A trip created via the server-backed setup flow (feature 23) has its creator role and share link
   in place from the moment of creation — there is no "unshared" state for these trips to transition
@@ -115,7 +115,7 @@ The following assumptions are included to complete the feature specification. Th
 6. Payment method is a dropdown with an `Other` option.
 7. Location is a free text field.
 8. Expenses outside the trip date range are allowed, but the app shows a warning.
-9. Exchange rates are managed in a Settings page.
+9. Exchange rates are managed on the trip's rates screen.
 10. Remaining budget is only calculated when all non-trip currencies have exchange rates.
 11. Export format is CSV.
 12. Country selection uses a fixed dropdown list of supported countries.
@@ -124,7 +124,8 @@ The following assumptions are included to complete the feature specification. Th
 
 ## 4. Features
 
-Each feature's Gherkin scenarios live in its own file under `features/`:
+Each feature's Gherkin scenarios live in its own file under `features/`. Scenarios about a solo trip
+(its screens, its storage and resetting it) are history: that mode was removed.
 
 | # | Feature | File |
 |---|---------|------|
