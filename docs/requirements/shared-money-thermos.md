@@ -15,3 +15,14 @@ Coverage was partial: neither reviewer read the whole diff; both worked from the
 | B0 | note | A save or delete with no reply is reported as not done | Wording the spec asks for | note |
 | B1 | note | A deleted expense's page offers only Retry | The bottom bar still leaves | note |
 | Q5-Q10 | note | Smaller simplifications in members, draft, shared-expense, balances and rates code | Not blocking | note |
+
+## Round 2
+
+Reports: `thermos-bugs-goal-a2.json` (PASS) and `thermos-quality-goal-a2.json` (FAIL).
+
+| Id | Class | Finding | Reason | Outcome |
+| -- | ----- | ------- | ------ | ------- |
+| R2 (a) | blocking | The participant route re-implements `actorOf` | Duplicated logic in a permission check | open |
+| R2 (b) | blocking | Recording an expense with a just-removed person reports "Could not reach the server" | A bug (also on master) | open |
+| R2 (c) | blocking | Settle and Undo can be in flight together, so an older reply could overwrite a newer one | An async result can overwrite a newer one | open |
+| R2-n | note | Hand-made stores, money-check shape, `RadioBoxes` home, smaller test helpers, long spec files | Not blocking | note |
