@@ -16,7 +16,10 @@ export type TripErrorCode =
   | "expense-not-found"
   | "expense-deleted"
   | "expense-changed"
-  | "not-your-settlement";
+  | "not-your-settlement"
+  | "owner-only"
+  | "owner-stays"
+  | "new-owner-left";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -110,8 +113,26 @@ export const TRIP_ERRORS: Record<
   },
   "not-your-settlement": {
     status: 403,
-    error: "Only the two people involved or the trip creator can do this.",
-    message: "Only the two people involved or the trip creator can do this.",
+    error: "Only the two people involved or the trip owner can do this.",
+    message: "Only the two people involved or the trip owner can do this.",
+    leaves: null,
+  },
+  "owner-only": {
+    status: 403,
+    error: "Only the trip owner can do this.",
+    message: "Only the trip owner can do this.",
+    leaves: null,
+  },
+  "owner-stays": {
+    status: 409,
+    error: "The trip owner cannot leave. Make someone else the owner first.",
+    message: "The trip owner cannot leave. Make someone else the owner first.",
+    leaves: null,
+  },
+  "new-owner-left": {
+    status: 409,
+    error: "The people on this trip have changed. Nothing was saved.",
+    message: "The people on this trip have changed. Nothing was saved.",
     leaves: null,
   },
 };

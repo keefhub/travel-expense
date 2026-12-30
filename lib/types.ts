@@ -45,6 +45,7 @@ export interface SharedTripSummary {
 export type SharedTripDetails = SharedTripSummary & {
   budget?: number;
   editedByName?: string;
+  ownerId?: string; // a participant id; left out while the creator owns the trip
 };
 
 export type CreatedTrip = SharedTripLink & { trip: SharedTripSummary };
@@ -67,6 +68,7 @@ export interface ParticipantSummary {
 export interface TripMembers {
   participants: ParticipantSummary[];
   creatorName: string | null; // null = the creator has not given a name
+  ownerId?: string; // a participant id; left out while the creator owns the trip
 }
 
 export interface SharedExpenseShare {

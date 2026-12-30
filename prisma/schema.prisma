@@ -16,6 +16,8 @@ model Trip {
   shareToken         String   @unique
   creatorToken       String   @unique
   editedBy           String?  // who last changed the details; null = not recorded
+  ownerId            String?  // the participant who owns the trip; null = the founder
+  founderLeft        Boolean  @default(false) // the creator is no longer on the trip
   createdAt          DateTime @default(now())
   participants       Participant[]
   expenses           Expense[]

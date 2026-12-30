@@ -3,7 +3,9 @@ import { db } from "@/lib/db";
 import { cleanName, NAME_REQUIRED } from "@/lib/names";
 import { readBody } from "@/lib/requestBody";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
+import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
+import { isOwner } from "@/lib/tripOwner";
 
 // The creator has no record until a name is first given. The trip lock keeps two
 // first names from making two records.
@@ -96,13 +98,12 @@ export async function DELETE(
         return Response.json({ error: "Participant not found." }, { status: 404 });
       }
 
-      // A participant may remove only themselves.
-      if (
-        access.member.role === "participant" &&
-        access.member.participantId !== target.id
-      ) {
-        return Response.json({ error: "Not authorized." }, { status: 403 });
+      // Only the person themselves or the owner may remove them.
+      const actor = actorOf(access.member);
+      if (actor !== target.id && !isOwner(actor, access.trip)) {
+        return refuse("owner-only");
       }
+      if (isOwner(target.id, access.trip)) return refuse("owner-stays");
 
       // Remembered in the same transaction, so what they are on can name them.
       await tx.formerMember.create({

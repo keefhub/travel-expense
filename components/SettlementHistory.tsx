@@ -110,6 +110,7 @@ function SettlementItem({
   entry,
   tripCurrency,
   viewerId,
+  ownerId,
   confirmation,
   pending,
   isStale,
@@ -120,6 +121,7 @@ function SettlementItem({
   entry: SharedSettlement;
   tripCurrency: string;
   viewerId: string;
+  ownerId: string;
   confirmation: { error: string | null } | null;
   pending: boolean;
   isStale: boolean;
@@ -128,7 +130,7 @@ function SettlementItem({
   onCancel: () => void;
 }) {
   const undone = entry.undoneAt !== undefined;
-  const offersUndo = !undone && maySettle(viewerId, entry);
+  const offersUndo = !undone && maySettle(viewerId, entry, ownerId);
 
   return (
     <li className="px-4 py-3 break-words">
@@ -158,6 +160,7 @@ export default function SettlementHistory({
   settlements,
   tripCurrency,
   viewer,
+  ownerId,
   isStale,
   write,
   onUndone,
@@ -166,6 +169,7 @@ export default function SettlementHistory({
   settlements: SharedSettlement[];
   tripCurrency: string;
   viewer: TripViewer;
+  ownerId: string;
   isStale: boolean;
   // The screen's one gate, shared with settling.
   write: ReturnType<typeof useSubmitOnce>;
@@ -204,6 +208,7 @@ export default function SettlementHistory({
               entry={entry}
               tripCurrency={tripCurrency}
               viewerId={viewer.optionId}
+              ownerId={ownerId}
               confirmation={confirming?.id === entry.id ? confirming : null}
               pending={pending}
               isStale={isStale}

@@ -92,6 +92,19 @@ export async function removeMember(
   expect(response.status()).toBe(200);
 }
 
+/** The creator makes a member the owner of the trip. */
+export async function handOver(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  member: Participant
+): Promise<void> {
+  const response = await request.put(`/api/trips/${trip.id}/owner`, {
+    headers: asCreator(trip),
+    data: { ownerId: member.participantId },
+  });
+  expect(response.status()).toBe(200);
+}
+
 // Keys come from lib/storage.ts.
 export const STORAGE_KEYS = {
   trip: "travel-expense:trip",

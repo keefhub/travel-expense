@@ -10,6 +10,7 @@ import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { loadBalancesReply } from "@/lib/tripLedger";
 import { withTripLock } from "@/lib/tripLock";
 import { refuse } from "@/lib/tripErrors";
+import { ownerIdOf } from "@/lib/tripOwner";
 
 const MAX_RETRY_KEY_LENGTH = 100;
 
@@ -88,7 +89,7 @@ export async function POST(
       const { payment, retryKey } = read;
 
       const actor = actorOf(member);
-      if (!maySettle(actor, payment)) return refuse("not-your-settlement");
+      if (!maySettle(actor, payment, ownerIdOf(trip))) return refuse("not-your-settlement");
 
       const stored =
         retryKey === undefined

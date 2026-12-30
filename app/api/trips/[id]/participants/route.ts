@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requireTripMember } from "@/lib/tripAccess";
+import { ownerFieldOf } from "@/lib/tripOwner";
 import { loadTripPeople } from "@/lib/tripPeople";
 import type { TripMembers } from "@/lib/types";
 
@@ -14,7 +15,11 @@ export async function GET(
     if (!access.ok) return access.response;
 
     const { participants, creatorName } = await loadTripPeople(db, id);
-    const members: TripMembers = { participants, creatorName };
+    const members: TripMembers = {
+      participants,
+      creatorName,
+      ...ownerFieldOf(access.trip),
+    };
 
     return Response.json(members, { status: 200 });
   } catch (error) {

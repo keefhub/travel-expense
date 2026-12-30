@@ -3,8 +3,8 @@ import { db } from "@/lib/db";
 import { readBody, readText } from "@/lib/requestBody";
 import {
   actorOf,
-  requireTripCreator,
   requireTripMember,
+  requireTripOwner,
   toTripDetails,
 } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
@@ -45,7 +45,7 @@ export async function PATCH(
     const { id } = await params;
 
     return await withTripLock(db, id, async (tx) => {
-      const access = await requireTripCreator(tx, request, id);
+      const access = await requireTripOwner(tx, request, id);
       if (!access.ok) return access.response;
       const { trip, member } = access;
 
@@ -102,12 +102,14 @@ export async function DELETE(
 ): Promise<Response> {
   try {
     const { id } = await params;
-    const access = await requireTripCreator(db, request, id);
-    if (!access.ok) return access.response;
+    return await withTripLock(db, id, async (tx) => {
+      const access = await requireTripOwner(tx, request, id);
+      if (!access.ok) return access.response;
 
-    await db.trip.delete({ where: { id } });
+      await tx.trip.delete({ where: { id } });
 
-    return Response.json({ ok: true }, { status: 200 });
+      return Response.json({ ok: true }, { status: 200 });
+    });
   } catch (error) {
     console.error("DELETE /api/trips/[id] failed:", error);
     return Response.json(

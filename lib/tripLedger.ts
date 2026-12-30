@@ -14,6 +14,7 @@ import {
   type ExpenseRow,
 } from "@/lib/expenseRecord";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
+import { ownerFieldOf } from "@/lib/tripOwner";
 import { loadTripPeople, type TripPeople } from "@/lib/tripPeople";
 import type { SharedSettlement, TripRates } from "@/lib/types";
 
@@ -182,5 +183,6 @@ export async function loadBalancesReply(
     settlements: settlements.map((row) =>
       toHistoryEntry(row, people, storedNames)
     ),
+    ...ownerFieldOf(trip),
   };
 }

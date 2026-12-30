@@ -36,7 +36,7 @@ const S: TripData = {
 };
 
 const REMOVED = "You have been removed from this trip.";
-const NOT_YOURS = "Only the two people involved or the trip creator can do this.";
+const NOT_YOURS = "Only the two people involved or the trip owner can do this.";
 
 // ---- people, expenses and reading the server ----
 

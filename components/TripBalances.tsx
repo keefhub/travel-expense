@@ -16,6 +16,7 @@ import {
 import type { TripViewer } from "@/lib/membership";
 import type { TripFailure, TripResult } from "@/lib/tripApi";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
+import { ownerIdOf } from "@/lib/tripOwner";
 import { formatMoney } from "@/lib/money";
 import { createPaymentRetry } from "@/lib/paymentRetry";
 import { TRIP_SCREENS } from "@/lib/tripScreens";
@@ -36,12 +37,14 @@ function BalanceList({
   lines,
   tripCurrency,
   viewerId,
+  ownerId,
   disabled,
   onSettle,
 }: {
   lines: BalanceLine[];
   tripCurrency: string;
   viewerId: string;
+  ownerId: string;
   disabled: boolean;
   onSettle: (line: BalanceLine) => void;
 }): JSX.Element {
@@ -55,7 +58,7 @@ function BalanceList({
               {formatMoney(line.amount, tripCurrency)}
             </span>
           </span>
-          {maySettle(viewerId, line) && (
+          {maySettle(viewerId, line, ownerId) && (
             <button
               type="button"
               className="btn-secondary shrink-0"
@@ -80,6 +83,7 @@ function BalanceSummary({
   ratesHref: string;
   tripCurrency: string;
   viewerId: string;
+  ownerId: string;
   disabled: boolean;
   onSettle: (line: BalanceLine) => void;
 }): JSX.Element {
@@ -183,6 +187,7 @@ function CurrentBalances({
   ratesHref: string;
   tripCurrency: string;
   viewerId: string;
+  ownerId: string;
   disabled: boolean;
   pending: boolean;
   settlement: ReturnType<typeof useSettlement>;
@@ -253,6 +258,7 @@ export default function TripBalances({
         ratesHref={`/trips/${token}/${TRIP_SCREENS.rates.path}`}
         tripCurrency={tripCurrency}
         viewerId={viewer.optionId}
+        ownerId={ownerIdOf(state.data)}
         disabled={isStale}
         pending={write.pending}
         settlement={settlement}
@@ -261,6 +267,7 @@ export default function TripBalances({
         settlements={settlements}
         tripCurrency={tripCurrency}
         viewer={viewer}
+        ownerId={ownerIdOf(state.data)}
         isStale={isStale}
         write={write}
         onUndone={handleUndone}

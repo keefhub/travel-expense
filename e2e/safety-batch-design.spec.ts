@@ -180,7 +180,7 @@ test("DESIGN-B8: Every `route.ts` under `app/api/trips/[id]/` and `app/api/join/
   }
   expect(
     [...tripRoutes, ...membershipRoutes].filter(
-      (file) => !/x-creator-token|\brequireTripMember\b|\brequireTripCreator\b/.test(code(file)),
+      (file) => !/x-creator-token|\brequireTripMember\b|\brequireTripCreator\b|\brequireTripOwner\b/.test(code(file)),
     ),
   ).toEqual([]);
 });

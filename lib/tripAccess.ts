@@ -2,6 +2,7 @@
 import type { Prisma, Trip } from "@prisma/client";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { refuse } from "@/lib/tripErrors";
+import { isOwner, ownerFieldOf } from "@/lib/tripOwner";
 import { loadTripPeople } from "@/lib/tripPeople";
 import type { SharedTripDetails, SharedTripSummary } from "@/lib/types";
 
@@ -54,19 +55,15 @@ export async function requireTripMember(
   return { ok: false, response: refuse("not-a-member") };
 }
 
-export async function requireTripCreator(
+export async function requireTripOwner(
   client: Prisma.TransactionClient,
   request: Request,
   tripId: string
 ): Promise<TripAccess> {
   const access = await requireTripMember(client, request, tripId);
 
-  if (access.ok && access.member.role !== "creator") {
-    // A member who is not the creator has not lost the trip, so no code.
-    return {
-      ok: false,
-      response: Response.json({ error: "Not authorized." }, { status: 403 }),
-    };
+  if (access.ok && !isOwner(actorOf(access.member), access.trip)) {
+    return { ok: false, response: refuse("owner-only") };
   }
 
   return access;
@@ -93,5 +90,6 @@ export async function toTripDetails(
     ...toTripSummary(trip),
     ...(trip.budget !== null ? { budget: trip.budget } : {}),
     ...(editedByName !== null ? { editedByName } : {}),
+    ...ownerFieldOf(trip),
   };
 }

@@ -40,13 +40,14 @@ export interface BalanceSettlementInput {
   amount: number; // trip-currency; a settlement is never expressed in another currency
 }
 
-// Who may record or undo a payment: the trip creator or either of its two people.
+// Who may record or undo a payment: the trip owner or either of its two people.
 export function maySettle(
   actor: string,
-  line: { fromId: string | null; toId: string | null }
+  line: { fromId: string | null; toId: string | null },
+  ownerId: string
 ): boolean {
   return (
-    actor === TRIP_CREATOR_ID ||
+    actor === ownerId ||
     actor === (line.fromId ?? TRIP_CREATOR_ID) ||
     actor === (line.toId ?? TRIP_CREATOR_ID)
   );
@@ -306,6 +307,7 @@ export type TripBalancesData = {
   balances: TripBalancesResult;
   tripCurrency: string;
   settlements: SharedSettlement[]; // newest first, undone ones included
+  ownerId?: string; // a participant id; left out while the creator owns the trip
 };
 
 export async function fetchTripBalances(

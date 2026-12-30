@@ -18,6 +18,10 @@ const TRIP = {
 const TRIP_GONE = { status: 404, body: { error: "Trip not found.", code: "trip-gone" } };
 const NOT_A_MEMBER = { status: 403, body: { error: "Not authorized.", code: "not-a-member" } };
 const CREATOR_ONLY = { status: 403, body: { error: "Not authorized." } };
+const OWNER_ONLY = {
+  status: 403,
+  body: { error: "Only the trip owner can do this.", code: "owner-only" },
+};
 const LINK_INVALID = {
   status: 404,
   body: { error: "This link isn't valid.", code: "link-invalid" },
@@ -192,7 +196,7 @@ test("E2E-03 [guard]: a participant cannot delete the trip, replace its link or 
   ] as const;
 
   expect(await replies(request, calls, asParticipant(alex))).toEqual(
-    everyCall(calls, CREATOR_ONLY)
+    everyCall(calls, OWNER_ONLY)
   );
 
   const listed = await request.get(`/api/trips/${trip.id}/participants`, {

@@ -95,7 +95,10 @@ test("E2E-03: a change of details that is invalid or not by the creator is refus
   }).toStrictEqual({
     endBeforeStart: invalid,
     budgetZero: invalid,
-    member: { status: 403, body: { error: "Not authorized." } },
+    member: {
+      status: 403,
+      body: { error: "Only the trip owner can do this.", code: "owner-only" },
+    },
     removedMember: notAMember,
     otherCreator: notAMember,
     noToken: notAMember,

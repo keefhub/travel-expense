@@ -31,7 +31,7 @@ const S = {
 };
 const CREATOR = "__creator__";
 const NOT_YOURS = {
-  error: "Only the two people involved or the trip creator can do this.",
+  error: "Only the two people involved or the trip owner can do this.",
   code: "not-your-settlement",
 };
 const NOT_FOUND = { error: "Settlement not found." };
