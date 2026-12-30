@@ -60,6 +60,8 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T20:46:06.768Z | gate | 4 | - | - | fail | - | - | - |
 | 2026-12-30T20:46:06.770Z | stop | - | - | - | completion-fix-failed | - | - | - |
 | 2026-12-30T21:17:18.251Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-30T21:19:06.841Z | dispatch | - | feature-review | 3 | pass | claude-sonnet-5-6 | 28/16919/2886572/292106 | 107.7s |
+| 2026-12-30T21:19:06.846Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -113,12 +115,12 @@ Stops: station-fault, station-fault, completion-fix-failed
 
 ## Totals
 
-- Events: 54
-- Wall time: 19h 22m 41s (first to last event)
+- Events: 56
+- Wall time: 19h 24m 29s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 554 | 374316 | 30980733 | 3132072 |
+| claude-sonnet-5-6 | 582 | 391235 | 33867305 | 3424178 |
 
 ## Completion
 
@@ -127,7 +129,7 @@ There is now one kind of trip. Solo screens are removed; a device that still hol
 download and a confirmed erase on `/` and Settings, and the old addresses lead to `/`. Access to shared trips is kept.
 
 ### Verification
-- 30 of 30 feature tests and 537 of 537 older tests passed at completion; feature review passed.
+- 30 of 30 feature tests and 557 of 557 older tests passed at the last re-verification; feature review passed.
 - Step 2 was gated and committed with `step --fix --no-code`: its tests had gone red before the code, and a later plan
   correction (naming E2E-25) would have made the factory redo that check with the code already present.
 
@@ -140,3 +142,5 @@ None.
 - On `/`, erasing the old trip while typing in the setup form clears what was typed.
 - The empty-category sentence still points at the record-expense page.
 - The "switcher trigger is not shown with only one trip" test now holds with zero trips, so it proves little.
+- Step 4 (thermos fix S1) is only half in the code: the one usable-rate rule stays, the shared removal window was
+  restored to its earlier form, because the new one could not be closed while a request went unanswered.
