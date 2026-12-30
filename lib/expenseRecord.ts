@@ -11,6 +11,7 @@ import {
   samePayers,
   type PayerInput,
 } from "@/lib/sharedExpenses";
+import { categoryKey } from "@/lib/tripCategories";
 import { withCurrentNames, type TripPeople } from "@/lib/tripPeople";
 import type { SharedExpense } from "@/lib/types";
 
@@ -89,6 +90,45 @@ export function findExpenses(
     where: { tripId, deletedBy: null },
     include: EXPENSE_PEOPLE,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+}
+
+/**
+ * The category name on each of a trip's expenses, deleted ones included, oldest
+ * entry first.
+ */
+export async function findCategoryUses(
+  client: Prisma.TransactionClient,
+  tripId: string
+): Promise<{ category: string; live: boolean }[]> {
+  const rows = await client.expense.findMany({
+    where: { tripId },
+    select: { category: true, deletedBy: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  return rows.map((row) => ({
+    category: row.category,
+    live: row.deletedBy === null,
+  }));
+}
+
+/**
+ * Writes `name` over every spelling of `key` on a trip's expenses. The expense's
+ * version and last editor are left alone.
+ */
+export async function rewriteCategory(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  key: string,
+  name: string
+): Promise<void> {
+  const spellings = (await findCategoryUses(tx, tripId))
+    .map((use) => use.category)
+    .filter((category) => categoryKey(category) === key);
+  if (spellings.length === 0) return;
+  await tx.expense.updateMany({
+    where: { tripId, category: { in: spellings } },
+    data: { category: name },
   });
 }
 

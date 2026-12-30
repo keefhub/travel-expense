@@ -20,7 +20,11 @@ export type TripErrorCode =
   | "owner-only"
   | "owner-stays"
   | "new-owner-left"
-  | "creator-left";
+  | "creator-left"
+  | "category-exists"
+  | "category-in-use"
+  | "category-changed"
+  | "expense-category-changed";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -141,6 +145,32 @@ export const TRIP_ERRORS: Record<
     error: "Not authorized.",
     message: "You have been removed from this trip.",
     leaves: "removed",
+  },
+  "category-exists": {
+    status: 409,
+    error: "This category already exists.",
+    message: "This category already exists.",
+    leaves: null,
+  },
+  "category-in-use": {
+    status: 409,
+    error: "Past expenses already use this name.",
+    message: "Past expenses already use this name.",
+    leaves: null,
+  },
+  "category-changed": {
+    status: 409,
+    error: "The categories have changed. Nothing was saved.",
+    message: "The categories have changed. Nothing was saved.",
+    leaves: null,
+  },
+  "expense-category-changed": {
+    status: 409,
+    error:
+      "The categories have changed. Nothing was saved. Choose a category and save again.",
+    message:
+      "The categories have changed. Nothing was saved. Choose a category and save again.",
+    leaves: null,
   },
 };
 

@@ -24,6 +24,7 @@ model Trip {
   exchangeRates      ExchangeRate[]
   settlements        Settlement[]
   formerMembers      FormerMember[]
+  categories         TripCategory[]
 }
 
 model Participant {
@@ -47,6 +48,21 @@ model FormerMember {
   trip          Trip   @relation(fields: [tripId], references: [id], onDelete: Cascade)
   name          String
   @@index([tripId])
+}
+
+// A trip's own category. A removed one is kept, so that its name is not offered
+// again just because past expenses still show it.
+model TripCategory {
+  id        String   @id @default(cuid())
+  tripId    String
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  name      String
+  key       String   // the trimmed, lower-case name
+  removed   Boolean  @default(false)
+  renamedTo String?  // the key it was renamed to; null = not renamed
+  addKey    String?  // the retry key of the add that made it
+  createdAt DateTime @default(now())
+  @@unique([tripId, key])
 }
 
 model Expense {

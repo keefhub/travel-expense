@@ -1,5 +1,8 @@
 import type { Category } from "@/lib/types";
 import { getCategories, saveCategories, getExpenses, saveExpenses } from "@/lib/storage";
+import { DEFAULT_CATEGORIES, isDefaultCategoryName } from "@/lib/tripCategories";
+
+export { DEFAULT_CATEGORIES, isDefaultCategoryName };
 
 export type CategoryMutationResult =
   | { ok: true }
@@ -9,25 +12,8 @@ export type CategoryMutationResult =
   | { ok: false; reason: "not-found" }
   | { ok: false; reason: "storage"; error: string };
 
-const RAW_DEFAULT_CATEGORIES: Category[] = [
-  { name: "Food", isDefault: true },
-  { name: "Transport", isDefault: true },
-  { name: "Accommodation", isDefault: true },
-  { name: "Shopping", isDefault: true },
-  { name: "Activities", isDefault: true },
-  { name: "Others", isDefault: true },
-];
-
-export const DEFAULT_CATEGORIES: readonly Category[] = Object.freeze(
-  RAW_DEFAULT_CATEGORIES.map((c) => Object.freeze(c))
-);
-
 export function getAllCategories(): Category[] {
   return [...DEFAULT_CATEGORIES.map((c) => ({ ...c })), ...getCategories()];
-}
-
-export function isDefaultCategoryName(name: string): boolean {
-  return DEFAULT_CATEGORIES.some((c) => c.name.toLowerCase() === name.toLowerCase());
 }
 
 export function addCategory(name: string): CategoryMutationResult {
