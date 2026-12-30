@@ -1,3 +1,7 @@
+import {
+  checkExpenseCategory,
+  storeCategoryNames,
+} from "@/lib/categoryRecord";
 import { db } from "@/lib/db";
 import {
   createExpense,
@@ -83,6 +87,15 @@ export async function POST(
           ? refuse("members-changed")
           : invalidExpense();
       }
+
+      await storeCategoryNames(tx, id);
+      const category = await checkExpenseCategory(
+        tx,
+        id,
+        parsed.input.category,
+        null
+      );
+      if (!category.ok) return refuse(category.reason);
 
       const expense = await createExpense(tx, id, parsed.input, people);
 

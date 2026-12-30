@@ -1,3 +1,7 @@
+import {
+  checkExpenseCategory,
+  storeCategoryNames,
+} from "@/lib/categoryRecord";
 import { db } from "@/lib/db";
 import {
   invalidExpense,
@@ -147,6 +151,16 @@ export async function PATCH(
       const sendsShares = body.shares !== undefined;
       const refusal = refusalOf(row, next, people, sendsShares);
       if (refusal !== null) return refusal;
+
+      // Before the write, which may take a name off its only expense.
+      await storeCategoryNames(tx, id);
+      const category = await checkExpenseCategory(
+        tx,
+        id,
+        next.category,
+        stored.category
+      );
+      if (!category.ok) return refuse(category.reason);
 
       const updated = await updateExpense(tx, row, next, people, {
         sendsShares,

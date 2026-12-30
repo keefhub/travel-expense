@@ -28,6 +28,14 @@ const CHANGED = {
     code: "category-changed",
   },
 };
+const EXPENSE_CHANGED = {
+  status: 409,
+  body: {
+    error:
+      "The categories have changed. Nothing was saved. Choose a category and save again.",
+    code: "expense-category-changed",
+  },
+};
 const INVALID = { status: 400, body: { error: "Invalid category data." } };
 const NOT_A_MEMBER = {
   status: 403,
@@ -67,13 +75,13 @@ function categoriesOf(
   };
 }
 
-/** An expense of 1000 JPY under `category`, which the creator paid and owes. */
-async function spendOn(
+/** Sends an expense of 1000 JPY under `category`, which the creator paid and owes. */
+function postExpense(
   request: APIRequestContext,
   trip: CreatedSharedTrip,
   category: string
-): Promise<string> {
-  const response = await request.post(`/api/trips/${trip.id}/expenses`, {
+): Promise<APIResponse> {
+  return request.post(`/api/trips/${trip.id}/expenses`, {
     headers: asCreator(trip),
     data: {
       amount: 1000,
@@ -86,14 +94,39 @@ async function spendOn(
       shares: [{ participantId: null, amount: 1000 }],
     },
   });
+}
+
+/** The same expense, which must be saved. Returns its id. */
+async function spendOn(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  category: string
+): Promise<string> {
+  const response = await postExpense(request, trip, category);
   expect(response.status()).toBe(201);
   return ((await response.json()) as { expense: { id: string } }).expense.id;
+}
+
+/** Changes the named fields of an expense, as the creator. */
+async function patchExpense(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  expenseId: string,
+  data: { category?: string; location?: string }
+): Promise<{ status: number; body: unknown }> {
+  return reply(
+    await request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, {
+      headers: asCreator(trip),
+      data,
+    })
+  );
 }
 
 interface ReadExpense {
   id: string;
   amount: number;
   category: string;
+  location: string;
   version: number;
   editedByName?: string;
   payers: unknown[];
@@ -285,4 +318,64 @@ test("E2E-09: a removed person and a stranger can neither read nor change catego
     expect(JSON.stringify(result.body)).not.toContain("Ski pass");
   }
   expect(await ana.list()).toEqual(listed("Ski pass"));
+});
+
+test("E2E-10: a deleted category is refused on a save that does not already hold it", async ({
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ana = categoriesOf(request, trip);
+  expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
+  const e = await spendOn(request, trip, "Ski pass");
+  const f = await spendOn(request, trip, "Food");
+  expect(await ana.remove("Ski pass")).toEqual(listed());
+
+  expect(await reply(await postExpense(request, trip, "Ski pass"))).toEqual(
+    EXPENSE_CHANGED
+  );
+  expect(await readExpenses(request, trip)).toHaveLength(2);
+
+  expect((await patchExpense(request, trip, e, { location: "Osaka" })).status).toBe(200);
+  expect((await readExpenses(request, trip)).find((x) => x.id === e)).toMatchObject({
+    category: "Ski pass",
+    location: "Osaka",
+  });
+
+  expect(await patchExpense(request, trip, f, { category: "Ski pass" })).toEqual(
+    EXPENSE_CHANGED
+  );
+  expect((await readExpenses(request, trip)).find((x) => x.id === f)).toMatchObject({
+    category: "Food",
+  });
+});
+
+test("E2E-11: a renamed category's old name is refused in any spelling", async ({
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ana = categoriesOf(request, trip);
+  expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
+  expect(await ana.rename("Ski pass", "Lift tickets")).toEqual(listed("Lift tickets"));
+
+  expect(await reply(await postExpense(request, trip, "Ski pass"))).toEqual(
+    EXPENSE_CHANGED
+  );
+  expect(await reply(await postExpense(request, trip, "SKI PASS"))).toEqual(
+    EXPENSE_CHANGED
+  );
+  expect((await postExpense(request, trip, "Lift tickets")).status()).toBe(201);
+  expect((await postExpense(request, trip, "Paddle")).status()).toBe(201);
+  expect(await ana.list()).toEqual(listed("Lift tickets", "Paddle"));
+});
+
+test("E2E-12: an edit keeps a name that was only on the edited expense", async ({
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const expenseId = await spendOn(request, trip, "Souvenirs");
+
+  expect((await patchExpense(request, trip, expenseId, { category: "Food" })).status).toBe(
+    200
+  );
+  expect(await categoriesOf(request, trip).list()).toEqual(listed("Souvenirs"));
 });
