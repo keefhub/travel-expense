@@ -169,3 +169,51 @@ Start terms: **T** is a fresh trip J (`createTrip`) with joined member Ben (`joi
   - `npx playwright test e2e/retire-solo-design.spec.ts -g "DESIGN-B10"` → 1 passed
 - **Stop-if:** `uqr` cannot be imported by the app build or by a Playwright spec
 - **Notes:** OVERVIEW §2: after "every member can read the current one" add "and may send it from the phone's share menu, copy it or show it as a QR code", and change "manage the share link" to "replace the share link". REFERENCE: `uqr` in §2, `QrCode.tsx` and the new behaviour of `invite.ts`, `InvitePanel.tsx`, `ShareLinkPanel.tsx` and `SharedTripView.tsx` in §4.
+
+### Step 4 — thermos fix (R1): Keep typed input, drop stale owner controls, cap the category retry key
+
+- **Tests:** none
+- **Depends on:** Step 3
+- **Files:**
+  - change `hooks/useCategoryActions.ts`
+  - change `components/SharedExpenseForm.tsx`
+  - change `components/SharedExpenseDetail.tsx`
+  - change `components/SharedTripView.tsx`
+  - change `lib/requestBody.ts`
+  - change `app/api/trips/[id]/categories/route.ts`
+  - change `app/api/trips/[id]/settlements/route.ts`
+  - change `REFERENCE.md`
+  - add `e2e/retire-solo-thermos-r1.spec.ts`
+- **Risk:** high — a failed read after a refused save must not throw away a typed expense, and owner-only controls must not outlive ownership.
+- **Verify:**
+  - `npm run typecheck` → passes
+  - `npm run lint:new` → passes
+  - `npx playwright test e2e/retire-solo-thermos-r1.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/keep-trip-categories.spec.ts e2e/correct-shared-expenses.spec.ts e2e/record-several-payers.spec.ts e2e/reliable-expense-entry.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/invite-by-share-menu-or-qr.spec.ts e2e/hand-over-a-trip.spec.ts e2e/delete-a-shared-trip.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/record-shared-money-once.spec.ts e2e/undo-a-settlement.spec.ts e2e/safety-batch-acceptance.spec.ts e2e/retire-solo-acceptance.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/019-manage-trip-participants.spec.ts e2e/020-attribute-an-expense-to-payer-and-split.spec.ts e2e/021-view-trip-balances.spec.ts e2e/022-settle-up-a-balance.spec.ts e2e/safety-batch-thermos-b2.spec.ts e2e/shared-money-thermos-r2.spec.ts e2e/retire-solo-mode.spec.ts --workers=1` → all passed
+- **Stop-if:** an existing test needs a change to pass.
+- **Notes:** The category re-read after a refused save is its own read (`fetchTripCategories`, `lib/tripCategories.ts`), shared by both expense screens through `useCategoryActions`; it is not the page load. A failed one shows nothing new: the refusal message and everything typed stay, and pressing save again is the retry. `InvitePanel` keeps its props, so `components/InvitePanel.tsx` does not change. The new test file is self-contained.
+- **Done when:**
+  - `hooks/useCategoryActions.ts` also returns `refresh(): Promise<void>`, which reads with `fetchTripCategories(viewer)` and passes a successful answer to `setCategories`.
+  - A failed `refresh` that is a confirmed refusal goes to `reportFailure`; any other failure changes nothing on screen, and `refresh` never calls `reload`.
+  - A `refresh` answer is ignored when a later `refresh`, or a later successful add, rename or delete through the same hook, has happened.
+  - On `expense-category-changed`, `components/SharedExpenseForm.tsx` calls that `refresh`, not `reload`; `useRecordSave` takes no `reload`.
+  - On `expense-category-changed`, `components/SharedExpenseDetail.tsx` calls that `refresh`, not `reload`; it has no `rereadRef`, and `useExpenseSave` takes no `reload`.
+  - Neither expense component calls `fetchTripCategories` outside its page load.
+  - `components/SharedTripView.tsx` gives `InvitePanel` a `reportFailure` made with `useCallback` that calls the screen's `reload` when the failure's kind is `owner-only`, and answers what the screen's `reportFailure` answers; it is stable between renders, so the invite is not read in a loop.
+  - `lib/requestBody.ts` exports `isRetryKey(value: unknown): value is string`, true for a non-empty string of at most 100 characters, and holds the only declaration of that limit.
+  - `app/api/trips/[id]/settlements/route.ts` uses `isRetryKey`, declares no `MAX_RETRY_KEY_LENGTH`, and still accepts a payment with no `retryKey`.
+  - The `POST` of `app/api/trips/[id]/categories/route.ts` uses `isRetryKey` and answers a longer key with its existing 400 "Invalid category data.", storing nothing.
+  - In `REFERENCE.md`, the entries of `useCategoryActions.ts`, `requestBody.ts` and `SharedTripView.tsx` say what each now does.
+  - `e2e/retire-solo-thermos-r1.spec.ts` has a test for the record form: the chosen category is deleted through the API, category reads are aborted, and after "Save expense" the refusal is shown with every typed value still there and no "This trip could not be loaded."; once reads pass again, saving again refreshes the category choices.
+  - It has the same test for the editor on the expense screen, with "Save changes".
+  - It has a test where the trip is handed over through the API while the former owner's trip page is open: after "Generate new link", "Only the trip owner can do this." is shown and there is no "Generate new link" and no "Delete trip".
+  - It has a test that a category `POST` with a 101-character `retryKey` answers 400 and adds nothing, and one with 100 characters answers 200.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-30 | Step 4 added: thermos fix R1 (no earlier rule, test row, decision or Step changed) |
