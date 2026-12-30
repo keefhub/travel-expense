@@ -14,12 +14,14 @@ import type {
 import { validateExpenseForm } from "@/lib/expenses";
 import {
   applyDraftChange,
+  categoryChoices,
   withoutGonePeople,
   type DraftCheck,
   type DraftErrors,
   type ExpenseDraft,
 } from "@/lib/expenseDraft";
 import type { SaveOutcome } from "@/lib/types";
+import AddCategoryModal from "@/components/AddCategoryModal";
 import AttributionFields from "@/components/AttributionFields";
 import ExpenseFields from "@/components/ExpenseFields";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
@@ -32,8 +34,12 @@ type SharedExpenseEditorProps<Payload> = {
   fixedShares?: FixedShare[];
   fixedPayments?: FixedShare[];
   trip: { startDate: string; endDate: string };
-  categoryNames: string[];
-  check(draft: ExpenseDraft): DraftCheck<Payload>;
+  // The names the trip offers now.
+  offeredCategories: string[];
+  // The category the edited expense holds now; null when recording.
+  storedCategory: string | null;
+  addCategory(name: string): Promise<SaveOutcome>;
+  check(draft: ExpenseDraft, categoryNames: string[]): DraftCheck<Payload>;
   submitLabel: string;
   onSave(payload: Payload): Promise<SaveOutcome>;
   onSubmitPress?(): void;
@@ -44,22 +50,36 @@ type SharedExpenseEditorProps<Payload> = {
 };
 
 // One shared expense form: what it holds, its errors and its saving. Someone no
-// longer offered is left out of the draft that is shown, checked and sent.
+// longer offered, and a category no longer listed, are left out of the draft that
+// is shown, checked and sent.
 function useExpenseDraft<Payload>({
   initialDraft,
   payerOptions,
+  offeredCategories,
+  storedCategory,
   check,
   onSave,
   onSubmitPress,
 }: Pick<
   SharedExpenseEditorProps<Payload>,
-  "initialDraft" | "payerOptions" | "check" | "onSave" | "onSubmitPress"
+  | "initialDraft"
+  | "payerOptions"
+  | "offeredCategories"
+  | "storedCategory"
+  | "check"
+  | "onSave"
+  | "onSubmitPress"
 >) {
   const [start] = useState(initialDraft);
   const [held, setDraft] = useState(start);
-  const offered = (of: ExpenseDraft) =>
-    withoutGonePeople(of, payerOptions, start.payerId);
+  const choicesFor = (category: string) =>
+    categoryChoices(offeredCategories, category, storedCategory);
+  const offered = (of: ExpenseDraft) => ({
+    ...withoutGonePeople(of, payerOptions, start.payerId),
+    category: choicesFor(of.category).category,
+  });
   const draft = offered(held);
+  const categoryNames = choicesFor(held.category).names;
   const [errors, setErrors] = useState<DraftErrors>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const { pending, run } = useSubmitOnce();
@@ -82,7 +102,7 @@ function useExpenseDraft<Payload>({
     e.preventDefault();
     onSubmitPress?.();
     run(async () => {
-      const result = check(draft);
+      const result = check(draft, categoryNames);
       if (!result.ok) {
         setErrors(result.errors);
         setSaveError(null);
@@ -98,13 +118,14 @@ function useExpenseDraft<Payload>({
 
   return {
     draft,
+    categoryNames,
     change,
     changeSplitMethod,
     errors,
     saveError,
     pending,
     submit,
-    evenAmounts: check(draft).evenAmounts,
+    evenAmounts: check(draft, categoryNames).evenAmounts,
   };
 }
 
@@ -134,49 +155,64 @@ function payerFields<Payload>(
 export default function SharedExpenseEditor<Payload>(
   props: SharedExpenseEditorProps<Payload>,
 ): JSX.Element {
-  const { trip, categoryNames, onCancel } = props;
+  const { trip, onCancel } = props;
   const form = useExpenseDraft(props);
-  const { draft, change, errors, pending } = form;
+  const { draft, categoryNames, change, errors, pending } = form;
+  const [adding, setAdding] = useState(false);
 
+  // The window has its own form, so it sits outside this one.
   return (
-    <form
-      onSubmit={form.submit}
-      className={onCancel ? "flex flex-col gap-4" : "page"}
-    >
-      {props.children}
+    <>
+      <form
+        onSubmit={form.submit}
+        className={onCancel ? "flex flex-col gap-4" : "page"}
+      >
+        {props.children}
 
-      <ExpenseFields
-        values={draft}
-        onChange={change}
-        errors={errors}
-        dateWarning={
-          validateExpenseForm(draft, trip, categoryNames).warnings.date
-        }
-        categoryNames={categoryNames}
-      />
+        <ExpenseFields
+          values={draft}
+          onChange={change}
+          errors={errors}
+          dateWarning={
+            validateExpenseForm(draft, trip, categoryNames).warnings.date
+          }
+          categoryNames={categoryNames}
+          onAddCategory={() => setAdding(true)}
+        />
 
-      <AttributionFields
-        payers={payerFields(props, form)}
-        options={props.options}
-        currency={draft.currency}
-        evenAmounts={form.evenAmounts}
-        fixedShares={props.fixedShares}
-        splitMethod={draft.splitMethod}
-        onSplitMethodChange={form.changeSplitMethod}
-        selectedIds={draft.selectedIds}
-        onSelectedIdsChange={(selectedIds) => change({ selectedIds })}
-        exactAmounts={draft.exactAmounts}
-        onExactAmountsChange={(exactAmounts) => change({ exactAmounts })}
-        error={errors.split}
-      />
+        <AttributionFields
+          payers={payerFields(props, form)}
+          options={props.options}
+          currency={draft.currency}
+          evenAmounts={form.evenAmounts}
+          fixedShares={props.fixedShares}
+          splitMethod={draft.splitMethod}
+          onSplitMethodChange={form.changeSplitMethod}
+          selectedIds={draft.selectedIds}
+          onSelectedIdsChange={(selectedIds) => change({ selectedIds })}
+          exactAmounts={draft.exactAmounts}
+          onExactAmountsChange={(exactAmounts) => change({ exactAmounts })}
+          error={errors.split}
+        />
 
-      <EditorFooter
-        error={form.saveError}
-        submitLabel={props.submitLabel}
-        pending={pending}
-        onCancel={onCancel}
-      />
-    </form>
+        <EditorFooter
+          error={form.saveError}
+          submitLabel={props.submitLabel}
+          pending={pending}
+          onCancel={onCancel}
+        />
+      </form>
+      {adding && (
+        <AddCategoryModal
+          add={props.addCategory}
+          onAdded={(category) => {
+            change({ category });
+            setAdding(false);
+          }}
+          onCancel={() => setAdding(false)}
+        />
+      )}
+    </>
   );
 }
 

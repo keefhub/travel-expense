@@ -30,6 +30,7 @@ import {
   type ShareInput,
   type SplitMethod,
 } from "@/lib/sharedExpenses";
+import { categoryKey } from "@/lib/tripCategories";
 import type { SharedExpense, SharedExpenseShare, Trip } from "@/lib/types";
 
 export interface ExpenseDraft extends ExpenseFormValues {
@@ -172,6 +173,26 @@ export function withoutGonePeople(
     paidIds: kept(draft.paidIds),
     paidAmounts: keptAmounts(draft.paidAmounts),
   };
+}
+
+// A form's category list and the category it holds. One choice per key, spelled
+// as the edited expense stores it (`stored`, null on the record form) or as it is
+// held, so a form never rewrites a spelling. The stored category is listed even
+// when it is no longer offered; a held one that is not listed is emptied.
+export function categoryChoices(
+  offered: string[],
+  held: string,
+  stored: string | null,
+): { names: string[]; category: string } {
+  const spellings = stored === null ? [held] : [stored, held];
+  const names = offered.map(
+    (name) =>
+      spellings.find((s) => categoryKey(s) === categoryKey(name)) ?? name,
+  );
+  const listed = (value: string) =>
+    names.find((name) => categoryKey(name) === categoryKey(value));
+  if (stored !== null && listed(stored) === undefined) names.push(stored);
+  return { names, category: listed(held) ?? "" };
 }
 
 // Whether "who paid" says the same, by what is ticked and typed.

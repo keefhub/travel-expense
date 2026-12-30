@@ -10,6 +10,7 @@ import { loadParticipants } from "@/lib/participants";
 import { loadTrip, type TripViewer } from "@/lib/membership";
 import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
 import type {
+  Category,
   SaveOutcome,
   SharedTripDetails,
   Trip,
@@ -21,18 +22,20 @@ import {
   type CreateSharedExpensePayload,
 } from "@/lib/sharedExpenses";
 import { checkDraft, newDraft } from "@/lib/expenseDraft";
-import { getAllCategories } from "@/lib/categories";
+import { fetchTripCategories } from "@/lib/tripCategories";
 import { localToday } from "@/lib/localDate";
 import SharedExpenseEditor from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
+import { useCategoryActions } from "@/hooks/useCategoryActions";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 
-function loadEntry(
-  viewer: TripViewer
-): Promise<TripResult<[SharedTripDetails, TripMembers]>> {
-  return loadAll<[SharedTripDetails, TripMembers]>([
+type EntryData = [SharedTripDetails, TripMembers, Category[]];
+
+function loadEntry(viewer: TripViewer): Promise<TripResult<EntryData>> {
+  return loadAll<EntryData>([
     loadTrip(viewer),
     loadParticipants(viewer),
+    fetchTripCategories(viewer),
   ]);
 }
 
@@ -41,13 +44,13 @@ export default function SharedExpenseForm({
 }: {
   token: string;
 }): JSX.Element | null {
-  const { state, reload, reloadStale, reportFailure } = useSharedTrip(
+  const { state, reload, reloadStale, setData, reportFailure } = useSharedTrip(
     token,
     loadEntry
   );
 
   if (state.status === "ready") {
-    const [trip, members] = state.data;
+    const [trip, members, categories] = state.data;
     return (
       <ExpenseEntry
         key={token}
@@ -55,6 +58,11 @@ export default function SharedExpenseForm({
         viewer={state.viewer}
         trip={trip}
         members={members}
+        categories={categories}
+        setCategories={(next) =>
+          setData(([trip, members]) => [trip, members, next])
+        }
+        reload={reload}
         reportFailure={reportFailure}
         reloadMembers={reloadStale}
       />
@@ -72,6 +80,9 @@ function ExpenseEntry({
   viewer,
   trip,
   members,
+  categories,
+  setCategories,
+  reload,
   reportFailure,
   reloadMembers,
 }: {
@@ -79,6 +90,9 @@ function ExpenseEntry({
   viewer: TripViewer;
   trip: Pick<Trip, "startDate" | "endDate" | "currency">;
   members: TripMembers;
+  categories: Category[];
+  setCategories(categories: Category[]): void;
+  reload(): void;
   reportFailure(failure: TripFailure): boolean;
   reloadMembers(): void;
 }): JSX.Element {
@@ -89,7 +103,12 @@ function ExpenseEntry({
   const [initialDraft] = useState(() =>
     newDraft(trip, localToday(), viewer.optionId, options)
   );
-  const categoryNames = getAllCategories().map((c) => c.name);
+  const actions = useCategoryActions({
+    viewer,
+    setCategories,
+    reload,
+    reportFailure,
+  });
 
   async function save(
     payload: CreateSharedExpensePayload
@@ -103,6 +122,7 @@ function ExpenseEntry({
     if (!result.ok) {
       const handled = reportFailure(result.failure);
       if (result.failure.kind === "members-changed") reloadMembers();
+      if (result.failure.kind === "expense-category-changed") reload();
       return { saved: false, message: handled ? null : result.failure.message };
     }
 
@@ -116,8 +136,12 @@ function ExpenseEntry({
       options={options}
       payerOptions={options}
       trip={trip}
-      categoryNames={categoryNames}
-      check={(draft) => checkDraft(draft, { trip, categoryNames, options })}
+      offeredCategories={categories.map((c) => c.name)}
+      storedCategory={null}
+      addCategory={actions.add}
+      check={(draft, categoryNames) =>
+        checkDraft(draft, { trip, categoryNames, options })
+      }
       submitLabel="Save expense"
       onSave={save}
     >

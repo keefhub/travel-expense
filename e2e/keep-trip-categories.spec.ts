@@ -16,6 +16,7 @@ import {
   createdEntry,
   join,
   joinedEntry,
+  openEditor,
   removeMember,
   seedDevice,
   storedJoined,
@@ -745,4 +746,240 @@ test("E2E-28: a category someone else deleted can be added again from the same s
   await page.reload();
   await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Ski pass"]);
   expect(await categoriesOf(request, trip).list()).toEqual(listed("Ski pass"));
+});
+
+const ADD_NEW = "+ Add New";
+const SELECT_ONE = "Select a category";
+const CHOOSE_AGAIN = EXPENSE_CHANGED.body.error;
+
+/** The category choices of the record form or of the editor. */
+const categorySelect = (page: Page) => page.getByLabel("Category", { exact: true });
+
+const categoryOptions = (page: Page) => categorySelect(page).locator("option");
+
+/** Every option of a form's category list, in order, with these names after the defaults. */
+const choices = (...own: string[]) => [ADD_NEW, SELECT_ONE, ...DEFAULTS, ...own];
+
+/** One field row of an expense's details. */
+const detailRow = (page: Page, label: string, value: string) =>
+  page.getByRole("listitem").filter({ hasText: new RegExp(`^${label}\\s*${value}$`) });
+
+const recordPath = (trip: CreatedSharedTrip) => `/trips/${trip.shareToken}/expenses/new`;
+
+/** Opens the record form on a device already seeded and waits for it to load. */
+async function openRecordForm(page: Page, trip: CreatedSharedTrip): Promise<void> {
+  await page.goto(recordPath(trip));
+  await expect(button(page, "Save expense")).toBeVisible();
+}
+
+/** Fills the record form's other mandatory fields. */
+async function fillRest(page: Page): Promise<void> {
+  await page.getByLabel("Amount", { exact: true }).fill("1000");
+  await page.getByLabel("Date").fill("2026-10-02");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Hanoi");
+}
+
+test("E2E-22: a category a member adds while recording is offered to everyone", async ({
+  page,
+  request,
+  browser,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openRecordForm(page, trip);
+
+  await categorySelect(page).selectOption({ label: ADD_NEW });
+  await nameField(page).fill("Ski pass");
+  await button(page, "Add").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(categorySelect(page)).toHaveValue("Ski pass");
+  await fillRest(page);
+  await button(page, "Save expense").click();
+  await expect(detailRow(page, "Category", "Ski pass")).toHaveCount(1);
+  const expensePath = new URL(page.url()).pathname;
+
+  const context = await browser.newContext();
+  const bensPage = await context.newPage();
+  await seedDevice(bensPage, {
+    joinedTrips: [joinedEntry(trip, ben, "Ben")],
+    categories: [{ name: "Device only", isDefault: false }],
+  });
+  await bensPage.goto(expensePath);
+  await expect(detailRow(bensPage, "Category", "Ski pass")).toHaveCount(1);
+  await openRecordForm(bensPage, trip);
+  await expect(categoryOptions(bensPage)).toHaveText(choices("Ski pass"));
+  await bensPage.goto(categoriesPath(trip));
+  await expect(categoryItem(bensPage, "Ski pass")).toBeVisible();
+  await context.close();
+});
+
+test("E2E-23: a renamed or deleted category leaves the choices and stays on its expense", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  const ana = categoriesOf(request, trip);
+  const asBen = categoriesOf(request, trip, asMember(ben));
+  expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
+  const e = await spendOn(request, trip, "Ski pass");
+  expect(await asBen.rename("Ski pass", "Lift tickets")).toEqual(listed("Lift tickets"));
+
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openRecordForm(page, trip);
+  await expect(categoryOptions(page)).toHaveText(choices("Lift tickets"));
+
+  expect(await asBen.remove("Lift tickets")).toEqual(listed());
+  await openRecordForm(page, trip);
+  await expect(categoryOptions(page)).toHaveText(choices());
+
+  await openEditor(page, trip, e);
+  await expect(categoryOptions(page)).toHaveText(choices("Lift tickets"));
+  await expect(categorySelect(page)).toHaveValue("Lift tickets");
+  await page.getByLabel("Location").fill("Osaka");
+  await button(page, "Save changes").click();
+  await expect(button(page, "Save changes")).toHaveCount(0);
+  await expect(detailRow(page, "Category", "Lift tickets")).toHaveCount(1);
+  expect(await readExpenses(request, trip)).toMatchObject([
+    { id: e, category: "Lift tickets", location: "Osaka" },
+  ]);
+});
+
+test("E2E-24: a category deleted while recording is refused, and what was typed stays", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
+    listed("Ski pass")
+  );
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openRecordForm(page, trip);
+  await categorySelect(page).selectOption("Ski pass");
+  await fillRest(page);
+  expect(await categoriesOf(request, trip, asMember(ben)).remove("Ski pass")).toEqual(
+    listed()
+  );
+
+  await button(page, "Save expense").click();
+
+  await expect(page.getByRole("alert").filter({ hasText: CHOOSE_AGAIN })).toBeVisible();
+  await expect(categoryOptions(page)).toHaveText(choices());
+  await expect(categorySelect(page)).toHaveValue("");
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("1000");
+  await expect(page.getByLabel("Date")).toHaveValue("2026-10-02");
+  await expect(page.getByLabel("Payment method")).toHaveValue("Cash");
+  await expect(page.getByLabel("Location")).toHaveValue("Hanoi");
+  expect(await readExpenses(request, trip)).toEqual([]);
+
+  await categorySelect(page).selectOption("Food");
+  await button(page, "Save expense").click();
+  await expect(detailRow(page, "Category", "Food")).toHaveCount(1);
+  expect(await readExpenses(request, trip)).toMatchObject([
+    { category: "Food", location: "Hanoi" },
+  ]);
+});
+
+test("E2E-25: a re-save after a category change cannot overwrite another member's edit", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
+    listed("Ski pass")
+  );
+  const e = await spendOn(request, trip, "Food");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openEditor(page, trip, e);
+  await categorySelect(page).selectOption("Ski pass");
+  await page.getByLabel("Location").fill("Hanoi");
+  expect(
+    await categoriesOf(request, trip, asMember(ben)).rename("Ski pass", "Lift tickets")
+  ).toEqual(listed("Lift tickets"));
+
+  // Ben's edit lands before the editor's re-read answers, so that re-read already
+  // carries the newer version: only the editor's own copy can refuse the re-save.
+  let bensEditSent = false;
+  await page.route(`**/api/trips/${trip.id}/expenses/${e}`, async (route) => {
+    if (route.request().method() === "GET" && !bensEditSent) {
+      bensEditSent = true;
+      const patched = await request.patch(`/api/trips/${trip.id}/expenses/${e}`, {
+        headers: asMember(ben),
+        data: { location: "Hue" },
+      });
+      expect(patched.status()).toBe(200);
+    }
+    await route.continue();
+  });
+
+  await button(page, "Save changes").click();
+
+  await expect(page.getByRole("alert").filter({ hasText: CHOOSE_AGAIN })).toBeVisible();
+  await expect(categoryOptions(page)).toHaveText(choices("Lift tickets"));
+  await expect(categorySelect(page)).toHaveValue("");
+  await expect(page.getByLabel("Location")).toHaveValue("Hanoi");
+
+  await categorySelect(page).selectOption("Lift tickets");
+  await button(page, "Save changes").click();
+
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "This expense has changed. Nothing was saved." })
+  ).toBeVisible();
+  expect(await readExpenses(request, trip)).toMatchObject([
+    { id: e, category: "Food", location: "Hue" },
+  ]);
+});
+
+test("E2E-26: a form whose categories cannot load offers Retry", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  const url = `**/api/trips/${trip.id}/categories`;
+  await page.route(url, (route) =>
+    route.request().method() === "GET" ? route.abort() : route.continue()
+  );
+
+  await page.goto(recordPath(trip));
+  await expect(
+    page.getByRole("alert").filter({ hasText: "This trip could not be loaded." })
+  ).toBeVisible();
+  await expect(button(page, "Retry")).toBeVisible();
+  await expect(button(page, "Save expense")).toHaveCount(0);
+  await expect(categorySelect(page)).toHaveCount(0);
+
+  await page.unroute(url);
+  await button(page, "Retry").click();
+  await expect(button(page, "Save expense")).toBeVisible();
+  await expect(categoryOptions(page)).toHaveText(choices());
+});
+
+test("E2E-27: two spellings on expenses are one choice, and the editor keeps its own", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  await spendOn(request, trip, "Souvenirs");
+  const e = await spendOn(request, trip, "souvenirs");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openEditor(page, trip, e);
+
+  await expect(categoryOptions(page)).toHaveText(choices("souvenirs"));
+  await expect(categorySelect(page)).toHaveValue("souvenirs");
+  await page.getByLabel("Location").fill("Osaka");
+  await button(page, "Save changes").click();
+  await expect(button(page, "Save changes")).toHaveCount(0);
+
+  await expect(detailRow(page, "Category", "souvenirs")).toHaveCount(1);
+  expect((await readExpenses(request, trip)).find((x) => x.id === e)).toMatchObject({
+    category: "souvenirs",
+    location: "Osaka",
+  });
 });

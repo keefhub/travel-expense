@@ -23,10 +23,11 @@ import {
   draftOf,
   type EditExpensePayload,
 } from "@/lib/expenseDraft";
-import { getAllCategories } from "@/lib/categories";
+import { fetchTripCategories } from "@/lib/tripCategories";
 import { formatAmount, formatMoney } from "@/lib/money";
 import { isUnconfirmed } from "@/lib/tripErrors";
 import type {
+  Category,
   SaveOutcome,
   SharedExpense,
   SharedExpenseShare,
@@ -37,6 +38,7 @@ import ConfirmPanel from "@/components/ConfirmPanel";
 import { ExpenseHeading, FieldList } from "@/components/ExpenseSummary";
 import SharedExpenseEditor from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
+import { useCategoryActions } from "@/hooks/useCategoryActions";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
@@ -44,6 +46,7 @@ type DetailData = {
   expense: SharedExpense;
   members: TripMembers;
   trip: SharedTripDetails;
+  categories: Category[];
 };
 
 export default function SharedExpenseDetail({
@@ -56,15 +59,16 @@ export default function SharedExpenseDetail({
   const load = useCallback(
     async (viewer: TripViewer): Promise<TripResult<DetailData>> => {
       const result = await loadAll<
-        [SharedExpense, TripMembers, SharedTripDetails]
+        [SharedExpense, TripMembers, SharedTripDetails, Category[]]
       >([
         getSharedExpense(viewer.tripId, expenseId, viewer.auth),
         getParticipants(viewer.tripId, viewer.auth),
         loadTrip(viewer),
+        fetchTripCategories(viewer),
       ]);
       if (!result.ok) return result;
-      const [expense, members, trip] = result.data;
-      return { ok: true, data: { expense, members, trip } };
+      const [expense, members, trip, categories] = result.data;
+      return { ok: true, data: { expense, members, trip, categories } };
     },
     [expenseId]
   );
@@ -78,6 +82,7 @@ export default function SharedExpenseDetail({
         viewer={state.viewer}
         data={state.data}
         isStale={isStale}
+        reload={reload}
         reloadStale={reloadStale}
         setData={setData}
         reportFailure={reportFailure}
@@ -95,8 +100,9 @@ type ExpenseViewProps = {
   viewer: TripViewer;
   data: DetailData;
   isStale: boolean;
+  reload(): void;
   reloadStale(): void;
-  setData(data: DetailData): void;
+  setData(next: DetailData | ((previous: DetailData) => DetailData)): void;
   reportFailure(failure: TripFailure): boolean;
 };
 
@@ -168,12 +174,13 @@ function useExpenseSave({
   setOpen,
   setNotice,
   showDeleted,
+  reload,
   reloadStale,
   setData,
   reportFailure,
 }: Pick<
   ExpenseViewProps,
-  "viewer" | "data" | "reloadStale" | "setData" | "reportFailure"
+  "viewer" | "data" | "reload" | "reloadStale" | "setData" | "reportFailure"
 > &
   Pick<
     ReturnType<typeof useExpenseActions>,
@@ -197,6 +204,8 @@ function useExpenseSave({
       }
       return null;
     }
+    // The editor stays open with what was typed; only the choices are re-read.
+    if (kind === "expense-category-changed") reload();
     return isUnconfirmed(failure)
       ? `Your change was not saved. ${message}`
       : message;
@@ -227,6 +236,13 @@ function ExpenseView(props: ExpenseViewProps): JSX.Element {
   const actions = useExpenseActions();
   const { open, setOpen, deleted, notice, setNotice } = actions;
   const save = useExpenseSave({ ...props, ...actions });
+  const categoryActions = useCategoryActions({
+    viewer: props.viewer,
+    setCategories: (categories) =>
+      props.setData((previous) => ({ ...previous, categories })),
+    reload: props.reload,
+    reportFailure: props.reportFailure,
+  });
   const remove = useExpenseDelete({
     ...props,
     ...actions,
@@ -247,6 +263,7 @@ function ExpenseView(props: ExpenseViewProps): JSX.Element {
       {open === "editor" && (
         <ExpenseEdit
           data={data}
+          addCategory={categoryActions.add}
           onSave={save}
           onSubmitPress={() => setNotice(null)}
           onCancel={() => setOpen(null)}
@@ -413,8 +430,7 @@ function ExpenseSummaryView({
 }
 
 // What an editor starts from. A departed person's share is shown but cannot be
-// changed; a departed payer stays offered while the expense holds them, and so
-// does a category this device does not have.
+// changed; a departed payer stays offered while the expense holds them.
 function seedEditor({ expense, members }: DetailData) {
   const options = buildAttributionOptions(members);
   const initialDraft = draftOf(expense, options);
@@ -429,7 +445,6 @@ function seedEditor({ expense, members }: DetailData) {
           name: `${expense.payerName} (left the trip)`,
         },
       ];
-  const known = getAllCategories().map((category) => category.name);
   const departed = departedMoney(expense, options);
   const inCurrency = (entry: SharedExpenseShare) => ({
     ...entry,
@@ -441,34 +456,40 @@ function seedEditor({ expense, members }: DetailData) {
     initialDraft,
     fixedShares: departed.shares.map(inCurrency),
     fixedPayments: departed.payers.map(inCurrency),
-    categoryNames: known.includes(expense.category)
-      ? known
-      : [...known, expense.category],
   };
 }
 
 // Mounted by each press of "Edit expense", so it starts from the data loaded
-// then and "Cancel" discards what was typed.
+// then and "Cancel" discards what was typed. A later reload changes only the
+// category choices and the category the expense holds.
 function ExpenseEdit({
   data,
+  addCategory,
   onSave,
   onSubmitPress,
   onCancel,
 }: {
   data: DetailData;
+  addCategory(name: string): Promise<SaveOutcome>;
   onSave(payload: EditExpensePayload): Promise<SaveOutcome>;
   onSubmitPress(): void;
   onCancel(): void;
 }): JSX.Element {
-  const { expense, trip } = data;
+  const { trip, categories } = data;
+  // What is compared and sent, `version` included, stays as it was at the press,
+  // so a re-save cannot overwrite another member's edit.
+  const [expense] = useState(data.expense);
   const [seed] = useState(() => seedEditor(data));
-  const { options, categoryNames } = seed;
+  const { options } = seed;
 
   return (
     <SharedExpenseEditor
       {...seed}
       trip={trip}
-      check={(draft) =>
+      offeredCategories={categories.map((c) => c.name)}
+      storedCategory={data.expense.category}
+      addCategory={addCategory}
+      check={(draft, categoryNames) =>
         checkDraft(draft, { trip, categoryNames, options, stored: expense })
       }
       submitLabel="Save changes"

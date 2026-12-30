@@ -309,8 +309,7 @@ async function waitForExpenseDetail(page: Page): Promise<Locator> {
 // the trip currency the component hydrates on mount.
 async function fillBaseExpenseFields(form: Locator, amount: string): Promise<void> {
   await form.locator("#amount").fill(amount);
-  // Index 1 is the first real category; index 0 is the "Select a category" placeholder.
-  await form.locator("#category").selectOption({ index: 1 });
+  await form.locator("#category").selectOption("Food");
   await form.locator("#paymentMethod").selectOption("Cash");
   await form.locator("#location").fill("Tokyo");
 }

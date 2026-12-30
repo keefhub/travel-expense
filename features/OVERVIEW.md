@@ -87,6 +87,7 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - Users can add custom categories.
 - Users can rename and delete custom categories.
 - Default categories cannot be renamed or deleted.
+- A shared trip has its own categories, which any member adds, renames and deletes for everyone; a deleted one stays on the expenses that use it.
 - Export is supported.
 - Import is not supported.
 - Reset app data is supported.
