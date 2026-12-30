@@ -8,7 +8,7 @@ import {
   type TripResult,
 } from "@/lib/tripApi";
 import { creatorAccesses, updateCreatorAccess } from "@/lib/deviceTrips";
-import { updateJoinedEntry } from "@/lib/membership";
+import { isMembership, updateJoinedEntry } from "@/lib/membership";
 import {
   SAVE_ERROR_MESSAGE,
   getJoinedTrips,
@@ -45,9 +45,8 @@ function storeShareToken(
     const isHeld = creatorAccesses().some((access) => access.tripId === tripId);
     return isHeld ? updateCreatorAccess(tripId, { shareToken }) : null;
   }
-  const isHeld = getJoinedTrips().some(
-    (entry) =>
-      entry.tripId === tripId && entry.participantToken === auth.token
+  const isHeld = getJoinedTrips().some((entry) =>
+    isMembership(entry, tripId, auth.token)
   );
   return isHeld
     ? updateJoinedEntry(tripId, auth.token, { shareToken })

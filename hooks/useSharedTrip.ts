@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
   forgetAfterExit,
@@ -108,6 +114,40 @@ export function useNewestRead(
   return { reload, overtake };
 }
 
+// True from a refused write until a read answers. The ref is for replies held by
+// a callback made before the refusal.
+function useStaleFlag() {
+  const [isStale, setStale] = useState(false);
+  const staleRef = useRef(false);
+  const markStale = useCallback((stale: boolean) => {
+    staleRef.current = stale;
+    setStale(stale);
+  }, []);
+
+  return { isStale, staleRef, markStale };
+}
+
+type KnownViewer = { token: string; viewer: TripViewer };
+
+// Acts on a write's refusal for the viewer last read under this token.
+function useReportFailure(
+  token: string,
+  viewerRef: RefObject<KnownViewer | null>,
+  show: (state: SharedTripState<never>) => void,
+  overtake: () => void
+): (failure: TripFailure) => boolean {
+  return useCallback(
+    (failure: TripFailure): boolean => {
+      const known = viewerRef.current;
+      if (known === null || known.token !== token) return false;
+      const handled = actOnRefusal(known.viewer, failure, show);
+      if (handled) overtake();
+      return handled;
+    },
+    [token, viewerRef, show, overtake]
+  );
+}
+
 // The state of one screen of a shared trip. `load` must be stable.
 export function useSharedTrip<T>(
   token: string,
@@ -122,16 +162,8 @@ export function useSharedTrip<T>(
 } {
   const router = useRouter();
   const { state, show, replaceData } = useTokenState<T>(token);
-  const viewerRef = useRef<{ token: string; viewer: TripViewer } | null>(null);
-
-  // True from a refused write until a read answers. The ref is for replies held
-  // by a callback made before the refusal.
-  const [isStale, setStale] = useState(false);
-  const staleRef = useRef(false);
-  const markStale = useCallback((stale: boolean) => {
-    staleRef.current = stale;
-    setStale(stale);
-  }, []);
+  const viewerRef = useRef<KnownViewer | null>(null);
+  const { isStale, staleRef, markStale } = useStaleFlag();
 
   const read = useCallback(
     async (isNewest: () => boolean) => {
@@ -170,19 +202,10 @@ export function useSharedTrip<T>(
       // A change overtakes the re-read after a refusal, so it starts again.
       if (staleRef.current) reload();
     },
-    [token, overtake, replaceData, reload]
+    [token, overtake, replaceData, reload, staleRef]
   );
 
-  const reportFailure = useCallback(
-    (failure: TripFailure): boolean => {
-      const known = viewerRef.current;
-      if (known === null || known.token !== token) return false;
-      const handled = actOnRefusal(known.viewer, failure, show);
-      if (handled) overtake();
-      return handled;
-    },
-    [token, show, overtake]
-  );
+  const reportFailure = useReportFailure(token, viewerRef, show, overtake);
 
   return { state, reload, reloadStale, isStale, setData, reportFailure };
 }

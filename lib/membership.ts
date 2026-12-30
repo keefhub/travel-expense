@@ -66,7 +66,7 @@ export function resolveViewer(token: string): TripViewer | null {
   };
 }
 
-function isMembership(
+export function isMembership(
   entry: JoinedTrip,
   tripId: string,
   participantToken: string

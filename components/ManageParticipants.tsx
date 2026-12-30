@@ -17,7 +17,11 @@ import {
   type TripViewer,
 } from "@/lib/membership";
 import { UNNAMED_CREATOR } from "@/lib/names";
-import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
+import {
+  TRIP_CREATOR_ID,
+  buildAttributionOptions,
+  type AttributionOption,
+} from "@/lib/sharedExpenses";
 import { isOwner } from "@/lib/tripOwner";
 import { isUnconfirmed } from "@/lib/tripErrors";
 import type { TripFailure } from "@/lib/tripApi";
@@ -34,7 +38,6 @@ const HAND_OVER_UNCONFIRMED =
   "The hand-over could not be confirmed. Check your connection and try again.";
 
 type RowAction = "make-owner" | "remove" | "leave";
-type Person = { id: string; name: string };
 
 // What the viewer may do on one person's row.
 function rowActions(
@@ -47,20 +50,6 @@ function rowActions(
     return isOwn ? [] : ["make-owner", "remove"];
   }
   return isOwn ? ["leave"] : [];
-}
-
-// Everyone listed: the creator, until they have left, then the participants.
-function peopleOf({
-  participants,
-  creatorName,
-  creatorLeft,
-}: TripMembers): Person[] {
-  if (creatorLeft) return participants;
-  const founder = {
-    id: TRIP_CREATOR_ID,
-    name: creatorName ?? UNNAMED_CREATOR,
-  };
-  return [founder, ...participants];
 }
 
 // A refusal that shows the screen's controls are out of date.
@@ -156,13 +145,13 @@ function ParticipantList({
   members: TripMembers;
   nameChange: Omit<NameChange, "initialName">;
   disabled: boolean;
-  onAction: (action: RowAction, person: Person) => void;
+  onAction: (action: RowAction, person: AttributionOption) => void;
 }) {
   const { creatorName } = members;
 
   return (
     <ul className="list-card">
-      {peopleOf(members).map((person) => {
+      {buildAttributionOptions(members).map((person) => {
         const isFounder = person.id === TRIP_CREATOR_ID;
         const marks = [
           ...(isFounder && creatorName !== null ? [UNNAMED_CREATOR] : []),
@@ -213,7 +202,7 @@ function HandOverDialog({
   onCancel,
 }: {
   viewer: TripViewer;
-  person: Person;
+  person: AttributionOption;
   onDone: (members: TripMembers) => void;
   onOutdated: (message: string) => void;
   reportFailure: (failure: TripFailure) => boolean;
@@ -369,7 +358,7 @@ function RemovalDialog({
   onCancel,
 }: {
   action: "remove" | "leave";
-  person: Person;
+  person: AttributionOption;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -390,7 +379,7 @@ function RemovalDialog({
   );
 }
 
-type Target = { action: RowAction; person: Person };
+type Target = { action: RowAction; person: AttributionOption };
 
 // The row action being confirmed, what each reply does to the list, and the
 // sentence shown above it.
@@ -404,9 +393,17 @@ function useRowActions({
   const [actionError, setActionError] = useState<string | null>(null);
   const list = useListChanges(viewer, setData);
   const close = () => setTarget(null);
+  // A removal's reply can arrive late, over a window opened since: only the
+  // removal's own window closes.
+  const closeRemoval = (id: string) =>
+    setTarget((current) =>
+      current?.action !== "make-owner" && current?.person.id === id
+        ? null
+        : current
+    );
 
+  // The caller closes its own window.
   function showOutdated(message: string) {
-    close();
     setActionError(message);
     reloadStale();
   }
@@ -434,7 +431,7 @@ function useRowActions({
       setActionError(null);
       list.showReply(reply);
     },
-    remove: (id: string) => void remove(id, close),
+    remove: (id: string) => void remove(id, () => closeRemoval(id)),
   };
 }
 
@@ -456,7 +453,10 @@ function RowDialog({
         viewer={viewer}
         person={person}
         onDone={rows.showHandOver}
-        onOutdated={rows.showOutdated}
+        onOutdated={(message) => {
+          rows.close();
+          rows.showOutdated(message);
+        }}
         reportFailure={reportFailure}
         onCancel={rows.close}
       />
@@ -486,7 +486,7 @@ function Participants(screen: Screen) {
 
   const isAlone =
     isOwner(viewerId, members) &&
-    peopleOf(members).every((person) => person.id === viewerId);
+    buildAttributionOptions(members).every((person) => person.id === viewerId);
 
   return (
     <div className="page">
