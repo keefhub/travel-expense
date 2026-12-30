@@ -55,6 +55,14 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T05:18:43.008Z | dispatch | 4 | risk-review | 5 | pass | claude-sonnet-5-6 | 10/4288/117597/44401 | 28.7s |
 | 2026-12-30T05:18:43.182Z | commit | 4 | - | 5 | committed | - | - | - |
 | 2026-12-30T05:19:21.857Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-30T05:22:33.354Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 24/28554/1900011/237047 | 190.6s |
+| 2026-12-30T05:22:33.355Z | completion | 4 | - | - | review-fix | - | - | - |
+| 2026-12-30T05:28:37.509Z | dispatch | 4 | fix | 6 | done | claude-sonnet-5-6 | 10/5155/222172/47574 | 363.1s |
+| 2026-12-30T05:33:57.914Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-30T05:34:25.292Z | dispatch | 4 | risk-review | 6 | pass | claude-sonnet-5-6 | 10/3833/135182/46889 | 26.6s |
+| 2026-12-30T05:34:25.467Z | commit | 4 | - | 6 | committed | - | - | - |
+| 2026-12-30T05:37:17.976Z | dispatch | - | feature-review | 2 | pass | claude-sonnet-5-6 | 20/19917/1622491/249265 | 134.5s |
+| 2026-12-30T05:37:17.987Z | completion | 4 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -63,7 +71,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 1 | committed |
 | 2 | 1 | committed |
 | 3 | 2 | committed |
-| 4 | 5 | committed |
+| 4 | 6 | committed |
 
 Stops: risk-review-failed, risk-review-failed
 
@@ -113,12 +121,33 @@ Stops: risk-review-failed, risk-review-failed
 - Deviation (fix a4): In REFERENCE.md I also removed the two mentions of `isDepartedShare` (the expenseRecord.ts and tripLedger.ts entries), because that function no longer exists in the code.
 - Decision (fix a5): [auto] I fixed the race in the test's seeded device rather than in the app, because forwarding from `/` to a held shared trip is existing home behaviour that this Step does not change.
 - Deviation (fix a5): In E2E-19, Ana's device now holds a solo trip as well as her `createdTrips` entry, which the test row's seeding does not mention. Without it, `/` forwards to her shared trip at once and the check that she is sent to `/` is timing-dependent. The assertions are unchanged, and the check still fails if she stays on the edit screen.
+- Decision (fix a6): [auto] `showOutdated` no longer closes the dialog itself; the hand-over and removal callers each close their own.
+- Decision (fix a6): [auto] The stale flag and `reportFailure` moved into the private hooks `useStaleFlag` and `useReportFailure` in hooks/useSharedTrip.ts.
+- Deviation (fix a6): The review's four note-level findings were left unchanged: the second-Escape behaviour of the dialog (not verified in a browser), the replace-error sentence being lost when the re-read also fails, ownership not being read again after a refused replace, and a removed founder still seeing the owner card on Settings.
 
 ## Totals
 
-- Events: 49
-- Wall time: 3h 29m 9s (first to last event)
+- Events: 57
+- Wall time: 3h 47m 5s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 518 | 386304 | 20470490 | 2683698 |
+| claude-sonnet-5-6 | 582 | 443763 | 24350346 | 3264473 |
+
+## Completion
+
+### Summary
+A shared trip now has an owner record separate from its founder. The owner can hand the trip to another member, and every
+owner power follows. A former founder can leave or be removed, and their past records keep their name.
+
+### Verification
+Step gates and independent reviews passed for all four Steps; the slice's 24 browser tests passed, the build is clean and
+the feature review passed with no blocking finding. One additive migration.
+
+### Manual checks pending
+None for this slice.
+
+### Follow-ups
+- Offline, a failed "Generate new link" shows "The invite link could not be loaded." in place of its own error sentence.
+- A former owner whose trip page is already open keeps seeing the owner controls until a reload; the server refuses them.
+- A removed founder who opens Settings first sees the owner card until they visit the trip page.
