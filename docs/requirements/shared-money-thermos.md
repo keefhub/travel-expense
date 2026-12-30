@@ -22,7 +22,7 @@ Reports: `thermos-bugs-goal-a2.json` (PASS) and `thermos-quality-goal-a2.json` (
 
 | Id | Class | Finding | Reason | Outcome |
 | -- | ----- | ------- | ------ | ------- |
-| R2 (a) | blocking | The participant route re-implements `actorOf` | Duplicated logic in a permission check | open |
-| R2 (b) | blocking | Recording an expense with a just-removed person reports "Could not reach the server" | A bug (also on master) | open |
-| R2 (c) | blocking | Settle and Undo can be in flight together, so an older reply could overwrite a newer one | An async result can overwrite a newer one | open |
+| R2 (a) | blocking | The participant route re-implements `actorOf` | Duplicated logic in a permission check | fixed in a4ac05b, 85a362f |
+| R2 (b) | blocking | Recording an expense with a just-removed person reports "Could not reach the server" | A bug (also on master) | fixed in a4ac05b, 85a362f |
+| R2 (c) | blocking | Settle and Undo can be in flight together, so an older reply could overwrite a newer one | An async result can overwrite a newer one | fixed in a4ac05b, 85a362f |
 | R2-n | note | Hand-made stores, money-check shape, `RadioBoxes` home, smaller test helpers, long spec files | Not blocking | note |
