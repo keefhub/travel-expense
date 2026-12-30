@@ -14,20 +14,31 @@ function getCategoryColor(index: number, total: number): string {
 export default function CategoryPieChart({
   categoryTotals,
 }: {
-  categoryTotals: CategoryTotal[];
+  // `amountText` is listed beside the name. Entries that have it stay listed,
+  // with no ring, when the amounts add to zero.
+  categoryTotals: (CategoryTotal & { amountText?: string })[];
 }) {
   const total = categoryTotals.reduce((sum, c) => sum + c.amount, 0);
-  if (total <= 0) {
+  const hasRing = total > 0;
+  if (!hasRing && !categoryTotals.some((c) => c.amountText !== undefined)) {
     return null;
   }
 
   const segments = categoryTotals.reduce<
-    { category: string; percent: number; start: number; end: number; color: string }[]
+    {
+      category: string;
+      amountText?: string;
+      percent: number;
+      start: number;
+      end: number;
+      color: string;
+    }[]
   >((acc, c, index) => {
-    const percent = (c.amount / total) * 100;
+    const percent = hasRing ? (c.amount / total) * 100 : 0;
     const start = acc.length > 0 ? acc[acc.length - 1].end : 0;
     acc.push({
       category: c.category,
+      amountText: c.amountText,
       percent,
       start,
       end: start + percent,
@@ -48,14 +59,16 @@ export default function CategoryPieChart({
 
   return (
     <div className="flex items-center gap-5">
-      <div
-        role="img"
-        aria-label={`Spending by category: ${summary}`}
-        className="grid h-28 w-28 shrink-0 place-items-center rounded-full"
-        style={{ background: `conic-gradient(${gradient})` }}
-      >
-        <div className="h-14 w-14 rounded-full bg-(--surface)" />
-      </div>
+      {hasRing && (
+        <div
+          role="img"
+          aria-label={`Spending by category: ${summary}`}
+          className="grid h-28 w-28 shrink-0 place-items-center rounded-full"
+          style={{ background: `conic-gradient(${gradient})` }}
+        >
+          <div className="h-14 w-14 rounded-full bg-(--surface)" />
+        </div>
+      )}
       <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
         {segments.map((s) => (
           <li key={s.category} className="flex items-baseline gap-2 text-sm">
@@ -69,7 +82,15 @@ export default function CategoryPieChart({
                 {s.category}
                 <span className="sr-only">: </span>
               </span>
-              <span className="font-mono text-(--muted)">{s.percent.toFixed(0)}%</span>
+              <span className="flex shrink-0 gap-2 font-mono">
+                {s.amountText !== undefined && (
+                  <>
+                    <span>{s.amountText}</span>
+                    <span className="sr-only">, </span>
+                  </>
+                )}
+                <span className="text-(--muted)">{s.percent.toFixed(0)}%</span>
+              </span>
             </span>
           </li>
         ))}

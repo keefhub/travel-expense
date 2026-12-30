@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import NameField from "@/components/NameField";
 import SharedTripHome from "@/components/SharedTripHome";
+import SharedTripView from "@/components/SharedTripView";
 import { PageSkeleton } from "@/components/Skeleton";
 import TripLoadState from "@/components/TripLoadState";
 import type {
@@ -24,7 +25,12 @@ type ViewState =
   | { status: "invalid" }
   | Extract<SharedTripState<never>, { status: "failed" }>
   | { status: "ready"; trip: SharedTripSummary }
-  | { status: "joined"; joinedTrip: JoinedTrip; details: SharedTripDetails };
+  | {
+      status: "joined";
+      joinedTrip: JoinedTrip;
+      details: SharedTripDetails;
+      persisted: boolean;
+    };
 
 // Where a device that already holds the trip is sent. The old single link with a
 // solo trip opens the app's home.
@@ -107,6 +113,7 @@ export default function JoinTrip({ token }: { token: string }) {
         status: "joined",
         joinedTrip: result.data.joined,
         details: result.data.details,
+        persisted: result.data.persisted,
       });
       if (!result.data.persisted) {
         setStorageWarning(
@@ -173,6 +180,11 @@ export default function JoinTrip({ token }: { token: string }) {
         </form>
       </div>
     );
+  }
+
+  // The trip's page reads the membership from this device.
+  if (view.persisted) {
+    return <SharedTripView token={view.joinedTrip.shareToken} />;
   }
 
   return (

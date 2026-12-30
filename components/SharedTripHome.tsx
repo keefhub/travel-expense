@@ -38,6 +38,8 @@ export default function SharedTripHome({
   memberName,
   isOwner,
   storageWarning,
+  dashboard,
+  exportExpenses,
   sharePanel,
   deleteTrip,
 }: {
@@ -46,6 +48,9 @@ export default function SharedTripHome({
   memberName: string | null;
   isOwner: boolean;
   storageWarning?: string | null;
+  // Shows the budget itself, so the details above leave it out.
+  dashboard?: React.ReactNode;
+  exportExpenses?: React.ReactNode;
   sharePanel?: React.ReactNode;
   deleteTrip?: React.ReactNode;
 }) {
@@ -61,7 +66,7 @@ export default function SharedTripHome({
         </p>
         <p className="text-sm">{days === 1 ? "1 day" : `${days} days`}</p>
         <p className="text-sm">Currency: {trip.currency}</p>
-        {trip.budget !== undefined && (
+        {dashboard === undefined && trip.budget !== undefined && (
           <p className="text-sm">
             Budget: {formatMoney(trip.budget, trip.currency)}
           </p>
@@ -81,6 +86,7 @@ export default function SharedTripHome({
       <Link href={`${base}/expenses/new`} className="btn-primary">
         Add expense
       </Link>
+      {dashboard}
       <nav aria-label="Trip" className="list-card">
         <TripScreenRows
           shareToken={shareToken}
@@ -88,6 +94,7 @@ export default function SharedTripHome({
           rowClassName="row font-medium"
         />
       </nav>
+      {exportExpenses}
       {sharePanel && <div className="card">{sharePanel}</div>}
       <Link href="/trip/new" className="btn-secondary">
         New trip

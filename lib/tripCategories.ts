@@ -32,6 +32,25 @@ export function categoryKey(name: string): string {
   return name.trim().toLowerCase();
 }
 
+/**
+ * From each name given to the name it is totalled under: the listed spelling of
+ * an offered category, else the first spelling given (so give the newest first).
+ */
+export function categoryGroupNames(
+  names: string[],
+  categories: Category[]
+): Map<string, string> {
+  const spellings = new Map(categories.map((c) => [categoryKey(c.name), c.name]));
+  const groups = new Map<string, string>();
+  for (const name of names) {
+    const key = categoryKey(name);
+    const group = spellings.get(key) ?? name;
+    spellings.set(key, group);
+    groups.set(name, group);
+  }
+  return groups;
+}
+
 /** Why `name` cannot be used for a category, as the sentence to show, or null. */
 export function categoryNameProblem(name: string): string | null {
   const trimmed = name.trim();

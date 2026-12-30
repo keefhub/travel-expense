@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import type { Trip } from "@/lib/types";
 import { getExpenses, getExchangeRates } from "@/lib/storage";
@@ -11,12 +10,13 @@ import {
   getRemainingBudget,
   getCategoryTotals,
 } from "@/lib/currency";
+import { getRecentExpenses } from "@/lib/expenses";
 import {
-  getRecentExpenses,
-  RECENT_EXPENSE_LIMIT,
-  EXPENSE_BATCH_SIZE,
-} from "@/lib/expenses";
-import CategoryPieChart from "@/components/CategoryPieChart";
+  BudgetSection,
+  CategorySection,
+  RecentExpenses,
+  TotalSection,
+} from "@/components/DashboardSections";
 import Skeleton from "@/components/Skeleton";
 
 // One column on a phone; from `lg`, the totals sit beside the transactions.
@@ -71,8 +71,15 @@ export default function Dashboard({
     trip.currency,
     rates,
   ).categoryTotals;
-  const [visibleCount, setVisibleCount] = useState(RECENT_EXPENSE_LIMIT);
-  const recentExpenses = getRecentExpenses(expenses, visibleCount);
+  const recentRows = getRecentExpenses(expenses, expenses.length).map(
+    (expense) => ({
+      id: expense.id,
+      href: `/expenses/${expense.id}`,
+      date: expense.date,
+      category: expense.category,
+      amountText: `${expense.currency} ${expense.amount.toFixed(2)}`,
+    }),
+  );
 
   // How much of the budget is gone, for the bar. The figures beside it say the same in words.
   const spentShare =
@@ -109,119 +116,42 @@ export default function Dashboard({
       </div>
 
       <div className="flex min-w-0 flex-col gap-5">
-        <section className="flex flex-col gap-1 rounded-[0.875rem] bg-(--panel) p-5 text-(--panel-foreground)">
-          <h2 className="text-sm font-medium text-(--panel-muted)">Total spending</h2>
-          <p className="font-mono text-4xl leading-tight font-semibold tracking-tighter break-words">
-            <span className="text-xl font-medium tracking-normal text-(--panel-muted)">
-              {trip.currency}{" "}
-            </span>
-            {convertedTotals.convertedTotal.toFixed(2)}
-          </p>
-          {currencyTotals.length > 0 && (
-            <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-(--panel-muted)/25 pt-3 text-sm text-(--panel-muted)">
-              {currencyTotals.map((total) => (
-                <li key={total.currency} className="font-mono">
-                  {total.currency} {total.amount.toFixed(2)}
-                </li>
-              ))}
-            </ul>
+        <TotalSection
+          currency={trip.currency}
+          amountText={convertedTotals.convertedTotal.toFixed(2)}
+          currencyLines={currencyTotals.map(
+            (total) => `${total.currency} ${total.amount.toFixed(2)}`,
           )}
-          {!convertedTotals.isComplete && (
-            <p role="status" className="mt-2 text-sm font-medium text-(--panel-warning)">
-              Converted total is incomplete. Missing a rate for{" "}
-              {convertedTotals.missingCurrencies.join(", ")}.
-            </p>
-          )}
-        </section>
+          missingCurrencies={convertedTotals.missingCurrencies}
+        />
 
         {trip.budget !== undefined && (
-          <section className="card flex flex-col gap-2">
-            <h2 className="section-title">Budget</h2>
-            {spentShare !== null && (
-              <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-(--border)">
-                <div
-                  className={`h-full rounded-full ${isOverBudget ? "bg-(--danger)" : "bg-(--accent)"}`}
-                  style={{ width: `${spentShare * 100}%` }}
-                />
-              </div>
-            )}
-            {remainingBudget !== null ? (
-              <p
-                className={`font-mono font-semibold break-words ${isOverBudget ? "text-(--danger)" : ""}`}
-              >
-                Remaining: {trip.currency} {remainingBudget.toFixed(2)}
-              </p>
-            ) : (
-              <p role="status" className="text-sm font-medium text-(--warning)">
-                Remaining budget cannot be fully calculated yet.
-              </p>
-            )}
-            <p className="font-mono text-sm break-words text-(--muted)">
-              Budget: {trip.currency} {trip.budget.toFixed(2)}
-            </p>
-          </section>
+          <BudgetSection
+            spentShare={spentShare}
+            isOverBudget={isOverBudget}
+            remainingText={
+              remainingBudget !== null
+                ? `${trip.currency} ${remainingBudget.toFixed(2)}`
+                : null
+            }
+            budgetText={`${trip.currency} ${trip.budget.toFixed(2)}`}
+            warnings={
+              remainingBudget === null
+                ? ["Remaining budget cannot be fully calculated yet."]
+                : []
+            }
+          />
         )}
 
         {categoryTotals.length > 0 && (
-          <section className="card flex flex-col gap-3">
-            <h2 className="section-title">Spending by category</h2>
-            <CategoryPieChart categoryTotals={categoryTotals} />
-          </section>
+          <CategorySection categoryTotals={categoryTotals} />
         )}
       </div>
 
-      <section className="flex min-w-0 flex-col gap-3">
-        <h2 className="section-title">Recent transactions</h2>
-        {recentExpenses.length === 0 ? (
-          <p className="empty-state">
-            No expenses recorded yet. Add one from the Add Expense tab.
-          </p>
-        ) : (
-          <ul className="list-card">
-            {recentExpenses.map((expense) => (
-              <li key={expense.id}>
-                <Link href={`/expenses/${expense.id}`} className="row">
-                  {/* Date first in the markup, second on screen: the category is what people scan for. */}
-                  <span className="flex min-w-0 flex-col-reverse">
-                    <span className="font-mono text-xs text-(--muted)">{expense.date}</span>
-                    <span className="sr-only"> · </span>
-                    <span className="truncate font-medium">{expense.category}</span>
-                  </span>
-                  <span className="shrink-0 font-mono font-medium">
-                    {expense.currency} {expense.amount.toFixed(2)}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-        {(visibleCount < expenses.length || visibleCount > RECENT_EXPENSE_LIMIT) && (
-          <div className="flex justify-center gap-2">
-            {visibleCount < expenses.length && (
-              <button
-                type="button"
-                className="btn-text"
-                onClick={() =>
-                  setVisibleCount(
-                    Math.min(visibleCount + EXPENSE_BATCH_SIZE, expenses.length),
-                  )
-                }
-              >
-                Show more
-              </button>
-            )}
-            {visibleCount > RECENT_EXPENSE_LIMIT && (
-              <button
-                type="button"
-                className="btn-text"
-                onClick={() => setVisibleCount(RECENT_EXPENSE_LIMIT)}
-              >
-                Show less
-              </button>
-            )}
-          </div>
-        )}
-      </section>
+      <RecentExpenses
+        rows={recentRows}
+        emptyText="No expenses recorded yet. Add one from the Add Expense tab."
+      />
     </div>
   );
 }

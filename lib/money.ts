@@ -6,6 +6,16 @@ export function isWholeUnitCurrency(currency: string): boolean {
   return WHOLE_UNIT_CURRENCIES.has(currency);
 }
 
+// The integer units money is added in: what the currency shows, so whole yen,
+// won and dong and otherwise cents.
+export function toUnits(amount: number, currency: string): number {
+  return Math.round(isWholeUnitCurrency(currency) ? amount : amount * 100);
+}
+
+export function fromUnits(units: number, currency: string): number {
+  return isWholeUnitCurrency(currency) ? units : units / 100;
+}
+
 // A stored fraction of a whole-unit currency keeps its two decimals.
 export function formatAmount(amount: number, currency: string): string {
   const whole = isWholeUnitCurrency(currency) && Number.isInteger(amount);

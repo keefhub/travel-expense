@@ -6,7 +6,9 @@ export interface CurrencyTotal {
   amount: number;
 }
 
-export function getExpenseTotalsByCurrency(expenses: Expense[]): CurrencyTotal[] {
+export function getExpenseTotalsByCurrency(
+  expenses: Pick<Expense, "currency" | "amount">[]
+): CurrencyTotal[] {
   const totals = new Map<string, number>();
   for (const expense of expenses) {
     totals.set(expense.currency, (totals.get(expense.currency) ?? 0) + expense.amount);
