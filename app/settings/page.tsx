@@ -12,6 +12,7 @@ import {
   resetAppData,
 } from "@/lib/storage";
 import { creatorAccesses } from "@/lib/deviceTrips";
+import { downloadCsv } from "@/lib/download";
 import { formatExpensesAsCsv } from "@/lib/export";
 import ExchangeRateForm from "@/components/ExchangeRateForm";
 import ResetAppDataConfirm from "@/components/ResetAppDataConfirm";
@@ -38,19 +39,6 @@ function readResetWarning(): ResetWarning {
     ),
     hasJoinedTrips: getJoinedTrips().length > 0,
   };
-}
-
-function downloadExpensesCsv(): void {
-  const csv = formatExpensesAsCsv(getExpenses());
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = "expenses.csv";
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
 }
 
 export default function SettingsPage() {
@@ -132,7 +120,7 @@ export default function SettingsPage() {
                 return;
               }
               setExportMessage(null);
-              downloadExpensesCsv();
+              downloadCsv("expenses.csv", formatExpensesAsCsv(expenses));
             }}
           >
             Export expenses

@@ -1,8 +1,10 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
   addExpense,
   asCreator,
   button,
+  createdEntry,
   createTrip,
   join,
   joinedEntry,
@@ -430,6 +432,306 @@ test("E2E-13 [guard]: a removed member sees no dashboard and no download", async
     await expect(page.getByRole("heading", { name })).toHaveCount(0);
   }
   await expect(button(page, "Export expenses")).toHaveCount(0);
+});
+
+const CSV_HEADER =
+  "Date,Category,Currency,Amount,Payment Method,Location,Description,Paid by,Split among";
+const EXPORT_FAILED =
+  "The expenses could not be downloaded. Check your connection and try again.";
+
+/** Presses "Export expenses" and reads the file it downloads. */
+async function exportFile(page: Page): Promise<string> {
+  await expect(button(page, "Export expenses")).toBeVisible();
+  const started = page.waitForEvent("download");
+  await button(page, "Export expenses").click();
+  const download = await started;
+  expect(download.suggestedFilename()).toBe("expenses.csv");
+  return readFile(await download.path(), "utf8");
+}
+
+/** The cells of each row of a CSV text, quotes undone and the byte order mark left out. */
+function cellsOf(text: string): string[][] {
+  const rows: string[][] = [[]];
+  for (const [, quoted, plain, end] of text
+    .replace(/^\uFEFF/, "")
+    .matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r\n|$)/g)) {
+    rows[rows.length - 1].push(quoted === undefined ? plain : quoted.replace(/""/g, '"'));
+    if (end === "") break;
+    if (end === "\r\n") rows.push([]);
+  }
+  return rows;
+}
+
+/** Records an expense with exactly these fields, as the creator. */
+async function record(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  data: Record<string, unknown>
+): Promise<void> {
+  const response = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: { payerParticipantId: null, ...data },
+  });
+  expect(response.status()).toBe(201);
+}
+
+/** Every file this page downloads from now on. */
+function downloadsOf(page: Page): string[] {
+  const names: string[] = [];
+  page.on("download", (download) => names.push(download.suggestedFilename()));
+  return names;
+}
+
+test("E2E-14: a member downloads every expense with who paid and who owes", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, S);
+  const aisha = await join(request, trip, "Aisha");
+  const ben = await join(request, trip, "Ben");
+  const cara = await join(request, trip, "Cara");
+  await record(request, trip, {
+    date: "2026-03-02",
+    category: "Food",
+    currency: "SGD",
+    amount: 100,
+    paymentMethod: "Cash",
+    location: "Bugis",
+    description: "Dinner",
+    payers: [
+      { participantId: aisha.participantId, amount: 60 },
+      { participantId: ben.participantId, amount: 40 },
+    ],
+    shares: [
+      { participantId: aisha.participantId, amount: 33.33 },
+      { participantId: ben.participantId, amount: 33.33 },
+      { participantId: cara.participantId, amount: 33.34 },
+    ],
+  });
+  await record(request, trip, {
+    date: "2026-03-01",
+    category: "Transport",
+    currency: "JPY",
+    amount: 1200,
+    paymentMethod: "Cash",
+    location: "Tokyo",
+    payerParticipantId: cara.participantId,
+    shares: [{ participantId: cara.participantId, amount: 1200 }],
+  });
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, aisha, "Aisha", S)] });
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  const text = await exportFile(page);
+
+  expect(text.charCodeAt(0)).toBe(0xfeff);
+  const lines = text.slice(1).split("\r\n");
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toBe(CSV_HEADER);
+  expect(lines[1].startsWith("2026-03-02,Food,SGD,100.00,Cash,Bugis,Dinner,")).toBe(true);
+  const first = cellsOf(text)[1];
+  expect(first).toHaveLength(9);
+  expect(first[7].split("; ").sort()).toEqual(["Aisha SGD 60.00", "Ben SGD 40.00"]);
+  expect(first[8].split("; ").sort()).toEqual([
+    "Aisha SGD 33.33",
+    "Ben SGD 33.33",
+    "Cara SGD 33.34",
+  ]);
+  expect(lines[2]).toBe("2026-03-01,Transport,JPY,1200,Cash,Tokyo,,Cara JPY 1200,Cara JPY 1200");
+});
+
+test("E2E-15: text that a spreadsheet would run as a formula is guarded", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, S);
+  for (const [date, location] of [
+    ["2026-03-04", "=SUM(A1:A9)"],
+    ["2026-03-03", "+65 9000 0000"],
+    ["2026-03-02", "-airport"],
+    ["2026-03-01", "@hotel"],
+  ]) {
+    await record(request, trip, {
+      date,
+      category: "Food",
+      currency: "SGD",
+      amount: 5,
+      paymentMethod: "Cash",
+      location,
+      shares: [{ participantId: null, amount: 5 }],
+    });
+  }
+  await openAsMember(page, request, trip);
+
+  const rows = cellsOf(await exportFile(page)).slice(1);
+
+  expect(rows.map((row) => row[5])).toEqual([
+    "'=SUM(A1:A9)",
+    "'+65 9000 0000",
+    "'-airport",
+    "'@hotel",
+  ]);
+});
+
+test("E2E-16: guarded names and categories and quoted text stay as typed", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, S);
+  const mei = await join(request, trip, "=Mei");
+  const added = await request.post(`/api/trips/${trip.id}/categories`, {
+    headers: asCreator(trip),
+    data: { name: "+Extra", retryKey: "k1" },
+  });
+  expect(added.status()).toBe(200);
+  await record(request, trip, {
+    date: "2026-03-01",
+    category: "+Extra",
+    currency: "SGD",
+    amount: 5,
+    paymentMethod: "Cash",
+    location: 'Café 東京, "west"',
+    description: "first\nsecond",
+    payerParticipantId: mei.participantId,
+    shares: [{ participantId: mei.participantId, amount: 5 }],
+  });
+  await openAsMember(page, request, trip);
+
+  const text = await exportFile(page);
+
+  expect(text).toContain(",'+Extra,");
+  expect(text).toContain(',"Café 東京, ""west""",');
+  expect(text).toContain(',"first\nsecond",');
+  const row = cellsOf(text)[1];
+  expect([row[7], row[8]]).toEqual(["'=Mei SGD 5.00", "'=Mei SGD 5.00"]);
+});
+
+test("E2E-17: a leading tab or line break is guarded and then quoted", async () => {
+  // Loaded here so that only this test depends on the export existing.
+  const { csvOf } = (await import("../lib/export")) as unknown as {
+    csvOf: (header: string[], rows: string[][]) => string;
+  };
+
+  expect(csvOf(["A"], [["\tx"], ["\ny"], ["\rz"], ["a=b"]])).toBe(
+    "\uFEFFA\r\n'\tx\r\n\"'\ny\"\r\n\"'\rz\"\r\na=b"
+  );
+});
+
+test("E2E-18: a trip with no expenses says so and downloads nothing", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, S);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, S)] });
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(total(page, "SGD 0.00")).toBeVisible();
+  await expect(button(page, "Export expenses")).toBeVisible();
+  const downloads = downloadsOf(page);
+
+  const replied = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname === `/api/trips/${trip.id}/expenses`
+  );
+  await button(page, "Export expenses").click();
+  await replied;
+
+  await expect(
+    page.getByRole("status").filter({ hasText: "This trip has no expenses to export." })
+  ).toBeVisible();
+  expect(downloads).toEqual([]);
+});
+
+test("E2E-19: a failed download says so, and pressing again downloads", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, S);
+  await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
+  await openAsMember(page, request, trip);
+  await expect(total(page, "SGD 5.00")).toBeVisible();
+  await expect(button(page, "Export expenses")).toBeVisible();
+  const downloads = downloadsOf(page);
+  await page.route("**/api/trips/*/expenses", (route) => route.abort());
+
+  await button(page, "Export expenses").click();
+
+  const alert = page.getByRole("alert").filter({ hasText: EXPORT_FAILED });
+  await expect(alert).toBeVisible();
+  await expect(total(page, "SGD 5.00")).toBeVisible();
+  expect(downloads).toEqual([]);
+
+  await page.unroute("**/api/trips/*/expenses");
+  await exportFile(page);
+  await expect(alert).toHaveCount(0);
+});
+
+test("E2E-20: the download reads the expenses again when pressed", async ({ page, request }) => {
+  const trip = await createTrip(request, S);
+  await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
+  await openAsMember(page, request, trip);
+  await expect(total(page, "SGD 5.00")).toBeVisible();
+  await spend(request, trip, ["2026-03-02", "Food", "SGD", 7]);
+
+  const rows = cellsOf(await exportFile(page)).slice(1);
+
+  expect(rows.map((row) => row.slice(0, 4))).toEqual([
+    ["2026-03-02", "Food", "SGD", "7.00"],
+    ["2026-03-01", "Food", "SGD", "5.00"],
+  ]);
+});
+
+test("E2E-21: the solo file has the byte order mark, the guard and whole yen", async ({
+  page,
+}) => {
+  await seedDevice(page, {
+    trip: {
+      destinationCountry: "Japan",
+      currency: "JPY",
+      startDate: "2026-03-01",
+      endDate: "2026-03-10",
+    },
+    expenses: [
+      {
+        id: "solo-1",
+        amount: 1200,
+        currency: "JPY",
+        category: "Food",
+        date: "2026-03-02",
+        paymentMethod: "Cash",
+        location: "=x",
+      },
+    ],
+  });
+  await page.goto("/settings");
+
+  const text = await exportFile(page);
+
+  expect(text.charCodeAt(0)).toBe(0xfeff);
+  const lines = text.slice(1).split("\r\n");
+  expect(lines[0]).toBe("Date,Category,Currency,Amount,Payment Method,Location,Description");
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toContain("JPY,1200,");
+  expect(cellsOf(text)[1][5]).toBe("'=x");
+});
+
+test("E2E-22: a member removed while the page is open gets no file", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, S);
+  await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
+  const member = await asJoinedMember(page, request, trip);
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(total(page, "SGD 5.00")).toBeVisible();
+  await expect(button(page, "Export expenses")).toBeVisible();
+  const downloads = downloadsOf(page);
+  await removeMember(request, trip, member);
+
+  await button(page, "Export expenses").click();
+
+  await expect(page.getByText("You have been removed from this trip.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Total spending" })).toHaveCount(0);
+  expect(downloads).toEqual([]);
 });
 
 test("E2E-23: rates read for another trip currency fail the load", async ({

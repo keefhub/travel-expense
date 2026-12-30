@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import DeleteTrip from "@/components/DeleteTrip";
+import ExportExpenses from "@/components/ExportExpenses";
 import InvitePanel from "@/components/InvitePanel";
 import SharedTripHome from "@/components/SharedTripHome";
 import TripDashboard from "@/components/TripDashboard";
@@ -70,6 +71,9 @@ export default function SharedTripView({ token }: { token: string }) {
             rates={rates}
             categories={categories}
           />
+        }
+        exportExpenses={
+          <ExportExpenses viewer={viewer} reportFailure={reportFailure} />
         }
         sharePanel={
           owns && (
