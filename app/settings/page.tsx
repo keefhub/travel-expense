@@ -15,6 +15,7 @@ import { creatorAccesses } from "@/lib/deviceTrips";
 import { downloadCsv } from "@/lib/download";
 import { formatExpensesAsCsv } from "@/lib/export";
 import ExchangeRateForm from "@/components/ExchangeRateForm";
+import OldTripCard from "@/components/OldTripCard";
 import ResetAppDataConfirm from "@/components/ResetAppDataConfirm";
 import ShareTripLink from "@/components/ShareTripLink";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -43,7 +44,10 @@ function readResetWarning(): ResetWarning {
 
 export default function SettingsPage() {
   const router = useRouter();
-  const trip = useStoredOnce(getTrip);
+  const storedTrip = useStoredOnce(getTrip);
+  const [oldTripGone, setOldTripGone] = useState(false);
+  // Once erased, nothing on this screen may still act on the old trip.
+  const trip = oldTripGone ? null : storedTrip;
   const [resetWarning, setResetWarning] = useState<ResetWarning | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
@@ -94,6 +98,7 @@ export default function SettingsPage() {
   return (
     <div className="page">
       <h1 className="page-title">Settings</h1>
+      <OldTripCard onGone={() => setOldTripGone(true)} />
       {trip !== null && (
         <>
           <ShareTripLink trip={trip} />

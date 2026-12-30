@@ -122,6 +122,42 @@ export function saveJoinedTrips(trips: JoinedTrip[]): SaveResult {
   return safeSetItem(STORAGE_KEYS.joinedTrips, trips);
 }
 
+export interface SoloValues {
+  trip: string | null;
+  expenses: string | null;
+  categories: string | null;
+  exchangeRates: string | null;
+}
+
+// The old solo values as stored; null when reading throws. No write test, so a
+// full device can still be read.
+export function readSoloValues(): SoloValues | null {
+  try {
+    const read = (key: string) => window.localStorage.getItem(key);
+    return {
+      trip: read(STORAGE_KEYS.trip),
+      expenses: read(STORAGE_KEYS.expenses),
+      categories: read(STORAGE_KEYS.categories),
+      exchangeRates: read(STORAGE_KEYS.exchangeRates),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Only the four solo values, the trip record last. No write test.
+export function removeSoloData(): SaveResult {
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.expenses);
+    window.localStorage.removeItem(STORAGE_KEYS.categories);
+    window.localStorage.removeItem(STORAGE_KEYS.exchangeRates);
+    window.localStorage.removeItem(STORAGE_KEYS.trip);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: SAVE_ERROR_MESSAGE };
+  }
+}
+
 // Never removes the shared link, the created trips or the joined trips: their tokens are the only
 // proof of who this device is. A shared trip's record stays with its link.
 export function resetAppData(): SaveResult {
