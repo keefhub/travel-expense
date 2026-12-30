@@ -11,7 +11,6 @@ import {
   type SaveResult,
 } from "@/lib/storage";
 import { getSwitcherEntries, type SwitcherEntry } from "@/lib/tripSwitcher";
-import type { TripExit } from "@/lib/tripErrors";
 import type {
   CreatedTrip,
   SharedTripLink,
@@ -78,10 +77,10 @@ export function updateCreatorAccess(
   );
 }
 
-// The old single link goes only when the server has said the creator was
-// removed; a deleted trip keeps it.
-export function forgetCreatorAccess(tripId: string, reason: TripExit): void {
-  if (reason === "removed") removeSharedTripLink(tripId);
+// Only after the server has confirmed that the trip or the creator is gone. The
+// old single link goes only when it is this trip's.
+export function forgetCreatorAccess(tripId: string): void {
+  removeSharedTripLink(tripId);
   saveCreatedTrips(
     getCreatedTrips().filter((entry) => entry.tripId !== tripId)
   );

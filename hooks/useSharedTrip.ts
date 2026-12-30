@@ -50,7 +50,7 @@ function actOnRefusal(
 ): boolean {
   const next = stateAfterRefusal(viewer.role, failure);
   if (next === null) return false;
-  if (next.status === "out") forgetAfterExit(viewer, next.reason);
+  if (next.status === "out") forgetAfterExit(viewer);
   show(next);
   return true;
 }

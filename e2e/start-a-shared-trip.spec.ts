@@ -248,7 +248,7 @@ test("E2E-08: a server problem keeps the created trip, and Retry loads it", asyn
   await expect(main.getByText("Budget: JPY 200000")).toBeVisible();
 });
 
-test("E2E-09: a deleted trip leaves the created trips, and the old link is kept", async ({
+test("E2E-09: a deleted trip leaves the created trips, and its own old link goes", async ({
   page,
   request,
 }) => {
@@ -278,7 +278,7 @@ test("E2E-09: a deleted trip leaves the created trips, and the old link is kept"
 
   await expect(gone).toContainText("This trip is no longer available.");
   expect(await storedJson(page, STORAGE_KEYS.createdTrips)).toStrictEqual([createdEntry(second)]);
-  expect(await stored(page, STORAGE_KEYS.sharedTripLink)).toBe(JSON.stringify(linkOf(third)));
+  expect(await stored(page, STORAGE_KEYS.sharedTripLink)).toBeNull();
 });
 
 test("E2E-10: the old link opens the server trip and is not moved", async ({ page, request }) => {

@@ -1,14 +1,26 @@
-import { test, expect, type APIRequestContext, type APIResponse } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type Browser,
+  type Page,
+} from "@playwright/test";
 import { localDatabase } from "./support/database";
 import {
   J,
+  STORAGE_KEYS,
   addExpense,
   asCreator,
   asMember,
   createTrip,
+  createdEntry,
   handOver,
   join,
+  joinedEntry,
+  linkOf,
   removeMember,
+  seedDevice,
   type CreatedSharedTrip,
   type Participant,
   type TripData,
@@ -305,4 +317,64 @@ test("E2E-11: someone who is not the owner can neither read what is unsettled no
     status: 404,
     body: { error: "Trip not found.", code: "trip-gone" },
   });
+});
+
+// A new browser holding these entries, opened on the trip's page.
+async function openDevice(
+  browser: Browser,
+  trip: CreatedSharedTrip,
+  data: Parameters<typeof seedDevice>[1]
+): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await seedDevice(page, data);
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "This trip is no longer available."
+  );
+  return page;
+}
+
+const storedValue = (page: Page, key: keyof typeof STORAGE_KEYS): Promise<unknown> =>
+  page.evaluate(
+    (name) => JSON.parse(window.localStorage.getItem(name) ?? "null") as unknown,
+    STORAGE_KEYS[key]
+  );
+
+test("E2E-02: a device told that the trip is gone forgets every access to it", async ({
+  browser,
+  request,
+}) => {
+  const founded: TripData & { creatorName: string } = { ...J, creatorName: "Ben" };
+  const trip = await createTrip(request, founded);
+  const ana = await join(request, trip, "Ana");
+  const chen = await join(request, trip, "Chen");
+  await handOver(request, trip, ana);
+  const other = await createTrip(request);
+  const chenOther = await join(request, other, "Chen");
+  expect((await deleteTrip(request, trip, asMember(ana))).status).toBe(200);
+
+  const ben = await openDevice(browser, trip, {
+    createdTrips: [createdEntry(trip), createdEntry(other)],
+    sharedTripLink: linkOf(trip),
+  });
+  expect(await storedValue(ben, "createdTrips"), "Ben's created trips").toEqual([
+    createdEntry(other),
+  ]);
+  expect(await storedValue(ben, "sharedTripLink"), "Ben's old link").toBeNull();
+
+  const member = await openDevice(browser, trip, {
+    joinedTrips: [joinedEntry(trip, chen, "Chen"), joinedEntry(other, chenOther, "Chen")],
+  });
+  expect(await storedValue(member, "joinedTrips"), "Chen's joined trips").toEqual([
+    joinedEntry(other, chenOther, "Chen"),
+  ]);
+
+  const third = await openDevice(browser, trip, {
+    createdTrips: [createdEntry(trip)],
+    sharedTripLink: linkOf(other),
+  });
+  expect(await storedValue(third, "sharedTripLink"), "the third device's old link").toEqual(
+    linkOf(other)
+  );
+  expect(await storedValue(third, "createdTrips"), "the third device's created trips").toEqual([]);
 });

@@ -20,7 +20,6 @@ import {
   type ParticipantAuth,
   type TripResult,
 } from "@/lib/tripApi";
-import type { TripExit } from "@/lib/tripErrors";
 import type {
   JoinedTrip,
   SharedTripDetails,
@@ -147,10 +146,10 @@ export function forgetMembership(
 }
 
 // After a confirmed refusal, which proves this access is of no more use.
-export function forgetAfterExit(viewer: TripViewer, reason: TripExit): void {
+export function forgetAfterExit(viewer: TripViewer): void {
   if (viewer.role === "participant") {
     forgetMembership(viewer.tripId, viewer.auth.token);
   } else {
-    forgetCreatorAccess(viewer.tripId, reason);
+    forgetCreatorAccess(viewer.tripId);
   }
 }

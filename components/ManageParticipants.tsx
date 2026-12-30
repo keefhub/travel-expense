@@ -345,7 +345,7 @@ function useRemoval({
 
     onRemoved(removedId);
     if (removedId === viewer.optionId) {
-      forgetAfterExit(viewer, "removed");
+      forgetAfterExit(viewer);
       router.push("/");
     }
   };

@@ -994,12 +994,12 @@ test("E2E-25: the new-expense and expense screens keep the trip when the server 
   expect(await storedJoined(page)).toHaveLength(1);
 });
 
-test("E2E-26: the creator of a deleted trip is told it is gone and keeps the link", async ({
+test("E2E-26: the creator of a deleted trip is told it is gone and the device forgets the link", async ({
   page,
   request,
 }) => {
   const trip = await createTrip(request);
-  const link = await seedCreator(page, trip, trip.shareToken);
+  await seedCreator(page, trip, trip.shareToken);
   const deleted = await request.delete(`/api/trips/${trip.id}`, { headers: asCreator(trip) });
   expect(deleted.status()).toBe(200);
 
@@ -1008,7 +1008,7 @@ test("E2E-26: the creator of a deleted trip is told it is gone and keeps the lin
   await expect(alertWith(page, GONE_TEXT)).toHaveText(GONE_TEXT);
   await expect(heading(page, "Participants")).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
-  expect(await storedLink(page)).toEqual(link);
+  expect(await storedLink(page)).toBeNull();
 });
 
 test("E2E-27: a creator whose token is refused is never told they were removed", async ({
