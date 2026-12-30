@@ -67,6 +67,15 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T09:25:39.352Z | dispatch | 5 | risk-review | 5 | pass | claude-sonnet-5-6 | 10/4375/146245/63203 | 31.0s |
 | 2026-12-30T09:25:39.534Z | commit | 5 | - | 5 | committed | - | - | - |
 | 2026-12-30T09:38:45.251Z | completion | 5 | - | - | e2e-pass | - | - | - |
+| 2026-12-30T09:40:28.214Z | dispatch | - | feature-review | 3 | fail | claude-sonnet-5-6 | 14/14178/667460/181959 | 102.0s |
+| 2026-12-30T09:40:28.217Z | stop | - | - | - | feature-review-failed | - | - | - |
+| 2026-12-30T09:47:34.707Z | dispatch | 5 | fix | 6 | done | claude-sonnet-5-6 | 14/5481/395383/72147 | 393.4s |
+| 2026-12-30T09:52:22.461Z | gate | 5 | - | - | pass | - | - | - |
+| 2026-12-30T09:53:10.560Z | dispatch | 5 | risk-review | 6 | pass | claude-sonnet-5-6 | 10/7009/144729/67257 | 46.9s |
+| 2026-12-30T09:53:10.728Z | commit | 5 | - | 6 | committed | - | - | - |
+| 2026-12-30T10:06:21.049Z | completion | 5 | - | - | e2e-pass | - | - | - |
+| 2026-12-30T10:08:09.443Z | dispatch | - | feature-review | 4 | pass | claude-sonnet-5-6 | 14/14527/587587/177885 | 107.2s |
+| 2026-12-30T10:08:09.449Z | completion | 5 | - | - | review-pass | - | - | - |
 
 ## Steps
 
@@ -76,9 +85,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2 | 1 | committed |
 | 3 | 1 | committed |
 | 4 | 2 | committed |
-| 5 | 5 | committed |
+| 5 | 6 | committed |
 
-Stops: completion-fix-failed, feature-review-failed
+Stops: completion-fix-failed, feature-review-failed, feature-review-failed
 
 ## Decisions and deviations
 
@@ -141,12 +150,31 @@ Stops: completion-fix-failed, feature-review-failed
 - Decision (fix a5): [auto] In SharedExpenseForm.tsx the save and its refusal handling moved to useRecordSave.
 - Decision (fix a5): [auto] PATCH now uses keepSpelling and writeEdit, with the checks in the same order as before.
 - Decision (fix a5): [auto] In AddCategoryModal.tsx the name, error, pending and submit logic moved to useAddCategoryForm.
+- Decision (fix a6): [auto] The omission is decided only in `buildPayload` in lib/expenseDraft.ts; `category` is optional on `EditExpensePayload`, the create payload still requires it, and the server routes are unchanged.
+- Decision (fix a6): [auto] As with an unchanged split, if an edit's save went unconfirmed after changing the category and the user then switches back to the opening category with no other change, the server answers with the stored expense and the screen shows the newer category.
 
 ## Totals
 
-- Events: 61
-- Wall time: 7h 46m 47s (first to last event)
+- Events: 70
+- Wall time: 8h 16m 11s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 526 | 382059 | 17572147 | 2693909 |
+| claude-sonnet-5-6 | 578 | 423254 | 19367306 | 3193157 |
+
+## Completion
+
+### Summary
+A shared trip keeps its own category list. Any member can add, rename and delete categories; past expenses keep the name.
+
+### Verification
+Five Steps passed their gates and reviews. The feature review failed three times before passing: first on a stale write,
+duplicated and oversized code; then on four functions over length; then on a category rename being undone by an open edit,
+now fixed with a test. One additive migration.
+
+### Manual checks pending
+None for this slice.
+
+### Follow-ups
+- Adding a category another member has just added says it exists while the list does not show it until a reload.
+- A rename landing between two reads can list the old and new name once, until the next load.
