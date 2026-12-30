@@ -351,6 +351,9 @@ Data used below. **O** = stored trip `{Japan, JPY, 2026-03-01, 2026-03-10, budge
 
 ### Step 4 — thermos fix (S1): one confirmation form for removal and one usable-rate rule
 
+After commit: the removal-window part was reverted (`components/ManageParticipants.tsx` is as before this Step), so its
+Done-when lines about that window do not describe the code. The usable-rate part stands.
+
 - **Tests:** none
 - **Depends on:** Step 3
 - **Files:**

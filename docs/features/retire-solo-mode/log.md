@@ -54,6 +54,12 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T20:11:12.580Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 12/5058/180702/64351 | 33.2s |
 | 2026-12-30T20:11:12.794Z | commit | 4 | - | 1 | committed | - | - | - |
 | 2026-12-30T20:28:01.202Z | completion | 4 | - | - | e2e-pass | - | - | - |
+| 2026-12-30T20:30:10.222Z | dispatch | - | feature-review | 2 | fail | claude-sonnet-5-6 | 18/19479/1727289/341996 | 128.1s |
+| 2026-12-30T20:30:10.225Z | completion | 4 | - | - | review-fix | - | - | - |
+| 2026-12-30T20:34:13.942Z | dispatch | 4 | fix | 2 | done | claude-sonnet-5-6 | 14/3096/333828/46251 | 242.7s |
+| 2026-12-30T20:46:06.768Z | gate | 4 | - | - | fail | - | - | - |
+| 2026-12-30T20:46:06.770Z | stop | - | - | - | completion-fix-failed | - | - | - |
+| 2026-12-30T21:17:18.251Z | completion | 4 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -62,9 +68,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 1 | committed |
 | 2 | 3 | committed |
 | 3 | 1 | committed |
-| 4 | 1 | committed |
+| 4 | 2 | committed |
 
-Stops: station-fault, station-fault
+Stops: station-fault, station-fault, completion-fix-failed
 
 ## Decisions and deviations
 
@@ -101,15 +107,18 @@ Stops: station-fault, station-fault
 - Decision (implement a1): [auto] usableRate accepts a null rate, because the dashboard's TripRate list can hold a currency with no saved rate.
 - Decision (implement a1): [auto] getTripBalances no longer filters out the trip currency before looking for missing rates, because usableRate returns 1 for it.
 - Decision (implement a1): [auto] REFERENCE.md's tripDashboard.ts entry and the imports listed in its balances.ts entry were updated along with the two entries the step names.
+- Decision (fix a2): [auto] The five findings marked as notes were left unfixed, because the factory's rule is that notes are listed in the pull request and not fixed unasked: no createdTrips seed in E2E-25, the stale JoinTrip.tsx entry in REFERENCE.md, typed setup values lost on erase, the empty-category sentence, and the unused HeldTrip fields.
+- Deviation (fix a2): The Step 4 note in spec.md still says "The request's time limit is not changed", which the code no longer follows; I did not edit spec.md, so that sentence needs amending as the finding asks.
+- Deviation (fix a2): `lib/participants.ts` is not in Step 4's Files; it was changed because the blocking finding names it.
 
 ## Totals
 
-- Events: 48
-- Wall time: 18h 33m 24s (first to last event)
+- Events: 54
+- Wall time: 19h 22m 41s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 522 | 351741 | 28919616 | 2743825 |
+| claude-sonnet-5-6 | 554 | 374316 | 30980733 | 3132072 |
 
 ## Completion
 
