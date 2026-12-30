@@ -6,16 +6,15 @@ import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import Dialog, { useBlockEscape } from "@/components/Dialog";
 import Field from "@/components/Field";
 
-export default function AddCategoryModal({
-  add,
-  onAdded,
-  onCancel,
-}: {
+type AddCategoryModalProps = {
   add: (name: string) => SaveOutcome | Promise<SaveOutcome>;
   // The add was saved; `name` is the typed name without its outer spaces.
   onAdded: (name: string) => void;
   onCancel: () => void;
-}) {
+};
+
+// The typed name, its error and the sending of it.
+function useAddCategoryForm({ add, onAdded, onCancel }: AddCategoryModalProps) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const { pending, run } = useSubmitOnce();
@@ -39,6 +38,14 @@ export default function AddCategoryModal({
       return "again";
     });
   }
+
+  return { name, setName, error, pending, handleSubmit };
+}
+
+export default function AddCategoryModal(props: AddCategoryModalProps) {
+  const { onCancel } = props;
+  const { name, setName, error, pending, handleSubmit } =
+    useAddCategoryForm(props);
 
   return (
     <Dialog

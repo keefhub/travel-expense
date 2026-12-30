@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import {
   checkExpenseCategory,
   storeCategoryNames,
@@ -108,6 +109,39 @@ function expenseReply(row: ExpenseRow, people: TripPeople): Response {
   );
 }
 
+// The held category keeps its stored spelling, so a page opened before a rename
+// of capitals only cannot write the old name back.
+function keepSpelling(input: ExpenseInput, stored: ExpenseInput): ExpenseInput {
+  return categoryKey(input.category) === categoryKey(stored.category)
+    ? { ...input, category: stored.category }
+    : input;
+}
+
+// The last check, on the category, and then the write.
+async function writeEdit(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  row: ExpenseRow,
+  next: ExpenseInput,
+  people: TripPeople,
+  changes: { sendsShares: boolean; editedBy: string }
+): Promise<Response> {
+  // Before the write, which may take a name off its only expense.
+  await storeCategoryNames(tx, tripId);
+  const category = await checkExpenseCategory(
+    tx,
+    tripId,
+    next.category,
+    toExpenseInput(row).category
+  );
+  if (!category.ok) return refuse(category.reason);
+
+  return expenseReply(
+    await updateExpense(tx, row, next, people, changes),
+    people
+  );
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string; expenseId: string }> }
@@ -130,12 +164,7 @@ export async function PATCH(
       const stored = toExpenseInput(row);
       const parsed = parseExpenseInput(body, stored);
       if (!parsed.ok) return parseRefusal(parsed.reason);
-      // The held category keeps its stored spelling, so a page opened before a
-      // rename of capitals only cannot write the old name back.
-      const next =
-        categoryKey(parsed.input.category) === categoryKey(stored.category)
-          ? { ...parsed.input, category: stored.category }
-          : parsed.input;
+      const next = keepSpelling(parsed.input, stored);
       const { version } = body;
       if (version !== undefined && !Number.isInteger(version)) {
         return invalidExpense();
@@ -158,21 +187,10 @@ export async function PATCH(
       const refusal = refusalOf(row, next, people, sendsShares);
       if (refusal !== null) return refusal;
 
-      // Before the write, which may take a name off its only expense.
-      await storeCategoryNames(tx, id);
-      const category = await checkExpenseCategory(
-        tx,
-        id,
-        next.category,
-        stored.category
-      );
-      if (!category.ok) return refuse(category.reason);
-
-      const updated = await updateExpense(tx, row, next, people, {
+      return writeEdit(tx, id, row, next, people, {
         sendsShares,
         editedBy: actorOf(access.member),
       });
-      return expenseReply(updated, people);
     });
   } catch (error) {
     console.error("PATCH /api/trips/[id]/expenses/[expenseId] failed:", error);

@@ -74,18 +74,7 @@ export default function SharedExpenseForm({
   );
 }
 
-// Mounted only once the trip is loaded, so its state starts from that data.
-function ExpenseEntry({
-  token,
-  viewer,
-  trip,
-  members,
-  categories,
-  setCategories,
-  reload,
-  reportFailure,
-  reloadMembers,
-}: {
+type ExpenseEntryProps = {
   token: string;
   viewer: TripViewer;
   trip: Pick<Trip, "startDate" | "endDate" | "currency">;
@@ -95,22 +84,22 @@ function ExpenseEntry({
   reload(): void;
   reportFailure(failure: TripFailure): boolean;
   reloadMembers(): void;
-}): JSX.Element {
+};
+
+// Sends a new expense, then opens it or says what stopped it.
+function useRecordSave({
+  token,
+  viewer,
+  reload,
+  reportFailure,
+  reloadMembers,
+}: Pick<
+  ExpenseEntryProps,
+  "token" | "viewer" | "reload" | "reportFailure" | "reloadMembers"
+>) {
   const router = useRouter();
 
-  // From the members as they are now: a reload may have taken someone off.
-  const options = buildAttributionOptions(members);
-  const [initialDraft] = useState(() =>
-    newDraft(trip, localToday(), viewer.optionId, options)
-  );
-  const actions = useCategoryActions({
-    viewer,
-    setCategories,
-    reload,
-    reportFailure,
-  });
-
-  async function save(
+  return async function save(
     payload: CreateSharedExpensePayload
   ): Promise<SaveOutcome> {
     const result = await createSharedExpense(
@@ -128,7 +117,40 @@ function ExpenseEntry({
 
     router.push(`/trips/${token}/expenses/${result.data.id}`);
     return { saved: true };
-  }
+  };
+}
+
+// Mounted only once the trip is loaded, so its state starts from that data.
+function ExpenseEntry({
+  token,
+  viewer,
+  trip,
+  members,
+  categories,
+  setCategories,
+  reload,
+  reportFailure,
+  reloadMembers,
+}: ExpenseEntryProps): JSX.Element {
+  // From the members as they are now: a reload may have taken someone off.
+  const options = buildAttributionOptions(members);
+  const [initialDraft] = useState(() =>
+    newDraft(trip, localToday(), viewer.optionId, options)
+  );
+  const actions = useCategoryActions({
+    viewer,
+    setCategories,
+    reload,
+    reportFailure,
+  });
+
+  const save = useRecordSave({
+    token,
+    viewer,
+    reload,
+    reportFailure,
+    reloadMembers,
+  });
 
   return (
     <SharedExpenseEditor
