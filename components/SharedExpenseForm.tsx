@@ -38,7 +38,10 @@ export default function SharedExpenseForm({
 }: {
   token: string;
 }): JSX.Element | null {
-  const { state, reload, reportFailure } = useSharedTrip(token, loadEntry);
+  const { state, reload, reloadStale, reportFailure } = useSharedTrip(
+    token,
+    loadEntry
+  );
 
   if (state.status === "ready") {
     const [trip, members] = state.data;
@@ -50,6 +53,7 @@ export default function SharedExpenseForm({
         trip={trip}
         members={members}
         reportFailure={reportFailure}
+        reloadMembers={reloadStale}
       />
     );
   }
@@ -66,16 +70,19 @@ function ExpenseEntry({
   trip,
   members,
   reportFailure,
+  reloadMembers,
 }: {
   token: string;
   viewer: TripViewer;
   trip: Pick<Trip, "startDate" | "endDate" | "currency">;
   members: TripMembers;
   reportFailure(failure: TripFailure): boolean;
+  reloadMembers(): void;
 }): JSX.Element {
   const router = useRouter();
 
-  const [options] = useState(() => buildAttributionOptions(members));
+  // From the members as they are now: a reload may have taken someone off.
+  const options = buildAttributionOptions(members);
   const [initialDraft] = useState(() =>
     newDraft(trip, localToday(), viewer.optionId, options)
   );
@@ -92,6 +99,7 @@ function ExpenseEntry({
 
     if (!result.ok) {
       const handled = reportFailure(result.failure);
+      if (result.failure.kind === "members-changed") reloadMembers();
       return { saved: false, message: handled ? null : result.failure.message };
     }
 

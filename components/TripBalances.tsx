@@ -14,7 +14,7 @@ import {
   type TripBalancesData,
 } from "@/lib/balances";
 import type { TripViewer } from "@/lib/membership";
-import type { TripResult } from "@/lib/tripApi";
+import type { TripFailure, TripResult } from "@/lib/tripApi";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { formatMoney } from "@/lib/money";
 import { createPaymentRetry } from "@/lib/paymentRetry";
@@ -107,40 +107,33 @@ function BalanceSummary({
   );
 }
 
-export default function TripBalances({
-  token,
+// The payment being confirmed, sending it, and the message of one that failed.
+function useSettlement({
+  viewer,
+  data,
+  run,
+  reloadStale,
+  setData,
+  reportFailure,
 }: {
-  token: string;
-}): JSX.Element | null {
-  const { state, reload, reloadStale, isStale, setData, reportFailure } =
-    useSharedTrip(token, loadBalances);
+  viewer: TripViewer | null;
+  data: TripBalancesData | null;
+  run: ReturnType<typeof useSubmitOnce>["run"];
+  reloadStale(): void;
+  setData(data: TripBalancesData): void;
+  reportFailure(failure: TripFailure): boolean;
+}) {
   const [confirmTarget, setConfirmTarget] = useState<BalanceLine | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const { pending, run } = useSubmitOnce();
   const [paymentRetry] = useState(createPaymentRetry);
-  const data = state.status === "ready" ? state.data : null;
 
   // Fresh balances show what was recorded, so the next payment is a new one.
   useEffect(() => {
     if (data !== null) paymentRetry.clear();
   }, [data, paymentRetry]);
 
-  if (state.status !== "ready") {
-    return (
-      <TripLoadState heading="Balances" state={state} onRetry={reload} />
-    );
-  }
-
-  const { viewer } = state;
-  const { balances, tripCurrency, settlements } = state.data;
-
-  function handleUndone(next: TripBalancesData) {
-    setActionError(null);
-    setData(next);
-  }
-
-  function handleSettleConfirm(amount: number) {
-    if (confirmTarget === null) return;
+  function settle(amount: number) {
+    if (confirmTarget === null || viewer === null) return;
     const fromId =
       confirmTarget.fromId === TRIP_CREATOR_ID ? null : confirmTarget.fromId;
     const toId =
@@ -171,39 +164,103 @@ export default function TripBalances({
     });
   }
 
+  return {
+    confirmTarget,
+    setConfirmTarget,
+    actionError,
+    setActionError,
+    settle,
+  };
+}
+
+// The heading, what is owed now, and the dialog that settles a line of it.
+function CurrentBalances({
+  settlement,
+  pending,
+  ...summary
+}: {
+  balances: TripBalancesResult;
+  ratesHref: string;
+  tripCurrency: string;
+  viewerId: string;
+  disabled: boolean;
+  pending: boolean;
+  settlement: ReturnType<typeof useSettlement>;
+}): JSX.Element {
+  const { confirmTarget, setConfirmTarget, actionError } = settlement;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <h1 className="page-title">Balances</h1>
+      {actionError && (
+        <p role="alert" className="notice notice-danger">
+          {actionError}
+        </p>
+      )}
+      <BalanceSummary {...summary} onSettle={setConfirmTarget} />
+      {confirmTarget && (
+        <ConfirmSettleBalance
+          line={confirmTarget}
+          tripCurrency={summary.tripCurrency}
+          pending={pending}
+          onConfirm={settlement.settle}
+          onCancel={() => setConfirmTarget(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function TripBalances({
+  token,
+}: {
+  token: string;
+}): JSX.Element | null {
+  const { state, reload, reloadStale, isStale, setData, reportFailure } =
+    useSharedTrip(token, loadBalances);
+  // One write at a time: a payment and an undo share this gate.
+  const write = useSubmitOnce();
+  const settlement = useSettlement({
+    viewer: state.status === "ready" ? state.viewer : null,
+    data: state.status === "ready" ? state.data : null,
+    run: write.run,
+    reloadStale,
+    setData,
+    reportFailure,
+  });
+
+  if (state.status !== "ready") {
+    return (
+      <TripLoadState heading="Balances" state={state} onRetry={reload} />
+    );
+  }
+
+  const { viewer } = state;
+  const { balances, tripCurrency, settlements } = state.data;
+
+  function handleUndone(next: TripBalancesData) {
+    settlement.setActionError(null);
+    setData(next);
+  }
+
   return (
     <div className="page">
       {/* The history stays outside the element that holds this heading. */}
-      <div className="flex flex-col gap-5">
-        <h1 className="page-title">Balances</h1>
-        {actionError && (
-          <p role="alert" className="notice notice-danger">
-            {actionError}
-          </p>
-        )}
-        <BalanceSummary
-          balances={balances}
-          ratesHref={`/trips/${token}/${TRIP_SCREENS.rates.path}`}
-          tripCurrency={tripCurrency}
-          viewerId={viewer.optionId}
-          disabled={isStale}
-          onSettle={setConfirmTarget}
-        />
-        {confirmTarget && (
-          <ConfirmSettleBalance
-            line={confirmTarget}
-            tripCurrency={tripCurrency}
-            pending={pending}
-            onConfirm={handleSettleConfirm}
-            onCancel={() => setConfirmTarget(null)}
-          />
-        )}
-      </div>
+      <CurrentBalances
+        balances={balances}
+        ratesHref={`/trips/${token}/${TRIP_SCREENS.rates.path}`}
+        tripCurrency={tripCurrency}
+        viewerId={viewer.optionId}
+        disabled={isStale}
+        pending={write.pending}
+        settlement={settlement}
+      />
       <SettlementHistory
         settlements={settlements}
         tripCurrency={tripCurrency}
         viewer={viewer}
         isStale={isStale}
+        write={write}
         onUndone={handleUndone}
         reportFailure={reportFailure}
       />

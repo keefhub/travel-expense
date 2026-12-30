@@ -41,6 +41,9 @@ export async function loadTripPeople(
     participants,
     isCurrent: (id: string | null): boolean =>
       id === null || currentNames.has(id),
+    // Someone who was on the trip and has since left.
+    isFormer: (id: string | null): boolean =>
+      id !== null && formerNames.has(id),
     nameOf,
     // Who did something, where null means that nobody is recorded.
     actorName: (actor: string | null): string | null =>

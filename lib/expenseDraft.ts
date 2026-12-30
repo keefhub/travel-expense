@@ -149,6 +149,31 @@ export function applyDraftChange(
   return next;
 }
 
+// The draft without the people who are no longer offered. A payer who is gone
+// becomes `fallbackPayerId`. The same draft when nobody is gone.
+export function withoutGonePeople(
+  draft: ExpenseDraft,
+  payerOptions: AttributionOption[],
+  fallbackPayerId: string,
+): ExpenseDraft {
+  const offered = new Set(payerOptions.map((o) => o.id));
+  const named = [draft.payerId, ...draft.selectedIds, ...draft.paidIds];
+  if (named.every((id) => offered.has(id))) return draft;
+  const kept = (ids: string[]) => ids.filter((id) => offered.has(id));
+  const keptAmounts = (amounts: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(amounts).filter(([id]) => offered.has(id)),
+    );
+  return {
+    ...draft,
+    payerId: offered.has(draft.payerId) ? draft.payerId : fallbackPayerId,
+    selectedIds: kept(draft.selectedIds),
+    exactAmounts: keptAmounts(draft.exactAmounts),
+    paidIds: kept(draft.paidIds),
+    paidAmounts: keptAmounts(draft.paidAmounts),
+  };
+}
+
 // Whether "who paid" says the same, by what is ticked and typed.
 function samePaid(a: ExpenseDraft, b: ExpenseDraft): boolean {
   const key = (draft: ExpenseDraft) =>

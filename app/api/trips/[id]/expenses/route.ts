@@ -13,6 +13,7 @@ import {
 import { readBody } from "@/lib/requestBody";
 import { checkExpenseMoney } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
+import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
 import { loadTripPeople } from "@/lib/tripPeople";
 
@@ -75,7 +76,13 @@ export async function POST(
       const people = await loadTripPeople(tx, id);
       const referencedIds = [...payers, ...shares].map((p) => p.participantId);
 
-      if (!referencedIds.every(people.isCurrent)) return invalidExpense();
+      const gone = referencedIds.filter((pid) => !people.isCurrent(pid));
+      if (gone.length > 0) {
+        // Only people who have left: the form's list was out of date.
+        return gone.every(people.isFormer)
+          ? refuse("members-changed")
+          : invalidExpense();
+      }
 
       const expense = await createExpense(tx, id, parsed.input, people);
 

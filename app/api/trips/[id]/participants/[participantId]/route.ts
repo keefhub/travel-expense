@@ -2,8 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { cleanName, NAME_REQUIRED } from "@/lib/names";
 import { readBody } from "@/lib/requestBody";
-import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
-import { requireTripMember } from "@/lib/tripAccess";
+import { actorOf, requireTripMember } from "@/lib/tripAccess";
 import { withTripLock } from "@/lib/tripLock";
 
 // The creator has no record until a name is first given. The trip lock keeps two
@@ -45,9 +44,7 @@ export async function PATCH(
       const { member } = access;
 
       // Everyone, the creator too, may name only themselves.
-      const ownId =
-        member.role === "creator" ? TRIP_CREATOR_ID : member.participantId;
-      if (participantId !== ownId) {
+      if (participantId !== actorOf(member)) {
         return Response.json({ error: "Not authorized." }, { status: 403 });
       }
 

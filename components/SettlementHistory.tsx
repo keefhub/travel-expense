@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import ConfirmPanel from "@/components/ConfirmPanel";
-import { useSubmitOnce } from "@/hooks/useSubmitOnce";
+import type { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import {
   maySettle,
   undoSettlement,
@@ -159,6 +159,7 @@ export default function SettlementHistory({
   tripCurrency,
   viewer,
   isStale,
+  write,
   onUndone,
   reportFailure,
 }: {
@@ -166,6 +167,8 @@ export default function SettlementHistory({
   tripCurrency: string;
   viewer: TripViewer;
   isStale: boolean;
+  // The screen's one gate, shared with settling.
+  write: ReturnType<typeof useSubmitOnce>;
   onUndone: (data: TripBalancesData) => void;
   reportFailure: (failure: TripFailure) => boolean;
 }) {
@@ -173,7 +176,7 @@ export default function SettlementHistory({
     id: string;
     error: string | null;
   } | null>(null);
-  const { pending, run } = useSubmitOnce();
+  const { pending, run } = write;
 
   function handleUndo(id: string) {
     run(async (): Promise<"again"> => {

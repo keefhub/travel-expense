@@ -14,6 +14,7 @@ import type {
 import { validateExpenseForm } from "@/lib/expenses";
 import {
   applyDraftChange,
+  withoutGonePeople,
   type DraftCheck,
   type DraftErrors,
   type ExpenseDraft,
@@ -46,23 +47,30 @@ type SharedExpenseEditorProps<Payload> = {
   children?: ReactNode;
 };
 
-// One shared expense form: what it holds, its errors and its saving.
+// One shared expense form: what it holds, its errors and its saving. Someone no
+// longer offered is left out of the draft that is shown, checked and sent.
 function useExpenseDraft<Payload>({
   initialDraft,
+  payerOptions,
   check,
   onSave,
   onSubmitPress,
 }: Pick<
   SharedExpenseEditorProps<Payload>,
-  "initialDraft" | "check" | "onSave" | "onSubmitPress"
+  "initialDraft" | "payerOptions" | "check" | "onSave" | "onSubmitPress"
 >) {
   const [start] = useState(initialDraft);
-  const [draft, setDraft] = useState(start);
+  const [held, setDraft] = useState(start);
+  const offered = (of: ExpenseDraft) =>
+    withoutGonePeople(of, payerOptions, start.payerId);
+  const draft = offered(held);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const { pending, run } = useSubmitOnce();
 
-  useUnsavedChangesWarning(JSON.stringify(draft) !== JSON.stringify(start));
+  useUnsavedChangesWarning(
+    JSON.stringify(draft) !== JSON.stringify(offered(start)),
+  );
 
   const change = (changes: Partial<ExpenseDraft>) =>
     setDraft((current) => applyDraftChange(current, changes));
