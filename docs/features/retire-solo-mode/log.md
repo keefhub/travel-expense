@@ -48,6 +48,12 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T18:19:12.007Z | completion | 3 | - | - | e2e-pass | - | - | - |
 | 2026-12-30T18:21:01.628Z | dispatch | - | feature-review | 1 | pass | claude-sonnet-5-6 | 20/17097/1867854/269985 | 108.5s |
 | 2026-12-30T18:21:01.634Z | completion | 3 | - | - | review-pass | - | - | - |
+| 2026-12-30T19:45:06.916Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 28/16128/1145657/114974 | 116.1s |
+| 2026-12-30T19:58:47.471Z | dispatch | 4 | implement | 1 | done | claude-sonnet-5-6 | 20/8642/593446/81080 | 817.5s |
+| 2026-12-30T20:10:38.424Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-30T20:11:12.580Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 12/5058/180702/64351 | 33.2s |
+| 2026-12-30T20:11:12.794Z | commit | 4 | - | 1 | committed | - | - | - |
+| 2026-12-30T20:28:01.202Z | completion | 4 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -56,6 +62,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 1 | committed |
 | 2 | 3 | committed |
 | 3 | 1 | committed |
+| 4 | 1 | committed |
 
 Stops: station-fault, station-fault
 
@@ -87,14 +94,22 @@ Stops: station-fault, station-fault
 - Deviation (implement a1): `components/SharedTripEdit.tsx` and `components/SharedTripHome.tsx` are listed in the Step but were left unchanged: they have no solo-only prop and no comment saying solo or shared.
 - Deviation (implement a1): The empty-category sentence in `CategoryManager` still says to add a category from the record-expense page, although the categories screen has its own Add button; it is visible text the Step does not ask to change.
 
+### Step 4
+
+- Decision (implement a1): [auto] RemovalDialog closes the window as soon as any reply arrives and then handles the result; useRowActions gives it showRemoval and showFailure in place of the old remove function.
+- Decision (implement a1): [auto] useRowActions no longer takes reportFailure, because only the dialogs use it now.
+- Decision (implement a1): [auto] usableRate accepts a null rate, because the dashboard's TripRate list can hold a currency with no saved rate.
+- Decision (implement a1): [auto] getTripBalances no longer filters out the trip currency before looking for missing rates, because usableRate returns 1 for it.
+- Decision (implement a1): [auto] REFERENCE.md's tripDashboard.ts entry and the imports listed in its balances.ts entry were updated along with the two entries the step names.
+
 ## Totals
 
-- Events: 42
-- Wall time: 16h 26m 24s (first to last event)
+- Events: 48
+- Wall time: 18h 33m 24s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 462 | 321913 | 26999811 | 2483420 |
+| claude-sonnet-5-6 | 522 | 351741 | 28919616 | 2743825 |
 
 ## Completion
 
