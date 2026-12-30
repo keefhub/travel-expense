@@ -21,7 +21,7 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - A trip becomes server-backed the moment its creator generates a shareable link (feature 16);
   an unshared trip remains in local storage exclusively.
 - Generating or regenerating a shared trip's link requires connectivity; it is not available offline.
-- Only the trip owner can generate a new link for a shared trip; every member can read the current one.
+- Only the trip owner can generate a new link for a shared trip; every member can read the current one and may send it from the phone's share menu, copy it or show it as a QR code.
 - A shared trip has one owner, its creator at first. Only the owner hands the trip to another member, and it
   happens at once.
 - Joining a shared trip via link also requires connectivity; it is not available offline.
@@ -30,7 +30,7 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - There is no cap on the number of participants who can join a shared trip via one link.
 - Participant display names are not required to be unique and are limited to 50 characters.
 - A participant who joins via link has no elevated permissions beyond being listed on the trip;
-  only the trip owner can edit trip details or manage the share link.
+  only the trip owner can edit trip details or replace the share link.
 - A user's set of trips is the union of their own solo trip, shared trips they created, and shared
   trips they joined; a trip switcher lets them view and switch between all of these, shown only
   when they belong to more than one trip.

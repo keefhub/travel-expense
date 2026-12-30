@@ -22,10 +22,9 @@ type InviteState =
 const SHARE_MENU_FAILED_MESSAGE =
   "Could not open the share menu. Copy the link instead.";
 
-// The invite as last read, and what a person can do about it.
-function useInvite(
+// The invite as last read, and the ways to read it again.
+function useCheckedInvite(
   viewer: InviteViewer,
-  onReplaced: (shareToken: string) => void,
   reportFailure?: (failure: TripFailure) => boolean
 ) {
   const [invite, setInvite] = useState<InviteState>({ status: "loading" });
@@ -57,11 +56,31 @@ function useInvite(
     return settle(await fetchInvite(viewer));
   }
 
+  return { invite, setInvite, check, reload, overtake };
+}
+
+// The invite, and what a person can do about it.
+function useInvite(
+  viewer: InviteViewer,
+  onReplaced: (shareToken: string) => void,
+  reportFailure?: (failure: TripFailure) => boolean
+) {
+  const { invite, setInvite, check, reload, overtake } = useCheckedInvite(
+    viewer,
+    reportFailure
+  );
+
   async function share(): Promise<string | null> {
     const shareToken = await check();
     if (shareToken === null) return null;
     const outcome = await shareInvite(shareToken);
     return outcome === "failed" ? SHARE_MENU_FAILED_MESSAGE : null;
+  }
+
+  // A failed check takes the whole panel away, so there is nothing to say.
+  async function showCode(): Promise<null> {
+    await check();
+    return null;
   }
 
   async function replace(): Promise<string | null> {
@@ -82,7 +101,7 @@ function useInvite(
     reload();
   }
 
-  return { invite, check, share, replace, retry };
+  return { invite, check, share, showCode, replace, retry };
 }
 
 // The current invite link of a shared trip, checked again before each use. Only
@@ -98,7 +117,7 @@ export default function InvitePanel({
   onReplaced: (shareToken: string) => void;
   reportFailure?: (failure: TripFailure) => boolean;
 }) {
-  const { invite, check, share, replace, retry } = useInvite(
+  const { invite, check, share, showCode, replace, retry } = useInvite(
     viewer,
     onReplaced,
     reportFailure
@@ -110,6 +129,7 @@ export default function InvitePanel({
         url={buildShareUrl(invite.shareToken)}
         onCopy={() => copyInviteLink(check())}
         onShare={canShareInvite() ? share : undefined}
+        onShowCode={showCode}
         onReplace={isOwner ? replace : undefined}
       />
     );

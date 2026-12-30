@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page, type Route } from "@playwright/test";
+import { encode } from "uqr";
 import {
   asCreator,
   button,
@@ -66,6 +67,18 @@ const heading = (page: Page) => page.getByRole("heading", { name: "Share link", 
 const qrImage = (page: Page) =>
   page.getByRole("img", { name: "QR code for the invite link", exact: true });
 const mainAlerts = (page: Page) => page.getByRole("main").getByRole("alert");
+
+/** The image holds exactly the squares `uqr` gives for `url`, one path step per dark one. */
+async function expectCodeOf(page: Page, url: string): Promise<void> {
+  const { size, data } = encode(url, { ecc: "M", border: 4 });
+  const d = data
+    .flatMap((row, y) => row.map((dark, x) => (dark ? `M${x},${y}h1v1h-1z` : "")))
+    .join("");
+  const image = qrImage(page);
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute("viewBox", `0 0 ${size} ${size}`);
+  await expect(image.locator("path")).toHaveAttribute("d", d);
+}
 
 /** Ben's page, loaded with the invite shown. */
 async function openBen(page: Page, { trip, ben }: Trip, url: string): Promise<void> {
@@ -383,6 +396,150 @@ test("E2E-12: Copy link claims the clipboard before the invite check answers", a
 
   await expect(page.getByText("Link copied.", { exact: true })).toBeVisible();
   expect(await clipboardText(page)).toBe(url);
+});
+
+test("E2E-15: a member shows the invite as a QR code drawn on the device and hides it", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = await createT(request);
+  const url = joinUrl(baseURL, t.trip.shareToken);
+  await openBen(page, t, url);
+  const origins: string[] = [];
+  page.on("request", (sent) => origins.push(new URL(sent.url()).origin));
+
+  await button(page, "Show QR code").click();
+
+  await expectCodeOf(page, url);
+  await expect(linkText(page, url)).toBeVisible();
+  await expect(button(page, "Generate new link")).toHaveCount(0);
+  const appOrigin = new URL(url).origin;
+  expect(origins.filter((origin) => origin !== appOrigin)).toEqual([]);
+
+  await button(page, "Hide QR code").click();
+
+  await expect(qrImage(page)).toHaveCount(0);
+  await expect(button(page, "Show QR code")).toBeVisible();
+});
+
+test("E2E-16: the QR code holds the current invite after the owner replaced the link", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = await createT(request);
+  await openBen(page, t, joinUrl(baseURL, t.trip.shareToken));
+  const replaced = await request.post(`/api/trips/${t.trip.id}/regenerate`, {
+    headers: asCreator(t.trip),
+  });
+  expect(replaced.status()).toBe(200);
+  const { shareToken } = (await replaced.json()) as { shareToken: string };
+  const newUrl = joinUrl(baseURL, shareToken);
+
+  await button(page, "Show QR code").click();
+
+  await expectCodeOf(page, newUrl);
+  await expect(linkText(page, newUrl)).toBeVisible();
+  await expect(page.getByText(`/join/${t.trip.shareToken}`)).toHaveCount(0);
+});
+
+test("E2E-17: a phone without a share menu still shows the code and the copy action", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = await createT(request);
+  const url = joinUrl(baseURL, t.trip.shareToken);
+  await removeShareMenu(page);
+  await openBen(page, t, url);
+
+  await button(page, "Show QR code").click();
+
+  await expectCodeOf(page, url);
+  await expect(button(page, "Copy link")).toBeVisible();
+  await expect(button(page, "Share invite")).toHaveCount(0);
+});
+
+test("E2E-18: the QR code fits a small dark screen and stays black on white", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = await createT(request);
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openBen(page, t, joinUrl(baseURL, t.trip.shareToken));
+
+  await button(page, "Show QR code").click();
+
+  const image = qrImage(page);
+  await expect(image).toBeVisible();
+  const box = await image.boundingBox();
+  expect(box).not.toBeNull();
+  const { x, width, height } = box ?? { x: -1, width: 0, height: 0 };
+  expect(width).toBeGreaterThanOrEqual(240);
+  expect(Math.abs(width - height)).toBeLessThanOrEqual(1);
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(x + width).toBeLessThanOrEqual(375);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await expect(image.locator("rect")).toHaveCSS("fill", "rgb(255, 255, 255)");
+  await expect(image.locator("path")).toHaveCSS("fill", "rgb(0, 0, 0)");
+});
+
+test("E2E-19: an open code is taken away when the current invite cannot be checked", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = await createT(request);
+  const url = joinUrl(baseURL, t.trip.shareToken);
+  await openBen(page, t, url);
+  await button(page, "Show QR code").click();
+  await expect(qrImage(page)).toBeVisible();
+  const letThrough = await blockInvite(page, t.trip);
+
+  await button(page, "Copy link").click();
+
+  await expect(page.getByText(NOT_LOADED, { exact: true })).toBeVisible();
+  await expect(qrImage(page)).toHaveCount(0);
+  await expect(anyJoinText(page)).toHaveCount(0);
+  letThrough();
+
+  await button(page, "Try again").click();
+
+  await expect(linkText(page, url)).toBeVisible();
+  await expect(button(page, "Show QR code")).toBeVisible();
+  await expect(qrImage(page)).toHaveCount(0);
+});
+
+test("E2E-20: after replacing the link the owner shares and shows only the new one", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const trip = await createTrip(request);
+  const oldUrl = joinUrl(baseURL, trip.shareToken);
+  await stubShareMenu(page);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(linkText(page, oldUrl)).toBeVisible({ timeout: 30_000 });
+
+  await button(page, "Generate new link").click();
+  await page.waitForURL(
+    ({ pathname }) => pathname.startsWith("/trips/") && pathname !== `/trips/${trip.shareToken}`
+  );
+  const newToken = new URL(page.url()).pathname.slice("/trips/".length);
+  const newUrl = joinUrl(baseURL, newToken);
+  await expect(linkText(page, newUrl)).toBeVisible({ timeout: 30_000 });
+
+  await button(page, "Share invite").click();
+  await expect.poll(() => shares(page)).toHaveLength(1);
+  expect(await shares(page)).toStrictEqual([{ url: newUrl }]);
+  await button(page, "Show QR code").click();
+
+  await expectCodeOf(page, newUrl);
+  await expect(page.getByText(`/join/${trip.shareToken}`)).toHaveCount(0);
 });
 
 test("E2E-13: an older reply arriving after a copy never brings back a stale link", async ({
