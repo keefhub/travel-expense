@@ -155,7 +155,7 @@ Data used below. **O** = stored trip `{Japan, JPY, 2026-03-01, 2026-03-10, budge
 
 ### Step 2 — Solo mode is gone and `/` offers the old trip
 
-- **Tests:** E2E-20, E2E-21, E2E-22, E2E-23, E2E-24, E2E-26, E2E-27, E2E-28, E2E-29, E2E-30, E2E-31, E2E-32, E2E-33, E2E-34, E2E-35, E2E-36
+- **Tests:** E2E-20, E2E-21, E2E-22, E2E-23, E2E-24, E2E-25, E2E-26, E2E-27, E2E-28, E2E-29, E2E-30, E2E-31, E2E-32, E2E-33, E2E-34, E2E-35, E2E-36
 - **Depends on:** Step 1
 - **Files:**
   - add `components/TripEntryList.tsx`
