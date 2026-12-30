@@ -1,43 +1,42 @@
 "use client";
 
 import { useState } from "react";
-import { buildShareUrl, regenerateShareLink } from "@/lib/sharedTrip";
-import type { SharedTripLink } from "@/lib/types";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
-// The share link of a trip, for its creator. The owner holds the link and is
-// told the one that replaces it.
+// The share link of a trip. `onCopy` and `onReplace` answer the sentence to show
+// when they fail; without `onReplace` the link cannot be replaced.
 export default function ShareLinkPanel({
-  link,
-  onNewLink,
+  url,
+  onCopy,
+  onReplace,
 }: {
-  link: SharedTripLink;
-  onNewLink: (link: SharedTripLink) => void;
+  url: string;
+  onCopy: () => Promise<string | null>;
+  onReplace?: () => Promise<string | null>;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const { pending, run } = useSubmitOnce();
 
-  function handleRegenerate() {
+  function handleReplace(replace: () => Promise<string | null>) {
     run(async () => {
       setError(null);
-      const result = await regenerateShareLink(link);
-      if (result.ok) {
+      const problem = await replace();
+      if (problem === null) {
         setCopied(false);
-        onNewLink(result.link);
       } else {
-        setError(result.error);
+        setError(problem);
       }
       return "again" as const;
     });
   }
 
   async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(buildShareUrl(link.shareToken));
+    const problem = await onCopy();
+    if (problem === null) {
       setCopied(true);
-    } catch {
-      setError("Could not copy the link. Copy it manually instead.");
+    } else {
+      setError(problem);
     }
   }
 
@@ -46,7 +45,7 @@ export default function ShareLinkPanel({
       <h2 className="section-title">Share link</h2>
 
       <p className="rounded-[0.625rem] border border-(--border) bg-(--field) px-3 py-2.5 font-mono text-sm break-all">
-        {buildShareUrl(link.shareToken)}
+        {url}
       </p>
 
       {error && (
@@ -69,14 +68,16 @@ export default function ShareLinkPanel({
         >
           Copy link
         </button>
-        <button
-          type="button"
-          className="btn-text min-h-12"
-          disabled={pending}
-          onClick={handleRegenerate}
-        >
-          Generate new link
-        </button>
+        {onReplace && (
+          <button
+            type="button"
+            className="btn-text min-h-12"
+            disabled={pending}
+            onClick={() => handleReplace(onReplace)}
+          >
+            Generate new link
+          </button>
+        )}
       </div>
     </div>
   );

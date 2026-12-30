@@ -7,11 +7,7 @@ import {
   isStorageAvailable,
   saveSharedTripLink,
 } from "@/lib/storage";
-import {
-  addCreatedTrip,
-  creatorAccesses,
-  updateCreatorAccess,
-} from "@/lib/deviceTrips";
+import { addCreatedTrip } from "@/lib/deviceTrips";
 import {
   currencyChangeToConfirm,
   summaryOf,
@@ -34,10 +30,6 @@ import {
 export type ShareLinkResult =
   | { ok: true; link: SharedTripLink }
   | { ok: false; error: string };
-
-export function buildShareUrl(shareToken: string): string {
-  return `${window.location.origin}/join/${shareToken}`;
-}
 
 function storeLink(link: SharedTripLink): ShareLinkResult {
   const saveResult = saveSharedTripLink(link);
@@ -163,40 +155,6 @@ export async function generateShareLink(trip: Trip): Promise<ShareLinkResult> {
     shareToken: result.data.shareToken,
     creatorToken: result.data.creatorToken,
   });
-}
-
-export async function regenerateShareLink(
-  link: SharedTripLink
-): Promise<ShareLinkResult> {
-  const result = await tripRequest<{ shareToken: string }>(
-    `/api/trips/${link.tripId}/regenerate`,
-    { method: "POST", auth: { role: "creator", token: link.creatorToken } }
-  );
-
-  if (!result.ok) {
-    return { ok: false, error: UNREACHABLE_MESSAGE };
-  }
-
-  // Broken storage would read as "no link".
-  if (!isStorageAvailable()) return { ok: false, error: SAVE_ERROR_MESSAGE };
-
-  const { shareToken } = result.data;
-
-  // The access may have been cleared or replaced while this request was waiting.
-  const held = creatorAccesses().find((access) => access.tripId === link.tripId);
-  if (held === undefined) {
-    const stored = getSharedTripLink();
-    return stored
-      ? { ok: true, link: stored }
-      : { ok: false, error: UNREACHABLE_MESSAGE };
-  }
-
-  const saveResult = updateCreatorAccess(link.tripId, { shareToken });
-  if (!saveResult.ok) return { ok: false, error: saveResult.error };
-  return {
-    ok: true,
-    link: { tripId: held.tripId, creatorToken: held.creatorToken, shareToken },
-  };
 }
 
 export type SaveTripDetailsResult =

@@ -21,19 +21,21 @@ none of them. A solo trip made earlier stays in browser local storage, with no b
 - A trip becomes server-backed the moment its creator generates a shareable link (feature 16);
   an unshared trip remains in local storage exclusively.
 - Generating or regenerating a shared trip's link requires connectivity; it is not available offline.
-- Only the trip creator can generate or regenerate a shared trip's link.
+- Only the trip owner can generate a new link for a shared trip; every member can read the current one.
+- A shared trip has one owner, its creator at first. Only the owner hands the trip to another member, and it
+  happens at once.
 - Joining a shared trip via link also requires connectivity; it is not available offline.
 - Joining a trip is identity-by-device: the joining browser is remembered as that participant for
   that trip, with no login, password, or account system.
 - There is no cap on the number of participants who can join a shared trip via one link.
 - Participant display names are not required to be unique and are limited to 50 characters.
 - A participant who joins via link has no elevated permissions beyond being listed on the trip;
-  only the trip creator can edit trip details or manage the share link.
+  only the trip owner can edit trip details or manage the share link.
 - A user's set of trips is the union of their own solo trip, shared trips they created, and shared
   trips they joined; a trip switcher lets them view and switch between all of these, shown only
   when they belong to more than one trip.
-- Only the trip creator can remove other participants from a shared trip; any non-creator
-  participant can leave voluntarily, but the creator cannot leave their own trip.
+- Only the trip owner can remove other people from a shared trip; anyone else, the creator included, can
+  leave voluntarily, but the owner cannot leave without first handing the trip over.
 - Removing or leaving does not rewrite past recorded expenses; they keep the departed
   participant's name, consistent with the deleted-custom-category precedent in §3.
 - Shared-trip expenses support attributing a payer and splitting among participants, either

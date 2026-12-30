@@ -108,11 +108,10 @@ export function useNewestRead(
   return { reload, overtake };
 }
 
-// The state of one screen of a shared trip. `load` and `accept` must be stable.
+// The state of one screen of a shared trip. `load` must be stable.
 export function useSharedTrip<T>(
   token: string,
-  load: (viewer: TripViewer) => Promise<TripResult<T>>,
-  accept?: (viewer: TripViewer) => boolean
+  load: (viewer: TripViewer) => Promise<TripResult<T>>
 ): {
   state: SharedTripState<T>;
   reload(): void;
@@ -137,7 +136,7 @@ export function useSharedTrip<T>(
   const read = useCallback(
     async (isNewest: () => boolean) => {
       const viewer = resolveViewer(token);
-      if (viewer === null || (accept !== undefined && !accept(viewer))) {
+      if (viewer === null) {
         router.replace("/");
         return;
       }
@@ -153,7 +152,7 @@ export function useSharedTrip<T>(
         show({ status: "failed", kind: result.failure.kind });
       }
     },
-    [token, load, accept, router, show, markStale]
+    [token, load, router, show, markStale]
   );
   const { reload, overtake } = useNewestRead(read);
 

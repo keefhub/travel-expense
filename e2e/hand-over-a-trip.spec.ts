@@ -16,6 +16,7 @@ import {
   removeMember,
   saveChanges,
   seedDevice,
+  storedJoined,
   type CreatedSharedTrip,
   type Participant,
   type TripData,
@@ -780,4 +781,132 @@ test("E2E-24: the former owner leaves and their records keep their name", async 
   await expect(rowOf(page, "Chloe")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});
+
+// The invite, the trip page, the edit screen and Settings.
+
+const inviteLink = (page: Page) => page.getByText(/\/join\//);
+const tripLink = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
+const joinPath = (shareToken: string) => new RegExp(`/join/${shareToken}$`);
+
+const storedJoinedTokens = async (page: Page) =>
+  (await storedJoined(page)).map((entry) => entry.shareToken);
+
+test("E2E-19: the invite and the owner's screens follow the new owner", async ({
+  page,
+  request,
+  browser,
+}) => {
+  // Two devices and several screens.
+  test.slow();
+  const { trip, ben } = await createF(request);
+  const current = await regenerate(request, trip, asCreator(trip));
+  await handOver(request, trip, ben);
+
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, ben, "Ben")] });
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(inviteLink(page)).toHaveText(joinPath(current), { timeout: 30_000 });
+
+  await button(page, "Generate new link").click();
+  await expect(inviteLink(page)).not.toHaveText(joinPath(current));
+  await expect(inviteLink(page)).toHaveText(/\/join\/[^/]+$/);
+  const next = ((await inviteLink(page).textContent()) ?? "").split("/join/")[1];
+  await expect(page).toHaveURL(`/trips/${next}`);
+  await expect.poll(() => storedJoinedTokens(page)).toEqual([next]);
+
+  await tripLink(page, "Manage participants").click();
+  await expect(rows(page)).toHaveCount(3, { timeout: 30_000 });
+
+  await page.goto(`/trips/${next}`);
+  await tripLink(page, "Edit trip details").click();
+  const endDate = page.getByLabel("End date");
+  await expect(endDate).toHaveValue(J.endDate, { timeout: 30_000 });
+  await endDate.fill("2026-10-12");
+  await button(page, "Save changes").click();
+  await expect(page).toHaveURL(`/trips/${next}`);
+  expect(await read(request, trip, "", asMember(ben))).toMatchObject({ endDate: "2026-10-12" });
+
+  const context = await browser.newContext();
+  try {
+    const anaPage = await context.newPage();
+    await seedDevice(anaPage, {
+      createdTrips: [createdEntry({ ...trip, shareToken: current })],
+    });
+    await anaPage.goto(`/trips/${current}`);
+    await expect(tripLink(anaPage, "View participants")).toBeVisible({ timeout: 30_000 });
+    await expect(anaPage.getByRole("heading", { name: "Share link", exact: true })).toHaveCount(0);
+    await expect(inviteLink(anaPage)).toHaveCount(0);
+    await expect(button(anaPage, "Copy link")).toHaveCount(0);
+    await expect(button(anaPage, "Generate new link")).toHaveCount(0);
+    await expect(tripLink(anaPage, "Edit trip details")).toHaveCount(0);
+
+    await anaPage.goto(`/trips/${current}/edit`);
+    await expect(anaPage).toHaveURL("/", { timeout: 30_000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test("E2E-21: an invite that cannot be loaded shows no link and can be tried again", async ({
+  page,
+  request,
+}) => {
+  const { trip } = await createF(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  let blocked = true;
+  await page.route(`**/api/trips/${trip.id}/invite`, (route) =>
+    blocked ? route.abort() : route.continue()
+  );
+  await page.goto(`/trips/${trip.shareToken}`);
+
+  await expect(
+    page.getByText("The invite link could not be loaded.", { exact: true })
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(inviteLink(page)).toHaveCount(0);
+
+  blocked = false;
+  await button(page, "Try again").click();
+  await expect(inviteLink(page)).toHaveText(joinPath(trip.shareToken));
+  await expect(button(page, "Copy link")).toBeVisible();
+  await expect(button(page, "Generate new link")).toBeVisible();
+});
+
+test("E2E-22: Settings shows the former owner the current link and no owner actions", async ({
+  page,
+  request,
+}) => {
+  const { trip, ben } = await createF(request);
+  await handOver(request, trip, ben);
+  const current = await regenerate(request, trip, asMember(ben));
+  await seedDevice(page, { trip: SOLO_TRIP, sharedTripLink: linkOf(trip) });
+  await page.goto("/settings");
+
+  await expect(inviteLink(page)).toHaveText(joinPath(current), { timeout: 30_000 });
+  await expect(button(page, "Copy link")).toBeVisible();
+  await expect(tripLink(page, "View participants")).toBeVisible();
+  await expect(button(page, "Generate new link")).toHaveCount(0);
+  await expect(tripLink(page, "Edit trip details")).toHaveCount(0);
+});
+
+test("E2E-23: Settings shows the current link to a founder who has the trip back", async ({
+  page,
+  request,
+}) => {
+  const { trip, ben } = await createF(request);
+  await handOver(request, trip, ben);
+  const current = await regenerate(request, trip, asMember(ben));
+  const back = await call(request, trip, "PUT", "/owner", asMember(ben), { ownerId: CREATOR });
+  expect(back.status).toBe(200);
+  await seedDevice(page, {
+    trip: SOLO_TRIP,
+    sharedTripLink: linkOf(trip),
+    createdTrips: [createdEntry(trip)],
+  });
+  await page.goto("/settings");
+
+  await expect(page.getByRole("heading", { name: "Invite friends" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(inviteLink(page)).toHaveText(joinPath(current));
+  await expect(button(page, "Generate new link")).toBeVisible();
 });

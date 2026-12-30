@@ -1,6 +1,10 @@
 // What this device holds about a shared trip: who it is there, and the one place
 // that forgets a trip.
-import { getJoinedTrips, saveJoinedTrips } from "@/lib/storage";
+import {
+  getJoinedTrips,
+  saveJoinedTrips,
+  type SaveResult,
+} from "@/lib/storage";
 import {
   findCreatorAccess,
   forgetCreatorAccess,
@@ -72,6 +76,21 @@ function isMembership(
   );
 }
 
+// Changes the stored copy of one membership. Other entries are left alone.
+export function updateJoinedEntry(
+  tripId: string,
+  participantToken: string,
+  patch: Partial<Pick<JoinedTrip, "shareToken" | "trip">>
+): SaveResult {
+  return saveJoinedTrips(
+    getJoinedTrips().map((entry) =>
+      isMembership(entry, tripId, participantToken)
+        ? { ...entry, ...patch }
+        : entry
+    )
+  );
+}
+
 // Asks by trip id and token, so a replaced share link does not affect the
 // answer. A successful read refreshes the trip in the member's or the created
 // entry.
@@ -92,13 +111,7 @@ export async function loadTrip(
   if (viewer.role === "creator") {
     updateCreatorAccess(viewer.tripId, { trip });
   } else {
-    saveJoinedTrips(
-      getJoinedTrips().map((entry) =>
-        isMembership(entry, viewer.tripId, viewer.auth.token)
-          ? { ...entry, trip }
-          : entry
-      )
-    );
+    updateJoinedEntry(viewer.tripId, viewer.auth.token, { trip });
   }
   return result;
 }

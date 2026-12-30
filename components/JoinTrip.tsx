@@ -180,6 +180,8 @@ export default function JoinTrip({ token }: { token: string }) {
       shareToken={view.joinedTrip.shareToken}
       trip={view.details}
       memberName={view.joinedTrip.participantName}
+      // Someone who has only just joined cannot own the trip yet.
+      isOwner={false}
       storageWarning={storageWarning}
     />
   );

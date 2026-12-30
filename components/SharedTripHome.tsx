@@ -7,24 +7,24 @@ import { calculateTripDurationDays } from "@/lib/trip";
 import { TRIP_SCREENS } from "@/lib/tripScreens";
 import type { SharedTripDetails } from "@/lib/types";
 
-// One row per trip screen the role may open. The caller supplies the container.
+// One row per trip screen the owner or a member may open. The caller supplies the container.
 export function TripScreenRows({
   shareToken,
-  role,
+  as,
   rowClassName,
 }: {
   shareToken: string;
-  role: "creator" | "participant";
+  as: "owner" | "member";
   rowClassName: string;
 }) {
   return Object.values(TRIP_SCREENS).map(({ path, label }) =>
-    label[role] === null ? null : (
+    label[as] === null ? null : (
       <Link
         key={path}
         href={`/trips/${shareToken}/${path}`}
         className={rowClassName}
       >
-        {label[role]}
+        {label[as]}
         <Chevron />
       </Link>
     )
@@ -36,17 +36,18 @@ export default function SharedTripHome({
   shareToken,
   trip,
   memberName,
+  isOwner,
   storageWarning,
   sharePanel,
 }: {
   shareToken: string;
   trip: SharedTripDetails;
   memberName: string | null;
+  isOwner: boolean;
   storageWarning?: string | null;
   sharePanel?: React.ReactNode;
 }) {
   const base = `/trips/${shareToken}`;
-  const role = memberName === null ? "creator" : "participant";
   const days = calculateTripDurationDays(trip.startDate, trip.endDate);
 
   return (
@@ -81,7 +82,7 @@ export default function SharedTripHome({
       <nav aria-label="Trip" className="list-card">
         <TripScreenRows
           shareToken={shareToken}
-          role={role}
+          as={isOwner ? "owner" : "member"}
           rowClassName="row font-medium"
         />
       </nav>

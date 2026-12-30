@@ -1,31 +1,31 @@
-// The screens a shared trip links to. A null label hides the link from that role.
+// The screens a shared trip links to. A null label hides the link from them.
 export type TripScreen = "expenses" | "balances" | "participants" | "rates" | "edit";
 
 export const TRIP_SCREENS: Record<
   TripScreen,
   {
     path: string;
-    label: { creator: string | null; participant: string | null };
+    label: { owner: string | null; member: string | null };
   }
 > = {
   expenses: {
     path: "expenses",
-    label: { creator: "Expenses", participant: "Expenses" },
+    label: { owner: "Expenses", member: "Expenses" },
   },
   balances: {
     path: "balances",
-    label: { creator: "View balances", participant: "View balances" },
+    label: { owner: "View balances", member: "View balances" },
   },
   participants: {
     path: "participants",
-    label: { creator: "Manage participants", participant: "View participants" },
+    label: { owner: "Manage participants", member: "View participants" },
   },
   rates: {
     path: "rates",
-    label: { creator: "Exchange rates", participant: "Exchange rates" },
+    label: { owner: "Exchange rates", member: "Exchange rates" },
   },
   edit: {
     path: "edit",
-    label: { creator: "Edit trip details", participant: null },
+    label: { owner: "Edit trip details", member: null },
   },
 };
