@@ -296,7 +296,7 @@ test("DESIGN-B10: None of `lib/money.ts`, `lib/names.ts`, `lib/tripScreens.ts`, 
   ).toEqual([]);
 });
 
-test("DESIGN-B11: The `dependencies` of `package.json` are exactly `@neondatabase/serverless`, `@prisma/adapter-neon`, `@prisma/client`, `next`, `react` and `react-dom`.", () => {
+test("DESIGN-B11: The `dependencies` of `package.json` are exactly `@neondatabase/serverless`, `@prisma/adapter-neon`, `@prisma/client`, `next`, `react`, `react-dom` and `uqr`, and the version of `uqr` is exact with no range sign.", () => {
   const manifest = JSON.parse(read("package.json")) as { dependencies?: Record<string, string> };
 
   expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([
@@ -306,5 +306,7 @@ test("DESIGN-B11: The `dependencies` of `package.json` are exactly `@neondatabas
     "next",
     "react",
     "react-dom",
+    "uqr",
   ]);
+  expect(manifest.dependencies?.uqr).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
 });
