@@ -348,3 +348,43 @@ Data used below. **O** = stored trip `{Japan, JPY, 2026-03-01, 2026-03-10, budge
   - `npx playwright test e2e/retire-solo-mode.spec.ts e2e/retire-solo-design.spec.ts --workers=1` → all passed
 - **Stop-if:** a function listed for removal still has a caller.
 - **Notes:** Remove `submitTripEdit` and its types, `buildAndSaveTrip`, `SubmitTripResult`, `submitExpense`, `getRecentExpenses`, `EXPENSE_SAVED_FLAG_KEY`, `submitExchangeRate`, `setExchangeRate`, `getConvertedTotals`, `getRemainingBudget`, `getCategoryTotals`, `generateShareLink` and `ShareLinkResult`, the solo writers and readers of `lib/storage.ts` with no caller, and props only solo screens passed (`CategoryManager` `add` and `confirmDelete` become always on). Documents say there is one kind of trip and that old solo data can only be downloaded or erased; `CLAUDE.md` changes only the "Domain facts" bullet about solo trips, to: "There is one kind of trip, shared: it lives in Postgres (Neon, connected through Vercel) and is reached through `app/api/`. Data of an old solo trip left in local storage can only be downloaded or erased." Comments that say "solo or shared" are corrected.
+
+### Step 4 — thermos fix (S1): one confirmation form for removal and one usable-rate rule
+
+- **Tests:** none
+- **Depends on:** Step 3
+- **Files:**
+  - change `components/ManageParticipants.tsx`
+  - change `lib/currency.ts`
+  - change `lib/tripDashboard.ts`
+  - change `lib/balances.ts`
+  - change `REFERENCE.md`
+- **Risk:** high — changes how a removal or a leave is sent, after which this device's access may be forgotten, and the rule that decides which money is converted.
+- **Verify:**
+  - `npm run typecheck` → no errors
+  - `npm run lint:new` → no errors
+  - `npx playwright test e2e/019-manage-trip-participants.spec.ts e2e/hand-over-a-trip.spec.ts e2e/show-members-by-name.spec.ts e2e/keep-trip-access.spec.ts e2e/start-a-shared-trip.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/see-trip-dashboard-and-csv.spec.ts e2e/keep-trip-categories.spec.ts e2e/keep-trip-details-current.spec.ts e2e/021-view-trip-balances.spec.ts e2e/022-settle-up-a-balance.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/record-shared-money-once.spec.ts e2e/correct-shared-expenses.spec.ts e2e/record-several-payers.spec.ts e2e/undo-a-settlement.spec.ts e2e/delete-a-shared-trip.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/retire-solo-mode.spec.ts e2e/retire-solo-design.spec.ts e2e/retire-solo-acceptance.spec.ts e2e/safety-batch-acceptance.spec.ts --workers=1` → all passed
+- **Stop-if:** an existing test needs a change to pass; or a trip can hold two saved rates for one currency.
+- **Notes:** The shapes to follow are `HandOverDialog` in the same file (`useSubmitOnce` with `ConfirmDialog`); no new file, hook or component. The one visible difference is that the removal window stays, with its buttons and Escape disabled and its confirm button reading "Working...", until the reply. Every reply closes it, and a failure is shown above the list as today, not in the window: the open window's title names the person, which an existing test of `019` does not allow beside their row. So its `error` is `null`. `removedRef` stays. The request's time limit is not changed. Functions and components stay under about 60 lines.
+- **Done when:**
+  - `RemovalDialog` in `components/ManageParticipants.tsx` has its own `useSubmitOnce`, and calls `removeParticipant` inside its `run`.
+  - `RemovalDialog` passes that hook's `pending` to `ConfirmDialog` (no `pending={false}`), and passes `error`.
+  - `components/ManageParticipants.tsx` has no `pendingRef`.
+  - It has no `closeRemoval`.
+  - No `close` callback is passed to a remove function, and `useRemoval` no longer exists.
+  - Every reply to a removal closes its window. A removed person leaves the list and the sentence above it is cleared; a refusal goes to `reportFailure` first, an outdated one is shown and the list read again, and any other failure is shown above the list.
+  - `forgetAfterExit` and the move to `/` happen only after an `ok` reply to the viewer's own removal.
+  - `lib/currency.ts` exports `usableRate(rates, currency, tripCurrency): number | null`: 1 for the trip's own currency, else the saved rate of that currency when it is finite and above 0, else `null`.
+  - `lib/tripDashboard.ts` takes each expense's rate from `usableRate` and states no rate condition of its own.
+  - `lib/balances.ts` takes both its missing currencies and each expense's rate from `usableRate`, and states no rate condition of its own.
+  - The header comment of `lib/tripDashboard.ts` no longer calls the file the one statement of conversion or of an incomplete figure; it says `usableRate` decides whether a rate is usable.
+  - In `REFERENCE.md`, the entries of `currency.ts` and `balances.ts` say that `usableRate` is the one rule for a usable rate.
+
+## Version history
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 3 | 2026-12-30 | Step 4 added: thermos fix S1, structure only (no earlier rule, test row, decision or Step changed) |
