@@ -239,6 +239,8 @@ export default function TripBalances({
   const { balances, tripCurrency, settlements } = state.data;
 
   function handleUndone(next: TripBalancesData) {
+    // An open "Settle" dialog holds a line of the balances being replaced.
+    settlement.setConfirmTarget(null);
     settlement.setActionError(null);
     setData(next);
   }

@@ -48,6 +48,14 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-29T23:48:05.093Z | commit | 3 | - | 2 | committed | - | - | - |
 | 2026-12-29T23:49:31.795Z | dispatch | - | feature-review | 4 | pass | claude-sonnet-5-6 | 10/8041/317274/143246 | 54.4s |
 | 2026-12-29T23:49:31.800Z | completion | 3 | - | - | review-pass | - | - | - |
+| 2026-12-30T00:05:40.405Z | dispatch | - | spec-revise | 3 | done | claude-sonnet-5-6 | 42/23338/2461480/153782 | 159.3s |
+| 2026-12-30T00:07:27.351Z | dispatch | 4 | tests | 1 | done | claude-sonnet-5-6 | 26/10678/895748/117445 | 104.2s |
+| 2026-12-30T00:15:16.154Z | red | 4 | - | - | pass | - | - | - |
+| 2026-12-30T00:32:40.879Z | dispatch | 4 | implement | 1 | done | claude-sonnet-5-6 | 24/13199/883305/83525 | 1043.7s |
+| 2026-12-30T00:40:31.953Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-30T00:41:22.159Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 12/7245/260429/92713 | 49.1s |
+| 2026-12-30T00:41:22.341Z | commit | 4 | - | 1 | committed | - | - | - |
+| 2026-12-30T00:41:55.916Z | completion | 4 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -56,6 +64,7 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 2 | committed |
 | 2 | 2 | committed |
 | 3 | 2 | committed |
+| 4 | 1 | committed |
 
 ## Decisions and deviations
 
@@ -85,14 +94,24 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Deviation (fix a2): The note about an undo reply clearing a pending settle's retry key was not fixed; the review calls the fix optional and it is already listed in the log's Follow-ups.
 - Deviation (fix a2): The note about the unused `CREATOR` constant was not fixed, because Step 3 allows no change under e2e/; it still shows as one lint warning.
 
+### Step 4
+
+- Decision (implement a1): [auto] The function that drops people who are no longer offered is `withoutGonePeople(draft, payerOptions, fallbackPayerId)`, and it also drops their typed exact amounts.
+- Decision (implement a1): [auto] `SharedExpenseEditor` derives the shown draft from the held one on each render, and the unsaved-changes check filters the starting draft the same way, so a removal alone does not count as an edit.
+- Decision (implement a1): [auto] The settle state and submit moved to a `useSettlement` hook, and the heading, balances and dialog moved to a `CurrentBalances` component, both in `components/TripBalances.tsx`.
+- Decision (implement a1): [auto] `SettlementHistory` receives the screen's gate as a `write` prop holding `pending` and `run`.
+- Decision (implement a1): [auto] Because `ConfirmPanel` is reused unchanged, an open undo confirmation shows its pending state while a settlement is being sent.
+- Deviation (implement a1): `e2e/shared-money-thermos-r2.spec.ts` was already in the working tree, untracked, when this Step started, so it was run as it stood and not edited.
+- Deviation (implement a1): Three changed functions are slightly over 60 lines: `useSettlement` (64), the `SettlementHistory` component (63) and `useExpenseDraft` (62).
+
 ## Totals
 
-- Events: 42
-- Wall time: 14h 16m 37s (first to last event)
+- Events: 50
+- Wall time: 15h 9m 1s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 380 | 269673 | 13156237 | 2151541 |
+| claude-sonnet-5-6 | 484 | 324133 | 17657199 | 2599006 |
 
 ## Completion
 

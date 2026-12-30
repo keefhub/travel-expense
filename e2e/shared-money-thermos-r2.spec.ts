@@ -213,6 +213,8 @@ test("the Settle dialog cannot send a payment while an undo is being sent", asyn
 
   undo.release();
   await expect(historyRows(page)).toContainText("Undone by Ben");
+  // The dialog was opened on the balances the undo has just replaced.
+  await expect(page.getByRole("dialog")).toBeHidden();
 });
 
 test("an undo cannot be confirmed while a settlement is being sent", async ({
