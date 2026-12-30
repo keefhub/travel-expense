@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { requireTripMember, toTripSummary } from "@/lib/tripAccess";
+import { requireTripMember, toTripDetails } from "@/lib/tripAccess";
 
 export async function GET(
   request: Request,
@@ -16,7 +16,9 @@ export async function GET(
       return Response.json({ error: "Not authorized." }, { status: 403 });
     }
 
-    return Response.json(toTripSummary(access.trip), { status: 200 });
+    return Response.json(await toTripDetails(db, access.trip), {
+      status: 200,
+    });
   } catch (error) {
     console.error("GET /api/join/membership/[tripId] failed:", error);
     return Response.json({ error: "Could not load the trip." }, { status: 500 });

@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 
-export default function useUnsavedChangesWarning(isDirty: boolean): void {
+// `links: false` leaves in-app links alone and warns only on refresh or close.
+export default function useUnsavedChangesWarning(
+  isDirty: boolean,
+  { links = true }: { links?: boolean } = {}
+): void {
   const isDiscardingRef = useRef(false);
 
   useEffect(() => {
@@ -17,7 +21,7 @@ export default function useUnsavedChangesWarning(isDirty: boolean): void {
   }, [isDirty]);
 
   useEffect(() => {
-    if (!isDirty) return;
+    if (!isDirty || !links) return;
 
     function handleClick(event: MouseEvent) {
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -52,5 +56,5 @@ export default function useUnsavedChangesWarning(isDirty: boolean): void {
 
     document.addEventListener("click", handleClick, true);
     return () => document.removeEventListener("click", handleClick, true);
-  }, [isDirty]);
+  }, [isDirty, links]);
 }

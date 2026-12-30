@@ -1,85 +1,37 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import type { Trip } from "@/lib/types";
-import { getTrip, getJoinedTrips } from "@/lib/storage";
+import { getTrip } from "@/lib/storage";
+import { homeEntry } from "@/lib/deviceTrips";
 import { EXPENSE_SAVED_FLAG_KEY } from "@/lib/expenses";
 import TripSetupForm from "@/components/TripSetupForm";
 import Dashboard, { DashboardSkeleton } from "@/components/Dashboard";
+import { useStoredOnce } from "@/hooks/useStoredOnce";
 
-type TripSnapshot = Trip | null | undefined;
-
-function createTripStore() {
-  let cached: TripSnapshot;
-  let hasRead = false;
-  const listeners = new Set<() => void>();
-
-  return {
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    getSnapshot(): TripSnapshot {
-      if (!hasRead) {
-        cached = getTrip();
-        hasRead = true;
-      }
-      return cached;
-    },
-    getServerSnapshot(): TripSnapshot {
-      return undefined;
-    },
-    setSnapshot(trip: Trip) {
-      cached = trip;
-      hasRead = true;
-      listeners.forEach((listener) => listener());
-    },
-  };
-}
-
-function createSavedMessageStore() {
-  let cached = false;
-  let hasRead = false;
-
-  return {
-    subscribe(): () => void {
-      return () => {};
-    },
-    getSnapshot(): boolean {
-      if (!hasRead) {
-        try {
-          cached = window.sessionStorage.getItem(EXPENSE_SAVED_FLAG_KEY) !== null;
-          if (cached) {
-            window.sessionStorage.removeItem(EXPENSE_SAVED_FLAG_KEY);
-          }
-        } catch {
-          cached = false;
-        }
-        hasRead = true;
-      }
-      return cached;
-    },
-    getServerSnapshot(): boolean {
-      return false;
-    },
-  };
+// Read once, and cleared so the message shows only after the save.
+function takeSavedFlag(): boolean {
+  try {
+    const saved = window.sessionStorage.getItem(EXPENSE_SAVED_FLAG_KEY) !== null;
+    if (saved) {
+      window.sessionStorage.removeItem(EXPENSE_SAVED_FLAG_KEY);
+    }
+    return saved;
+  } catch {
+    return false;
+  }
 }
 
 export default function Home() {
   const router = useRouter();
-  const [store] = useState(createTripStore);
-  const trip = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
-  const [savedMessageStore] = useState(createSavedMessageStore);
-  const showSavedMessage = useSyncExternalStore(
-    savedMessageStore.subscribe,
-    savedMessageStore.getSnapshot,
-    savedMessageStore.getServerSnapshot,
-  );
+  const trip = useStoredOnce(getTrip);
+  const showSavedMessage = useStoredOnce(takeSavedFlag) ?? false;
 
   useEffect(() => {
-    if (trip === null && getJoinedTrips().length > 0) {
-      router.replace(`/trips/${getJoinedTrips()[0].shareToken}`);
+    if (trip !== null) return;
+    const home = homeEntry();
+    if (home !== null) {
+      router.replace(home.href);
     }
   }, [trip, router]);
 
@@ -88,10 +40,14 @@ export default function Home() {
   }
 
   if (trip === null) {
-    if (getJoinedTrips().length > 0) {
+    if (homeEntry() !== null) {
       return null;
     }
-    return <TripSetupForm onSaved={store.setSnapshot} />;
+    return (
+      <TripSetupForm
+        onSaved={(access) => router.push(`/trips/${access.shareToken}`)}
+      />
+    );
   }
 
   return <Dashboard trip={trip} showSavedMessage={showSavedMessage} />;

@@ -1,42 +1,22 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import type { Trip } from "@/lib/types";
 import { getTrip, getSharedTripLink } from "@/lib/storage";
+import { homeEntry } from "@/lib/deviceTrips";
 import ExpenseForm from "@/components/ExpenseForm";
-
-type TripSnapshot = Trip | null | undefined;
-
-function createTripStore() {
-  let cached: TripSnapshot;
-  let hasRead = false;
-
-  return {
-    subscribe(): () => void {
-      return () => {};
-    },
-    getSnapshot(): TripSnapshot {
-      if (!hasRead) {
-        cached = getTrip();
-        hasRead = true;
-      }
-      return cached;
-    },
-    getServerSnapshot(): TripSnapshot {
-      return undefined;
-    },
-  };
-}
+import { useStoredOnce } from "@/hooks/useStoredOnce";
 
 export default function RecordExpensePage() {
   const router = useRouter();
-  const [store] = useState(createTripStore);
-  const trip = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
+  const trip = useStoredOnce(getTrip);
 
   useEffect(() => {
+    if (trip === undefined) return;
     if (trip === null) {
-      router.replace("/");
+      // No solo trip: the form of the trip the app opens on.
+      const home = homeEntry();
+      router.replace(home === null ? "/" : `${home.href}/expenses/new`);
       return;
     }
     const sharedLink = getSharedTripLink();

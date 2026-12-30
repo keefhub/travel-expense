@@ -2,12 +2,17 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
-import Field from "@/components/Field";
-import JoinedTripSummary from "@/components/JoinedTripSummary";
+import NameField from "@/components/NameField";
+import SharedTripHome from "@/components/SharedTripHome";
 import { PageSkeleton } from "@/components/Skeleton";
 import TripLoadState from "@/components/TripLoadState";
-import type { JoinedTrip, SharedTripSummary } from "@/lib/types";
-import { getJoinedTrips, getSharedTripLink } from "@/lib/storage";
+import type {
+  JoinedTrip,
+  SharedTripDetails,
+  SharedTripSummary,
+} from "@/lib/types";
+import { getTrip } from "@/lib/storage";
+import { heldTrip, type HeldTrip } from "@/lib/deviceTrips";
 import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
 import { resolveViewer } from "@/lib/membership";
 import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
@@ -19,7 +24,16 @@ type ViewState =
   | { status: "invalid" }
   | Extract<SharedTripState<never>, { status: "failed" }>
   | { status: "ready"; trip: SharedTripSummary }
-  | { status: "joined"; joinedTrip: JoinedTrip };
+  | { status: "joined"; joinedTrip: JoinedTrip; details: SharedTripDetails };
+
+// Where a device that already holds the trip is sent. The old single link with a
+// solo trip opens the app's home.
+function heldTripHref(held: HeldTrip): string {
+  if (held.role === "creator" && held.source === "link" && getTrip() !== null) {
+    return "/";
+  }
+  return `/trips/${held.shareToken}`;
+}
 
 export default function JoinTrip({ token }: { token: string }) {
   const router = useRouter();
@@ -34,7 +48,13 @@ export default function JoinTrip({ token }: { token: string }) {
       // A device that already holds this trip is sent to it, never joined again.
       const viewer = resolveViewer(token);
       if (viewer !== null) {
-        router.replace(viewer.role === "creator" ? "/" : `/trips/${token}`);
+        router.replace(
+          heldTripHref(
+            viewer.role === "creator"
+              ? { role: "creator", shareToken: token, source: viewer.source }
+              : { role: "participant", shareToken: token }
+          )
+        );
         return;
       }
 
@@ -53,13 +73,9 @@ export default function JoinTrip({ token }: { token: string }) {
 
       // The same trip held under another link, the creator's or a member's.
       const trip = result.data;
-      if (getSharedTripLink()?.tripId === trip.id) {
-        router.replace("/");
-        return;
-      }
-      const held = getJoinedTrips().find((entry) => entry.tripId === trip.id);
-      if (held !== undefined) {
-        router.replace(`/trips/${held.shareToken}`);
+      const held = heldTrip(trip.id);
+      if (held !== null) {
+        router.replace(heldTripHref(held));
         return;
       }
 
@@ -87,7 +103,11 @@ export default function JoinTrip({ token }: { token: string }) {
         return "again";
       }
 
-      setView({ status: "joined", joinedTrip: result.data.joined });
+      setView({
+        status: "joined",
+        joinedTrip: result.data.joined,
+        details: result.data.details,
+      });
       if (!result.data.persisted) {
         setStorageWarning(
           "This device could not remember that you joined. If you leave this page, use the link again to rejoin."
@@ -132,18 +152,12 @@ export default function JoinTrip({ token }: { token: string }) {
           to {trip.endDate}.
         </p>
         <form onSubmit={handleSubmit} className="card flex flex-col gap-4">
-          <Field id="participantName" label="Your name" error={nameError}>
-            {(control) => (
-              <input
-                {...control}
-                type="text"
-                autoComplete="given-name"
-                maxLength={50}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            )}
-          </Field>
+          <NameField
+            id="participantName"
+            value={name}
+            onChange={setName}
+            error={nameError}
+          />
           {submitError && (
             <p role="alert" className="notice notice-danger">
               {submitError}
@@ -162,8 +176,10 @@ export default function JoinTrip({ token }: { token: string }) {
   }
 
   return (
-    <JoinedTripSummary
-      joinedTrip={view.joinedTrip}
+    <SharedTripHome
+      shareToken={view.joinedTrip.shareToken}
+      trip={view.details}
+      memberName={view.joinedTrip.participantName}
       storageWarning={storageWarning}
     />
   );

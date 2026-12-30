@@ -1,5 +1,11 @@
-import type { SharedTripSummary, JoinedTrip } from "@/lib/types";
+import type {
+  JoinedTrip,
+  SharedTripDetails,
+  SharedTripSummary,
+} from "@/lib/types";
+import { cleanName } from "@/lib/names";
 import { getJoinedTrips, saveJoinedTrips } from "@/lib/storage";
+import { summaryOf } from "@/lib/trip";
 import {
   REPLY_TIMEOUT_MS,
   tripRequest,
@@ -14,7 +20,7 @@ export function findJoinedTrip(
 }
 
 export function validateJoinName(name: string): { error?: string } {
-  if (name.trim() === "") {
+  if (cleanName(name) === null) {
     return { error: "Enter your name to join." };
   }
   return {};
@@ -31,11 +37,17 @@ export async function resolveTripByToken(
 export async function joinTrip(
   token: string,
   name: string
-): Promise<TripResult<{ joined: JoinedTrip; persisted: boolean }>> {
+): Promise<
+  TripResult<{
+    joined: JoinedTrip;
+    details: SharedTripDetails;
+    persisted: boolean;
+  }>
+> {
   const result = await tripRequest<{
     participantId: string;
     participantToken: string;
-    trip: SharedTripSummary;
+    trip: SharedTripDetails;
   }>(`/api/join/${token}`, { method: "POST", body: { name } });
   if (!result.ok) return result;
 
@@ -45,11 +57,15 @@ export async function joinTrip(
     shareToken: token,
     participantId: data.participantId,
     participantToken: data.participantToken,
-    participantName: name.trim().slice(0, 50),
-    trip: data.trip,
+    // The server has accepted the name, so it cleans to the one it stored.
+    participantName: cleanName(name) ?? "",
+    trip: summaryOf(data.trip),
   };
 
   const saveResult = saveJoinedTrips([...getJoinedTrips(), joined]);
 
-  return { ok: true, data: { joined, persisted: saveResult.ok } };
+  return {
+    ok: true,
+    data: { joined, details: data.trip, persisted: saveResult.ok },
+  };
 }

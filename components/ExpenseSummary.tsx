@@ -1,11 +1,12 @@
 /** The title of an expense screen, with the amount as its one large figure. */
-export function ExpenseHeading({ currency, amount }: { currency: string; amount: number }) {
+/** `amount` is already written out, as its screen writes money. */
+export function ExpenseHeading({ currency, amount }: { currency: string; amount: string }) {
   return (
     <div className="flex flex-col gap-1">
       <h1 className="text-sm font-medium text-(--muted)">Expense details</h1>
       <p className="font-mono text-4xl leading-tight font-semibold tracking-tighter break-words">
         <span className="text-xl font-medium tracking-normal text-(--muted)">{currency} </span>
-        {amount.toFixed(2)}
+        {amount}
       </p>
     </div>
   );

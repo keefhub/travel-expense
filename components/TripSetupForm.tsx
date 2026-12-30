@@ -1,130 +1,100 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import type { Trip } from "@/lib/types";
-import { getCurrencyForCountry } from "@/lib/countries";
-import { getTrip, saveTrip, type SaveResult } from "@/lib/storage";
-import {
-  submitTripSetup,
-  type TripFormValues,
-  type TripValidationResult,
-  type SubmitTripSetupResult,
-  type SubmitNewTripResult,
-  SHARED_TRIP_NOT_DELETED_MESSAGE,
-  TRIP_ALREADY_SET_UP_MESSAGE,
-} from "@/lib/trip";
+import type { SharedTripLink } from "@/lib/types";
+import type { SetupValues } from "@/lib/trip";
+import { createSharedTrip, type CreateSharedTripResult } from "@/lib/sharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
-import DateField from "@/components/DateField";
-import { BudgetField, CountryField } from "@/components/TripFields";
+import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
+import NameField from "@/components/NameField";
+import {
+  BudgetField,
+  CountryField,
+  DateRangeFields,
+} from "@/components/TripFields";
 
-export default function TripSetupForm({
-  onSaved,
-  submit = submitTripSetup,
-  onNeedsConfirmation,
-}: {
-  onSaved: (trip: Trip) => void;
-  submit?: (
-    values: TripFormValues,
-    deps: {
-      getSavedTrip: () => Trip | null;
-      getCurrencyForCountry: (country: string) => string | null;
-      saveTrip: (trip: Trip) => SaveResult;
-    },
-  ) =>
-    | SubmitTripSetupResult
-    | SubmitNewTripResult
-    | Promise<SubmitTripSetupResult | SubmitNewTripResult>;
-  onNeedsConfirmation?: (sharedTripId: string | null) => void;
-}) {
-  const [values, setValues] = useState<TripFormValues>({
+type SubmitTripSetup = (values: SetupValues) => Promise<CreateSharedTripResult>;
+
+// The typed values, and what the last save said about them.
+function useTripSetup(
+  onSaved: (access: SharedTripLink) => void,
+  submit: SubmitTripSetup
+) {
+  const [values, setValues] = useState<SetupValues>({
+    creatorName: "",
     destinationCountry: "",
     startDate: "",
     endDate: "",
     budget: "",
   });
-  const [errors, setErrors] = useState<TripValidationResult["errors"]>({});
+  const [errors, setErrors] = useState<
+    Extract<CreateSharedTripResult, { status: "invalid" }>["errors"]
+  >({});
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [tripExists, setTripExists] = useState(false);
 
   const { pending, run } = useSubmitOnce();
+  useUnsavedChangesWarning(
+    Object.values(values).some((value) => value !== ""),
+    { links: false }
+  );
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     run(async () => {
       setSaveError(null);
-      setTripExists(false);
-      const result = await submit(values, {
-        getSavedTrip: getTrip,
-        getCurrencyForCountry,
-        saveTrip,
-      });
+      const result = await submit(values);
       switch (result.status) {
         case "invalid":
           setErrors(result.errors);
           return "again";
         case "storage-error":
+        case "failed":
           setErrors({});
           setSaveError(result.error);
           return "again";
-        case "delete-failed":
-          setErrors({});
-          setSaveError(SHARED_TRIP_NOT_DELETED_MESSAGE);
-          return "again";
-        case "trip-exists":
-          setErrors({});
-          setSaveError(TRIP_ALREADY_SET_UP_MESSAGE);
-          setTripExists(true);
-          return "again";
-        case "needs-confirmation":
-          onNeedsConfirmation?.(result.sharedTripId);
-          return "done";
         case "saved":
           setErrors({});
-          onSaved(result.trip);
+          onSaved(result.access);
           return "done";
       }
     });
   }
 
-  function handleShowTrip() {
-    const savedTrip = getTrip();
-    if (savedTrip) {
-      onSaved(savedTrip);
-      return;
-    }
-    // The other tab's trip is gone again, so this form can create one.
-    setSaveError(null);
-    setTripExists(false);
-  }
+  return { values, setValues, errors, saveError, pending, handleSubmit };
+}
+
+export default function TripSetupForm({
+  onSaved,
+  submit = createSharedTrip,
+}: {
+  onSaved: (access: SharedTripLink) => void;
+  submit?: SubmitTripSetup;
+}) {
+  const { values, setValues, errors, saveError, pending, handleSubmit } =
+    useTripSetup(onSaved, submit);
 
   return (
     <form onSubmit={handleSubmit} className="page">
       <h1 className="page-title">Set up your trip</h1>
 
       <div className="card flex flex-col gap-4">
+        <NameField
+          id="creatorName"
+          value={values.creatorName}
+          onChange={(creatorName) => setValues({ ...values, creatorName })}
+          error={errors.creatorName ?? null}
+        />
         <CountryField
           value={values.destinationCountry}
           onChange={(destinationCountry) => setValues({ ...values, destinationCountry })}
           error={errors.destinationCountry}
         />
-        <div className="grid items-start gap-4 sm:grid-cols-2 sm:gap-3">
-          <DateField
-            id="startDate"
-            label="Start date"
-            value={values.startDate}
-            onChange={(startDate) => setValues({ ...values, startDate })}
-            error={errors.startDate}
-            hint="Tap the field to pick a date from the calendar."
-          />
-          <DateField
-            id="endDate"
-            label="End date"
-            value={values.endDate}
-            onChange={(endDate) => setValues({ ...values, endDate })}
-            error={errors.endDate}
-            hint="Tap the field to pick a date from the calendar."
-          />
-        </div>
+        <DateRangeFields
+          startDate={values.startDate}
+          endDate={values.endDate}
+          errors={errors}
+          onChange={(dates) => setValues({ ...values, ...dates })}
+        />
         <BudgetField
           value={values.budget}
           onChange={(budget) => setValues({ ...values, budget })}
@@ -137,12 +107,6 @@ export default function TripSetupForm({
           {saveError}
         </p>
       )}
-      {tripExists && (
-        <button type="button" className="btn-secondary" onClick={handleShowTrip}>
-          Show the trip
-        </button>
-      )}
-
       <button type="submit" className="btn-primary" disabled={pending}>
         {pending ? "Working..." : "Start tracking"}
       </button>

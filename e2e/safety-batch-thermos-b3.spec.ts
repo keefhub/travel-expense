@@ -8,7 +8,8 @@ const KEYS = {
   link: "travel-expense:shared-trip-link",
 } as const;
 
-const MESSAGE = "A trip was already set up in another tab. Reload the page to see it.";
+const CREATED_KEY = "travel-expense:created-trips";
+const TRIP_URL = /\/trips\/[^/]+$/;
 
 async function openSetupForm(page: Page) {
   await page.goto("/");
@@ -16,6 +17,7 @@ async function openSetupForm(page: Page) {
 }
 
 async function fillSetupForm(page: Page) {
+  await page.getByLabel("Your name").fill("Amira");
   await page.getByLabel("Destination country").selectOption("Japan");
   await page.getByLabel("Start date").fill("2026-03-01");
   await page.getByLabel("End date").fill("2026-03-08");
@@ -73,35 +75,31 @@ test("a setup form left open does not replace a trip saved since", async ({ page
 
   await page.getByRole("button", { name: "Start tracking" }).click();
 
-  // Next.js's route announcer is a second role="alert", so match on the text.
-  await expect(page.getByRole("alert").filter({ hasText: MESSAGE })).toHaveText(MESSAGE);
-  await expect(page.getByLabel("Destination country")).toHaveValue("Japan");
-  await expect(page.getByLabel("Start date")).toHaveValue("2026-03-01");
-  await expect(page.getByLabel("End date")).toHaveValue("2026-03-08");
-  await expect(page.getByLabel("Budget (optional)")).toHaveValue("90000");
-  await expect(page.getByRole("button", { name: "Start tracking" })).toBeEnabled();
+  await expect(page).toHaveURL(TRIP_URL);
+  await expect(page.getByRole("heading", { level: 1, name: "Japan" })).toBeVisible();
+  await expect(page.getByText(/already set up/i)).toHaveCount(0);
   expect(await storedText(page)).toEqual(before);
 });
 
-test("[guard] with no saved trip, the setup form creates one and refuses nothing", async ({
-  page,
-}) => {
+test("with no saved trip, the setup form creates one and refuses nothing", async ({ page }) => {
   await openSetupForm(page);
   await fillSetupForm(page);
 
   await page.getByRole("button", { name: "Start tracking" }).click();
 
-  await expect(page.getByRole("heading", { name: "Set up your trip" })).toBeHidden();
-  await expect(page.getByText(MESSAGE)).toHaveCount(0);
-  const trip = await page.evaluate(
-    (key) => JSON.parse(window.localStorage.getItem(key) ?? "null") as unknown,
-    KEYS.trip
+  await expect(page).toHaveURL(TRIP_URL);
+  await expect(page.getByRole("heading", { level: 1, name: "Japan" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("Budget: JPY 90000")).toBeVisible();
+  const created = await page.evaluate(
+    (key) => JSON.parse(window.localStorage.getItem(key) ?? "[]") as { trip: unknown }[],
+    CREATED_KEY
   );
-  expect(trip).toEqual({
+  expect(created).toHaveLength(1);
+  expect(created[0].trip).toMatchObject({
     destinationCountry: "Japan",
     currency: "JPY",
     startDate: "2026-03-01",
     endDate: "2026-03-08",
-    budget: 90000,
   });
+  expect((await storedText(page))[KEYS.trip]).toBeNull();
 });

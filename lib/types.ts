@@ -41,6 +41,14 @@ export interface SharedTripSummary {
   endDate: string;
 }
 
+// What a member of a trip is told about it.
+export type SharedTripDetails = SharedTripSummary & {
+  budget?: number;
+  editedByName?: string;
+};
+
+export type CreatedTrip = SharedTripLink & { trip: SharedTripSummary };
+
 export interface JoinedTrip {
   tripId: string;
   shareToken: string;
@@ -53,6 +61,12 @@ export interface JoinedTrip {
 export interface ParticipantSummary {
   id: string;
   name: string;
+}
+
+// Everyone on a trip. `participants` never holds the creator.
+export interface TripMembers {
+  participants: ParticipantSummary[];
+  creatorName: string | null; // null = the creator has not given a name
 }
 
 export interface SharedExpenseShare {
@@ -73,7 +87,12 @@ export interface SharedExpense {
   description?: string;
   payerParticipantId: string | null; // null = the trip creator
   payerName: string; // snapshot, same rationale as SharedExpenseShare.name
+  // Who paid what, at least one; payerParticipantId and payerName are the first.
+  payers: SharedExpenseShare[];
   shares: SharedExpenseShare[];
+  version: number;
+  evenSplit: boolean;
+  editedByName?: string; // left out when never edited
 }
 
 export interface SharedExchangeRate {
@@ -83,12 +102,35 @@ export interface SharedExchangeRate {
   rate: number;
 }
 
+// One currency of a trip's rate list. `rate` is null when none is saved.
+export type TripRate = {
+  currency: string;
+  rate: number | null;
+  setByName?: string;
+};
+
+export type TripRates = { tripCurrency: string; rates: TripRate[] };
+
 export interface BalanceLine {
   fromId: string; // TRIP_CREATOR_ID (from lib/sharedExpenses.ts) or a Participant id
   fromName: string;
   toId: string;
   toName: string;
   amount: number; // trip-currency, rounded to 2 decimal places
+}
+
+// One entry of a shared trip's settlement history.
+export interface SharedSettlement {
+  id: string;
+  fromId: string; // TRIP_CREATOR_ID or a participant id, as in BalanceLine
+  fromName: string;
+  toId: string;
+  toName: string;
+  amount: number; // trip currency, as stored
+  recordedAt: string; // ISO 8601 instant (the row's createdAt)
+  recordedByName?: string; // left out when not recorded
+  undoneAt?: string; // ISO 8601 instant; left out unless undone
+  undoneByName?: string; // present exactly when undoneAt is
 }
 
 export interface TripBalancesResult {

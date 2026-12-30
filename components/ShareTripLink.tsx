@@ -4,13 +4,11 @@ import Link from "next/link";
 import { useState } from "react";
 import type { SharedTripLink, Trip } from "@/lib/types";
 import { getSharedTripLink } from "@/lib/storage";
-import {
-  buildShareUrl,
-  generateShareLink,
-  regenerateShareLink,
-} from "@/lib/sharedTrip";
+import { generateShareLink } from "@/lib/sharedTrip";
 import Chevron from "@/components/Chevron";
 import ConfirmPanel from "@/components/ConfirmPanel";
+import ShareLinkPanel from "@/components/ShareLinkPanel";
+import { TripScreenRows } from "@/components/SharedTripHome";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
 export default function ShareTripLink({ trip }: { trip: Trip }) {
@@ -19,7 +17,6 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
   );
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const { pending: isPending, run } = useSubmitOnce();
 
   function handleInvite() {
@@ -44,30 +41,6 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
       setConfirming(false);
       return "again" as const;
     });
-  }
-
-  function handleRegenerate() {
-    run(async () => {
-      setError(null);
-      const result = await regenerateShareLink(link as SharedTripLink);
-      if (result.ok) {
-        setLink(result.link);
-        setCopied(false);
-      } else {
-        setError(result.error);
-      }
-      return "again" as const;
-    });
-  }
-
-  async function handleCopy() {
-    try {
-      const url = buildShareUrl((link as SharedTripLink).shareToken);
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-    } catch {
-      setError("Could not copy the link. Copy it manually instead.");
-    }
   }
 
   if (link === null) {
@@ -113,53 +86,22 @@ export default function ShareTripLink({ trip }: { trip: Trip }) {
     <div className="card flex flex-col gap-4">
       <h2 className="section-title">Invite friends</h2>
 
-      <p className="rounded-[0.625rem] border border-(--border) bg-(--field) px-3 py-2.5 font-mono text-sm break-all">
-        {buildShareUrl(link.shareToken)}
-      </p>
-
-      {error && (
-        <p role="alert" className="notice notice-danger">
-          {error}
-        </p>
-      )}
-      {copied && (
-        <p role="status" className="notice notice-success">
-          Link copied.
-        </p>
-      )}
-
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="btn-primary flex-1"
-          disabled={isPending}
-          onClick={handleCopy}
-        >
-          Copy link
-        </button>
-        <button
-          type="button"
-          className="btn-text min-h-12"
-          disabled={isPending}
-          onClick={handleRegenerate}
-        >
-          Generate new link
-        </button>
-      </div>
+      <ShareLinkPanel link={link} onNewLink={setLink} />
 
       {/* Pulled out to the card's edges, so the rows line up with the lists elsewhere. */}
       <div className="-mx-4 -mb-4 border-t border-(--border)">
         <Link
-          href={`/trips/${link.shareToken}/participants`}
+          href={`/trips/${link.shareToken}`}
           className="row border-b border-(--border) font-medium"
         >
-          Manage participants
+          View shared trip
           <Chevron />
         </Link>
-        <Link href={`/trips/${link.shareToken}/balances`} className="row font-medium">
-          View balances
-          <Chevron />
-        </Link>
+        <TripScreenRows
+          shareToken={link.shareToken}
+          role="creator"
+          rowClassName="row border-b border-(--border) font-medium last:border-b-0"
+        />
       </div>
     </div>
   );

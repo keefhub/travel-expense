@@ -1,32 +1,44 @@
 "use client";
 
-import JoinedTripSummary from "@/components/JoinedTripSummary";
+import { useRouter } from "next/navigation";
+import ShareLinkPanel from "@/components/ShareLinkPanel";
+import SharedTripHome from "@/components/SharedTripHome";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
-import { loadMembership, type TripViewer } from "@/lib/membership";
-import { UNREACHABLE_MESSAGE, type TripResult } from "@/lib/tripApi";
-import type { JoinedTrip } from "@/lib/types";
-
-function isParticipant(viewer: TripViewer): boolean {
-  return viewer.role === "participant";
-}
-
-async function loadTrip(viewer: TripViewer): Promise<TripResult<JoinedTrip>> {
-  // Unreachable behind isParticipant; it narrows the viewer's type.
-  if (viewer.role !== "participant") {
-    return {
-      ok: false,
-      failure: { kind: "server-error", message: UNREACHABLE_MESSAGE },
-    };
-  }
-  return loadMembership(viewer);
-}
+import { loadTrip } from "@/lib/membership";
 
 export default function SharedTripView({ token }: { token: string }) {
-  const { state, reload } = useSharedTrip(token, loadTrip, isParticipant);
+  const router = useRouter();
+  const { state, reload } = useSharedTrip(token, loadTrip);
 
   if (state.status === "ready") {
-    return <JoinedTripSummary joinedTrip={state.data} />;
+    const { viewer, data } = state;
+    return (
+      <SharedTripHome
+        shareToken={token}
+        trip={data}
+        memberName={
+          viewer.role === "participant" ? viewer.joined.participantName : null
+        }
+        sharePanel={
+          viewer.role === "creator" && (
+            <ShareLinkPanel
+              link={{
+                tripId: viewer.tripId,
+                shareToken: token,
+                creatorToken: viewer.auth.token,
+              }}
+              // The page's address holds the old token.
+              onNewLink={(link) => {
+                if (link.tripId === viewer.tripId) {
+                  router.replace(`/trips/${link.shareToken}`);
+                }
+              }}
+            />
+          )
+        }
+      />
+    );
   }
 
   return <TripLoadState heading="Trip" state={state} onRetry={reload} />;

@@ -2,6 +2,7 @@
 // server that could not be asked, and never throws.
 import {
   TRIP_ERRORS,
+  leavesTrip,
   type TripErrorCode,
   type TripFailureKind,
 } from "@/lib/tripErrors";
@@ -81,4 +82,23 @@ export async function tripRequest<T>(
   }
 
   return unreachable("server-error");
+}
+
+// Several reads as one. A confirmed removal or deletion from any of them wins,
+// otherwise the first failure in order.
+export async function loadAll<T extends unknown[]>(reads: {
+  [K in keyof T]: Promise<TripResult<T[K]>>;
+}): Promise<TripResult<T>> {
+  const results: TripResult<unknown>[] = await Promise.all(
+    reads as Promise<TripResult<unknown>>[]
+  );
+  const failures = results.flatMap((result) =>
+    result.ok ? [] : [result.failure]
+  );
+  if (failures.length > 0) {
+    const exit = failures.find((failure) => leavesTrip(failure) !== null);
+    return { ok: false, failure: exit ?? failures[0] };
+  }
+  const data = results.flatMap((result) => (result.ok ? [result.data] : []));
+  return { ok: true, data: data as T };
 }

@@ -5,6 +5,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { storedJoined } from "./support/sharedTrips";
 
 // T: the shared trip every row starts from.
 const TRIP = {
@@ -290,13 +291,6 @@ async function alexTrip(request: APIRequestContext) {
   return { trip, alex, entry };
 }
 
-async function storedJoined(page: Page): Promise<StoredJoinedTrip[]> {
-  return page.evaluate(
-    (key) => JSON.parse(window.localStorage.getItem(key) ?? "[]") as StoredJoinedTrip[],
-    STORAGE_KEYS.joinedTrips
-  );
-}
-
 async function newLink(request: APIRequestContext, trip: SharedTrip): Promise<string> {
   const response = await request.post(`/api/trips/${trip.id}/regenerate`, {
     headers: asCreator(trip),
@@ -369,7 +363,7 @@ test("E2E-06: a member keeps the trip and every screen after the creator makes a
   await page.getByRole("button", { name: "Save expense" }).click();
 
   await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible();
-  await expect(page.getByText("JPY 1200.00")).toBeVisible();
+  await expect(page.getByText("JPY 1200", { exact: true })).toBeVisible();
 
   await switchTo(page, "Japan — Joined");
   await page.getByRole("link", { name: "View balances" }).click();
@@ -871,7 +865,7 @@ test("E2E-21: a removed member is told on the new-expense and expense screens, o
   await page.goto(`/trips/${second.trip.shareToken}/expenses/${expenseId}`);
 
   await expectRemoved(page, "Expense details");
-  await expect(page.getByRole("button", { name: "Edit split" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit expense" })).toHaveCount(0);
   await expect(page.getByText(/1200/)).toHaveCount(0);
   expect(await storedJoined(page)).toHaveLength(0);
 });
@@ -895,16 +889,16 @@ test("E2E-22: a member removed while editing a split is told, and the split is u
   };
 
   await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
-  await page.getByRole("button", { name: "Edit split" }).click();
+  await page.getByRole("button", { name: "Edit expense" }).click();
   // A split that would differ from the stored one if it were saved.
   await page.getByRole("radio", { name: "Even" }).check();
   await removeFromTrip(request, trip, alex);
   const before = await readShares();
 
-  await page.getByRole("button", { name: "Save split" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
 
   await expectRemoved(page, "Expense details");
-  await expect(page.getByRole("button", { name: "Save split" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
   expect(await storedJoined(page)).toHaveLength(0);
   expect(await readShares()).toEqual(before);
 });
@@ -992,7 +986,7 @@ test("E2E-25: the new-expense and expense screens keep the trip when the server 
   failingExpense = false;
   await retryButton(page).click();
 
-  await expect(page.getByText("JPY 1200.00")).toBeVisible();
+  await expect(page.getByText("JPY 1200", { exact: true })).toBeVisible();
   expect(await storedJoined(page)).toHaveLength(1);
 });
 
@@ -1082,7 +1076,7 @@ async function openSettle(page: Page, request: APIRequestContext) {
 
   await page.goto(`/trips/${trip.shareToken}/balances`);
   await page.getByRole("button", { name: "Settle", exact: true }).click();
-  await expect(page.getByRole("dialog").getByLabel("Amount to settle")).toHaveValue("500.00");
+  await expect(page.getByRole("dialog").getByLabel("Amount to settle")).toHaveValue("500");
 
   return { trip, alex };
 }

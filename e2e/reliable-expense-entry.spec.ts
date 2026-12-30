@@ -128,7 +128,7 @@ test.describe("in Asia/Singapore", () => {
     await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
     await bottomBarLink(page, "Home").click();
 
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL(path.replace("/expenses/new", ""));
     expect(dialogs).toEqual([]);
   });
 
@@ -273,7 +273,7 @@ test("E2E-08: the shared form refuses an amount above the limit without sending 
   await save.click();
 
   const details = page.getByRole("heading", { name: "Expense details" }).locator("..");
-  await expect(details).toContainText("VND 999999999.00");
+  await expect(details).toContainText(/VND 999999999(?![\d.])/);
   // Only the third tap reached the server.
   expect(sent).toHaveLength(1);
 });

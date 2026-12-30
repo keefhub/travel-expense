@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  forgetMembership,
+  forgetAfterExit,
   resolveViewer,
   type TripViewer,
 } from "@/lib/membership";
@@ -31,7 +31,7 @@ function stateAfterRefusal(
   return { status: "out", reason };
 }
 
-// Shows a confirmed refusal and forgets a participant's entry. False when the
+// Shows a confirmed refusal and forgets what it proves is gone. False when the
 // failure is not one.
 function actOnRefusal(
   viewer: TripViewer,
@@ -40,9 +40,7 @@ function actOnRefusal(
 ): boolean {
   const next = stateAfterRefusal(viewer.role, failure);
   if (next === null) return false;
-  if (viewer.role === "participant") {
-    forgetMembership(viewer.tripId, viewer.auth.token);
-  }
+  if (next.status === "out") forgetAfterExit(viewer, next.reason);
   show(next);
   return true;
 }

@@ -177,7 +177,10 @@ export function getCategoryTotals(
 // existing rate can still be found and edited (BR-007-05/06), not just currencies that
 // are still missing one. Named for its primary purpose (surfacing what needs attention),
 // not as a promise to exclude already-rated currencies.
-export function getCurrenciesNeedingRates(expenses: Expense[], tripCurrency: string): string[] {
+export function getCurrenciesNeedingRates(
+  expenses: { currency: string }[],
+  tripCurrency: string
+): string[] {
   const currencies = new Set(expenses.map((e) => e.currency));
   currencies.delete(tripCurrency);
   return Array.from(currencies).sort();

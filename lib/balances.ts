@@ -1,8 +1,10 @@
 import type {
   SharedExchangeRate,
   BalanceLine,
+  SharedSettlement,
   TripBalancesResult,
 } from "@/lib/types";
+import { amountProblem, apportion, isWholeUnitCurrency } from "@/lib/money";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import {
   REPLY_TIMEOUT_MS,
@@ -16,12 +18,20 @@ export interface BalanceExpenseInput {
   currency: string;
   payerId: string | null; // null = trip creator, same convention as SharedExpense.payerParticipantId
   payerName: string;
+  // Several payers; `payerId` and `payerName` are then not netted.
+  payers?: {
+    id: string | null;
+    name: string;
+    amount: number;
+    departed?: boolean;
+  }[];
   shares: {
     id: string | null;
     name: string;
     amount: number;
     departed?: boolean; // the person has left the trip
   }[];
+  wholeUnits?: boolean; // netted in whole units of a whole-unit trip currency
 }
 
 export interface BalanceSettlementInput {
@@ -30,12 +40,59 @@ export interface BalanceSettlementInput {
   amount: number; // trip-currency; a settlement is never expressed in another currency
 }
 
+// Who may record or undo a payment: the trip creator or either of its two people.
+export function maySettle(
+  actor: string,
+  line: { fromId: string | null; toId: string | null }
+): boolean {
+  return (
+    actor === TRIP_CREATOR_ID ||
+    actor === (line.fromId ?? TRIP_CREATOR_ID) ||
+    actor === (line.toId ?? TRIP_CREATOR_ID)
+  );
+}
+
+type Converted = { shareCents: number[]; creditCents: number };
+
+// With every share departed, nobody can take a remainder, so the payer is
+// credited only what those shares add up to.
+function withCredit(
+  expense: BalanceExpenseInput,
+  shareCents: number[],
+  convertedTotalCents: number
+): Converted {
+  const allDeparted =
+    expense.shares.length > 0 && expense.shares.every((s) => s.departed);
+  const creditCents = allDeparted
+    ? shareCents.reduce((sum, cents) => sum + cents, 0)
+    : convertedTotalCents;
+  return { shareCents, creditCents };
+}
+
+// The same in whole units of the trip currency.
+function convertInWholeUnits(
+  expense: BalanceExpenseInput,
+  rate: number
+): Converted {
+  const total = Math.round(expense.amount * rate);
+  const units = apportion(
+    expense.shares.map((s) => ({ amount: s.amount, fixed: s.departed })),
+    expense.amount,
+    total
+  );
+  return withCredit(
+    expense,
+    units.map((unit) => unit * 100),
+    total * 100
+  );
+}
+
 // One expense in trip-currency cents: what each share owes, in share order, and
 // what the payer is credited.
 function convertExpense(
   expense: BalanceExpenseInput,
   rate: number
-): { shareCents: number[]; creditCents: number } {
+): Converted {
   const convertedTotalCents = Math.round(expense.amount * rate * 100);
   const originalTotalCents = Math.round(expense.amount * 100);
 
@@ -61,14 +118,43 @@ function convertExpense(
     shareCents[remainderIndex] = convertedTotalCents - othersCents;
   }
 
-  // With every share departed, nobody can take a remainder, so the payer is
-  // credited only what those shares add up to.
-  const allDeparted = expense.shares.length > 0 && remainderIndex === -1;
-  const creditCents = allDeparted
-    ? shareCents.reduce((sum, cents) => sum + cents, 0)
-    : convertedTotalCents;
+  return withCredit(expense, shareCents, convertedTotalCents);
+}
 
-  return { shareCents, creditCents };
+// Who is credited what. Several payers divide the credit by what each paid. A
+// departed payment converts on its own rounding; with every payer departed, the
+// last one takes what is left.
+function creditPayers(
+  expense: BalanceExpenseInput,
+  creditCents: number,
+  centsPerUnit: number
+): { id: string | null; name: string; cents: number }[] {
+  const { payers } = expense;
+  if (payers === undefined) {
+    const { payerId: id, payerName: name } = expense;
+    return [{ id, name, cents: creditCents }];
+  }
+  const allDeparted = payers.every((p) => p.departed);
+  const units = apportion(
+    payers.map((p, index) => ({
+      amount: p.amount,
+      fixed: p.departed && !(allDeparted && index === payers.length - 1),
+    })),
+    expense.amount,
+    creditCents / centsPerUnit
+  );
+  return payers.map(({ id, name }, index) => ({
+    id,
+    name,
+    cents: units[index] * centsPerUnit,
+  }));
+}
+
+// The order balance lines are listed in.
+export function compareBalanceLines(a: BalanceLine, b: BalanceLine): number {
+  return (
+    a.fromName.localeCompare(b.fromName) || a.toName.localeCompare(b.toName)
+  );
 }
 
 // Matches creditors with debtors, largest first, into the fewest lines.
@@ -104,10 +190,7 @@ function matchDebts(
     if (!(debtors[j].cents > 0)) j += 1;
   }
 
-  lines.sort(
-    (a, b) =>
-      a.fromName.localeCompare(b.fromName) || a.toName.localeCompare(b.toName)
-  );
+  lines.sort(compareBalanceLines);
 
   return lines;
 }
@@ -145,10 +228,13 @@ export function getTripBalances(
       expense.currency === tripCurrency
         ? 1
         : rates.find((r) => r.currency === expense.currency)!.rate;
-    const { creditCents, shareCents } = convertExpense(expense, rate);
+    const wholeUnits = expense.wholeUnits && isWholeUnitCurrency(tripCurrency);
+    const convert = wholeUnits ? convertInWholeUnits : convertExpense;
+    const { creditCents, shareCents } = convert(expense, rate);
 
-    const payerId = expense.payerId ?? TRIP_CREATOR_ID;
-    addNet(payerId, expense.payerName, creditCents);
+    for (const payer of creditPayers(expense, creditCents, wholeUnits ? 100 : 1)) {
+      addNet(payer.id ?? TRIP_CREATOR_ID, payer.name, payer.cents);
+    }
 
     expense.shares.forEach((share, index) => {
       addNet(share.id ?? TRIP_CREATOR_ID, share.name, -shareCents[index]);
@@ -172,11 +258,23 @@ export type PaymentDecision =
   | { ok: true; action: "record" | "repeat" }
   | { ok: false; reason: "key-reused" | "balance-changed" };
 
+// In a whole-unit currency a payment with a fraction must be exactly what is owed.
+function fractionProblem(
+  amount: number,
+  outstandingCents: number,
+  currency: string
+): string | null {
+  return Math.round(amount * 100) === outstandingCents
+    ? null
+    : amountProblem(amount, currency);
+}
+
 // `stored` is the settlement already holding the request's retry key.
 export function decidePayment(
   payment: BalanceSettlementInput,
   stored: BalanceSettlementInput | null,
-  balances: TripBalancesResult
+  balances: TripBalancesResult,
+  currency: string
 ): PaymentDecision {
   const amountCents = Math.round(payment.amount * 100);
 
@@ -198,7 +296,8 @@ export function decidePayment(
   const outstandingCents =
     line === undefined ? 0 : Math.round(line.amount * 100);
 
-  return amountCents > outstandingCents
+  return amountCents > outstandingCents ||
+    fractionProblem(payment.amount, outstandingCents, currency) !== null
     ? { ok: false, reason: "balance-changed" }
     : { ok: true, action: "record" };
 }
@@ -206,6 +305,7 @@ export function decidePayment(
 export type TripBalancesData = {
   balances: TripBalancesResult;
   tripCurrency: string;
+  settlements: SharedSettlement[]; // newest first, undone ones included
 };
 
 export async function fetchTripBalances(
@@ -224,7 +324,8 @@ export type SettlementAmountValidation =
 
 export function validateSettlementAmount(
   amountInput: string,
-  outstandingAmount: number
+  outstandingAmount: number,
+  currency: string
 ): SettlementAmountValidation {
   const trimmed = amountInput.trim();
   const amount = Number(trimmed);
@@ -233,12 +334,16 @@ export function validateSettlementAmount(
     return { valid: false, error: "Enter a valid amount greater than zero." };
   }
 
-  if (Math.round(amount * 100) > Math.round(outstandingAmount * 100)) {
+  const outstandingCents = Math.round(outstandingAmount * 100);
+  if (Math.round(amount * 100) > outstandingCents) {
     return {
       valid: false,
       error: "This amount is more than the outstanding balance.",
     };
   }
+
+  const problem = fractionProblem(amount, outstandingCents, currency);
+  if (problem !== null) return { valid: false, error: problem };
 
   return { valid: true, amount };
 }
@@ -260,4 +365,15 @@ export async function settleBalance(
     auth,
     body: input,
   });
+}
+
+export async function undoSettlement(
+  tripId: string,
+  settlementId: string,
+  auth: ParticipantAuth
+): Promise<TripResult<TripBalancesData>> {
+  return tripRequest<TripBalancesData>(
+    `/api/trips/${tripId}/settlements/${settlementId}/undo`,
+    { method: "POST", auth, timeoutMs: REPLY_TIMEOUT_MS }
+  );
 }

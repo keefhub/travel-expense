@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
-import { toTripSummary } from "@/lib/tripAccess";
+import { cleanName } from "@/lib/names";
+import { readBody } from "@/lib/requestBody";
+import { toTripDetails, toTripSummary } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 
 // Helper to resolve a shared trip by token
@@ -33,10 +35,8 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ token: string }> }
 ): Promise<Response> {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const body = await readBody(request);
+  if (body === null) {
     return Response.json({ error: "Invalid join request." }, { status: 400 });
   }
 
@@ -48,18 +48,19 @@ export async function POST(
       return refuse("link-invalid");
     }
 
-    const { name } = (body as Record<string, unknown>) ?? {};
+    const name = cleanName(body.name);
 
-    if (typeof name !== "string" || name.trim() === "") {
+    if (name === null) {
       return Response.json({ error: "Enter your name to join." }, { status: 400 });
     }
 
-    const trimmedName = name.trim().slice(0, 50);
+    // Read before the member exists, so a failed read leaves no member behind.
+    const details = await toTripDetails(db, trip);
 
     const participant = await db.participant.create({
       data: {
         tripId: trip.id,
-        name: trimmedName,
+        name,
         participantToken: crypto.randomUUID(),
       },
     });
@@ -68,7 +69,7 @@ export async function POST(
       {
         participantId: participant.id,
         participantToken: participant.participantToken,
-        trip: toTripSummary(trip),
+        trip: details,
       },
       { status: 201 }
     );

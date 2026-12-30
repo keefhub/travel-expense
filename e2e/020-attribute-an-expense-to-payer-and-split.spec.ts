@@ -206,7 +206,7 @@ function expenseDetailUrl(link: SharedTripLinkSeed): RegExp {
 // components/SharedExpenseDetail.tsx's rendered container. Unlike the form, the
 // heading sits in an inner wrapper (`flex flex-col gap-1`) holding just the
 // heading and the amount, so the container that holds the field list, the split
-// list and the "Edit split" button is TWO levels up.
+// list and the "Edit expense" button is TWO levels up.
 function expenseDetail(page: Page): Locator {
   return page
     .getByRole("heading", { name: "Expense details" })
@@ -355,7 +355,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     const rows = splitList(page).getByRole("listitem");
     await expect(rows).toHaveCount(3);
     for (let i = 0; i < 3; i += 1) {
-      await expect(rows.nth(i)).toContainText("10.00");
+      await expect(rows.nth(i)).toContainText(/(?<![\d.])10$/);
     }
   });
 
@@ -396,11 +396,11 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
 
     const rows = splitList(page).getByRole("listitem");
     await expect(rows).toHaveCount(2);
-    await expect(rows.filter({ hasText: "Trip creator" })).toContainText("20.00");
-    await expect(rows.filter({ hasText: "Alex" })).toContainText("10.00");
+    await expect(rows.filter({ hasText: "Trip creator" })).toContainText(/(?<![\d.])20$/);
+    await expect(rows.filter({ hasText: "Alex" })).toContainText(/(?<![\d.])10$/);
   });
 
-  test("SGD 10.00 split 3 ways rounds to 2dp and sums exactly", async ({ page, request }) => {
+  test("JPY 10 split 3 ways rounds to whole yen and sums exactly", async ({ page, request }) => {
     const link = await createRealTripLink(request);
     await joinViaApi(request, link.shareToken, "Alex");
     await joinViaApi(request, link.shareToken, "Blair");
@@ -420,7 +420,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
 
     const amounts = await rows.locator("span:last-child").allTextContents();
     for (const amount of amounts) {
-      expect(amount).toMatch(/^\d+\.\d{2}$/);
+      expect(amount).toMatch(/^\d+$/);
     }
     const sum = amounts.map(Number).reduce((total, amount) => total + amount, 0);
     expect(sum).toBe(10);
@@ -480,7 +480,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     // The stale exact entry is gone: the row shows the recomputed even amount,
     // and there is no share input left to hold "12.00".
     await expect(form.getByLabel("Trip creator share")).toHaveCount(0);
-    await expect(splitAmongRow(form, "Trip creator").getByText("30.00")).toBeVisible();
+    await expect(splitAmongRow(form, "Trip creator").getByText("30", { exact: true })).toBeVisible();
   });
 
   test("switching even to exact clears the computed shares", async ({ page, request }) => {
@@ -544,19 +544,19 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
 
     const detail = await waitForExpenseDetail(page);
     await expect(payerRow(detail)).toContainText("Alex");
-    await detail.getByRole("button", { name: "Edit split" }).click();
+    await detail.getByRole("button", { name: "Edit expense" }).click();
 
     await detail.locator("#payer").selectOption(blair.participantId);
     await detail.getByRole("checkbox", { name: "Alex", exact: true }).uncheck();
     // Only Blair is left selected, so the one remaining exact share has to carry
     // the whole amount for the cent-sum check to accept the split.
     await detail.getByLabel("Blair share").fill("30.00");
-    await detail.getByRole("button", { name: "Save split" }).click();
+    await detail.getByRole("button", { name: "Save changes" }).click();
 
     // Leaving edit mode is this component's own success signal. Waiting for it
     // matters: the click resolves as soon as it is dispatched, so reloading
     // straight after would abort the still-in-flight PATCH.
-    await expect(detail.getByRole("button", { name: "Edit split" })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Edit expense" })).toBeVisible();
     await expect(detail.getByRole("alert")).toHaveCount(0);
 
     await page.reload();
@@ -566,7 +566,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     const rows = splitList(page).getByRole("listitem");
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Blair");
-    await expect(rows.first()).toContainText("30.00");
+    await expect(rows.first()).toContainText(/(?<![\d.])30$/);
   });
 
   test("a solo trip's expense form has no payer or split fields", async ({ page }) => {
@@ -657,10 +657,10 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     const rows = splitList(page).getByRole("listitem");
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Trip creator");
-    await expect(rows.first()).toContainText("50.00");
+    await expect(rows.first()).toContainText(/(?<![\d.])50$/);
   });
 
-  test("a departed member is not offered as a selectable option while editing", async ({
+  test("a departed payer is offered and kept, but not as a person in the split", async ({
     page,
     request,
   }) => {
@@ -682,12 +682,13 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     const detail = await waitForExpenseDetail(page);
     await expect(splitList(page)).toContainText("Alex");
 
-    await detail.getByRole("button", { name: "Edit split" }).click();
+    await detail.getByRole("button", { name: "Edit expense" }).click();
 
-    // The departed member keeps their name in the split list above, but is never
-    // an option in the payer select — not even the auto-defaulted one.
-    await expect(detail.getByRole("option", { name: "Alex" })).toHaveCount(0);
-    await expect(detail.locator("#payer")).toHaveValue(TRIP_CREATOR_ID);
+    // The departed payer stays the payer, named as having left, but cannot be
+    // ticked into the split.
+    await expect(detail.locator("#payer")).toHaveValue(alex.participantId);
+    await expect(detail.locator("#payer option:checked")).toHaveText("Alex (left the trip)");
+    await expect(detail.getByRole("checkbox", { name: /Alex/ })).toHaveCount(0);
   });
 
   test("a stray device is redirected home from both expense screens", async ({
@@ -710,7 +711,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     await expect(page).toHaveURL("/");
   });
 
-  test("saving a departed payer's expense split is blocked until a new payer is chosen", async ({
+  test("a departed payer is kept when the split changes, until another is picked", async ({
     page,
     request,
   }) => {
@@ -727,8 +728,7 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     });
     await removeViaApi(request, link, alex.participantId);
 
-    // Counts the PATCHes actually issued, so "the update was never sent" is
-    // proven mechanically as well as by the reload below.
+    // Counts the PATCHes actually issued: one for each save.
     let patchCount = 0;
     await page.route("**/api/trips/*/expenses/*", async (route) => {
       if (route.request().method() === "PATCH") {
@@ -742,37 +742,34 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
 
     const detail = await waitForExpenseDetail(page);
     await expect(payerRow(detail)).toContainText("Alex");
-    await detail.getByRole("button", { name: "Edit split" }).click();
+    await detail.getByRole("button", { name: "Edit expense" }).click();
 
-    // Change only the split, leaving "Trip creator" (the auto-defaulted payer
-    // value) untouched; Blair stays selected, so the split itself is non-empty.
+    // Change only the split, leaving the payer as stored.
     await splitAmongRow(detail, "Trip creator")
       .getByRole("checkbox", { name: "Trip creator", exact: true })
       .check();
     await expect(detail.getByRole("checkbox", { name: "Blair", exact: true })).toBeChecked();
+    await detail.getByRole("radio", { name: "Even" }).check();
 
-    await detail.getByRole("button", { name: "Save split" }).click();
+    await detail.getByRole("button", { name: "Save changes" }).click();
 
-    await expect(detail.getByRole("alert")).toContainText("Choose who paid");
-    await expect(detail.getByRole("button", { name: "Save split" })).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/expenses/${expense.id}$`));
-    expect(patchCount).toBe(0);
+    await expect(detail.getByRole("button", { name: "Edit expense" })).toBeVisible();
+    await expect(detail.getByRole("alert")).toHaveCount(0);
+    expect(patchCount).toBe(1);
 
-    // The stored expense is untouched.
     await page.reload();
     const reloaded = await waitForExpenseDetail(page);
     await expect(payerRow(reloaded)).toContainText("Alex");
+    await expect(splitList(page).getByRole("listitem")).toHaveCount(3);
 
-    // An explicit payer choice clears the requirement and lets the save through.
-    await reloaded.getByRole("button", { name: "Edit split" }).click();
+    // Picking someone still on the trip replaces the departed payer.
+    await reloaded.getByRole("button", { name: "Edit expense" }).click();
     await reloaded.locator("#payer").selectOption(blair.participantId);
-    // One selected member, even split: the whole amount lands on Blair.
-    await reloaded.getByRole("radio", { name: "Even" }).check();
-    await reloaded.getByRole("button", { name: "Save split" }).click();
+    await reloaded.getByRole("button", { name: "Save changes" }).click();
 
-    await expect(reloaded.getByRole("button", { name: "Edit split" })).toBeVisible();
+    await expect(reloaded.getByRole("button", { name: "Edit expense" })).toBeVisible();
     await expect(reloaded.getByRole("alert")).toHaveCount(0);
-    expect(patchCount).toBe(1);
+    expect(patchCount).toBe(2);
 
     await page.reload();
     const final = await waitForExpenseDetail(page);

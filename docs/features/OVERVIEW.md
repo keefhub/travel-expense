@@ -13,6 +13,14 @@ See [features/OVERVIEW.md](../../features/OVERVIEW.md) section 2, as amended by 
 [the build order amendment](../../doc/requirements/2026-12-29-build-order-amendment.md). Where they differ, the
 amendment wins.
 
+Decisions later features inherit:
+
+- Every new trip is created as a shared trip with its link ready, and adds to the trips already on the device.
+  [human: intent §2.4]
+- No screen deletes a shared trip. [human: intent §3]
+- Only the two people involved or the trip creator may settle a balance or undo a settlement. An undone settlement stays
+  visible in the history. [human: intent §2.4]
+
 ## 3. Assumptions to Confirm
 
 See [features/OVERVIEW.md](../../features/OVERVIEW.md) section 3.
@@ -30,3 +38,9 @@ factory is listed here.
 | Payments and splits recorded once and complete | [record-shared-money-once](record-shared-money-once/story.md) |
 | A new currency never reuses old money | [safe-country-change](safe-country-change/story.md) |
 | Expense entry that records what was meant | [reliable-expense-entry](reliable-expense-entry/story.md) |
+| Create a trip as a shared trip | [start-a-shared-trip](start-a-shared-trip/story.md) |
+| The creator and members appear by name | [show-members-by-name](show-members-by-name/story.md) |
+| Shared trip details and exchange rates | [keep-trip-details-current](keep-trip-details-current/story.md) |
+| List, edit and delete shared expenses | [correct-shared-expenses](correct-shared-expenses/story.md) |
+| Record a bill paid by several people | [record-several-payers](record-several-payers/story.md) |
+| Settlement history and undo | [undo-a-settlement](undo-a-settlement/story.md) |

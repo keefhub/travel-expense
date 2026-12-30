@@ -65,7 +65,7 @@ export default function ExpenseDetailPage(props: PageProps<"/expenses/[id]">) {
 
   return (
     <div className="page">
-      <ExpenseHeading currency={expense.currency} amount={expense.amount} />
+      <ExpenseHeading currency={expense.currency} amount={expense.amount.toFixed(2)} />
       <FieldList fields={fields} />
       <Link href="/" className="link self-start">
         Back to home

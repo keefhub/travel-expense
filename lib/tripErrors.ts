@@ -9,7 +9,14 @@ export type TripErrorCode =
   | "link-invalid"
   | "balance-changed"
   | "members-changed"
-  | "expense-amount-too-large";
+  | "expense-amount-too-large"
+  | "trip-currency-fixed"
+  | "trip-currency-changed"
+  | "rate-needs-confirmation"
+  | "expense-not-found"
+  | "expense-deleted"
+  | "expense-changed"
+  | "not-your-settlement";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -63,16 +70,65 @@ export const TRIP_ERRORS: Record<
     message: EXPENSE_LIMIT_MESSAGE,
     leaves: null,
   },
+  "trip-currency-fixed": {
+    status: 409,
+    error: "The trip currency cannot change once an expense exists.",
+    message: "The trip currency cannot change once an expense exists.",
+    leaves: null,
+  },
+  "trip-currency-changed": {
+    status: 409,
+    error: "The trip currency has changed. Nothing was saved.",
+    message: "The trip currency has changed. Nothing was saved.",
+    leaves: null,
+  },
+  "rate-needs-confirmation": {
+    status: 409,
+    error:
+      "A payment has been settled on this trip. Confirm the new rate to save it.",
+    message:
+      "A payment has been settled on this trip. Confirm the new rate to save it.",
+    leaves: null,
+  },
+  "expense-not-found": {
+    status: 404,
+    error: "Expense not found.",
+    message: "Expense not found.",
+    leaves: null,
+  },
+  "expense-deleted": {
+    status: 404,
+    error: "This expense has been deleted.",
+    message: "This expense has been deleted.",
+    leaves: null,
+  },
+  "expense-changed": {
+    status: 409,
+    error: "This expense has changed. Nothing was saved.",
+    message: "This expense has changed. Nothing was saved.",
+    leaves: null,
+  },
+  "not-your-settlement": {
+    status: 403,
+    error: "Only the two people involved or the trip creator can do this.",
+    message: "Only the two people involved or the trip creator can do this.",
+    leaves: null,
+  },
 };
+
+// Whether the request may or may not have reached the server's data.
+export function isUnconfirmed(failure: { kind: TripFailureKind }): boolean {
+  return failure.kind === "no-reply" || failure.kind === "server-error";
+}
 
 // How a failed request says this device is out of the trip, or null when it says
 // nothing about that. Takes any failure kind, including no reply at all.
 export function leavesTrip(failure: {
   kind: TripFailureKind;
 }): TripExit | null {
-  const { kind } = failure;
-  if (kind === "no-reply" || kind === "server-error") return null;
-  return TRIP_ERRORS[kind].leaves;
+  if (isUnconfirmed(failure)) return null;
+  // Every other kind is a refusal code.
+  return TRIP_ERRORS[failure.kind as TripErrorCode].leaves;
 }
 
 export function leftMessage(reason: TripExit): string {

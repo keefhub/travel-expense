@@ -1,14 +1,14 @@
 # Travel Expense Tracker
 
-A mobile-first, offline-capable travel expense tracker. No backend, no database, no API
-routes — all state lives in the browser's `localStorage`, so the app works offline once
-loaded. One active trip at a time; creating a new trip deletes the previous one after
-confirmation.
+A mobile-first travel expense tracker for small groups of friends. Every new trip is shared and
+server-backed (API routes and a Postgres database), and adds to the trips the device holds. A solo
+trip made earlier stays in the browser's `localStorage`. There are no accounts.
 
 ## Features
 
 - Trip setup with country → currency mapping and an optional budget
-- Edit the active trip or start a new one
+- Share a trip by link; split expenses, see balances and settle up
+- Edit a solo trip, or start a new trip without deleting any
 - Record expenses in multiple currencies
 - Manual exchange rates
 - Expense categories (defaults + custom)
@@ -26,10 +26,10 @@ confirmation.
 | Language        | TypeScript 5 (`strict`)                       |
 | Styling         | Tailwind CSS v4                               |
 | Linting         | ESLint 9 flat config (`eslint-config-next`)   |
-| Persistence     | Browser `localStorage` (no backend)           |
+| Persistence     | Postgres (Neon, via Prisma); `localStorage`   |
 | Package manager | npm                                           |
 
-Runtime dependencies are only `next`, `react`, and `react-dom`.
+Runtime dependencies are `next`, `react`, `react-dom`, and the Prisma and Neon database packages.
 
 ## Getting started
 
@@ -54,9 +54,10 @@ There is no separate `typecheck` script — `npm run build` catches type errors.
 ## Project structure
 
 ```
-app/          # App Router routes
+app/          # App Router routes and API routes
 components/   # shared UI
-lib/          # domain logic + localStorage persistence
+lib/          # domain logic, persistence and server access
+prisma/       # database schema and migrations
 features/     # feature specifications (source of truth)
 doc/          # generated specs, plans, and logs
 ```

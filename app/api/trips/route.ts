@@ -1,27 +1,28 @@
 import { db } from "@/lib/db";
+import { cleanName, NAME_REQUIRED } from "@/lib/names";
+import { readBody } from "@/lib/requestBody";
+import { parseTripInput } from "@/lib/tripInput";
+
+function invalidTrip(): Response {
+  return Response.json({ error: "Invalid trip data." }, { status: 400 });
+}
 
 export async function POST(request: Request): Promise<Response> {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Invalid trip data." }, { status: 400 });
-  }
+  const body = await readBody(request);
+  if (body === null) return invalidTrip();
 
   try {
-    const { destinationCountry, currency, startDate, endDate, budget } =
-      (body as Record<string, unknown>) ?? {};
+    const input = parseTripInput(body);
+    const { currency } = body;
 
-    if (
-      typeof destinationCountry !== "string" ||
-      typeof currency !== "string" ||
-      typeof startDate !== "string" ||
-      typeof endDate !== "string" ||
-      Number.isNaN(new Date(startDate).getTime()) ||
-      Number.isNaN(new Date(endDate).getTime()) ||
-      (budget !== undefined && typeof budget !== "number")
-    ) {
-      return Response.json({ error: "Invalid trip data." }, { status: 400 });
+    if (input === null || typeof currency !== "string") return invalidTrip();
+
+    // Optional: a caller that sends no name makes a trip with an unnamed creator.
+    const sentName = body.creatorName !== undefined;
+    const creatorName = cleanName(body.creatorName);
+
+    if (sentName && creatorName === null) {
+      return Response.json({ error: NAME_REQUIRED }, { status: 400 });
     }
 
     const shareToken = crypto.randomUUID();
@@ -29,13 +30,22 @@ export async function POST(request: Request): Promise<Response> {
 
     const trip = await db.trip.create({
       data: {
-        destinationCountry,
+        ...input,
         currency,
-        startDate: new Date(startDate),
-        endDate: new Date(endDate),
-        budget,
         shareToken,
         creatorToken,
+        // The creator's record. Its token is never sent to anyone.
+        ...(creatorName !== null
+          ? {
+              participants: {
+                create: {
+                  name: creatorName,
+                  isCreator: true,
+                  participantToken: crypto.randomUUID(),
+                },
+              },
+            }
+          : {}),
       },
     });
 

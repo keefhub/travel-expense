@@ -48,7 +48,7 @@ const SCREENS = [
   { path: "/categories", heading: "Categories" },
   { path: "/settings", heading: "Settings" },
   { path: "/trip/edit", heading: "Trip settings" },
-  { path: "/trip/new", heading: "Start a new trip?" },
+  { path: "/trip/new", heading: "Set up your trip" },
 ];
 
 for (const { path, heading } of SCREENS) {

@@ -19,7 +19,6 @@ export type ShareLinkResult = { ok: true; link: SharedTripLink } | { ok: false; 
 buildShareUrl(shareToken: string): string          // pure: `${window.location.origin}/join/${shareToken}`
 generateShareLink(trip: Trip): Promise<ShareLinkResult>       // POST /api/trips
 regenerateShareLink(link: SharedTripLink): Promise<ShareLinkResult>  // POST /api/trips/[id]/regenerate
-deleteSharedTrip(link: SharedTripLink): Promise<void>         // DELETE /api/trips/[id], best-effort, never rejects
 ```
 
 Pattern to copy for any sibling module: a thrown `fetch`/non-2xx response becomes a friendly-text

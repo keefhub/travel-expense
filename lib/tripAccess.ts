@@ -1,7 +1,9 @@
 // Server only: decides who may read or change a shared trip.
 import type { Prisma, Trip } from "@prisma/client";
+import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { refuse } from "@/lib/tripErrors";
-import type { SharedTripSummary } from "@/lib/types";
+import { loadTripPeople } from "@/lib/tripPeople";
+import type { SharedTripDetails, SharedTripSummary } from "@/lib/types";
 
 export type TripMember =
   | { role: "creator" }
@@ -10,6 +12,11 @@ export type TripMember =
 export type TripAccess =
   | { ok: true; trip: Trip; member: TripMember }
   | { ok: false; response: Response };
+
+/** How a member is recorded as having done something. */
+export function actorOf(member: TripMember): string {
+  return member.role === "creator" ? TRIP_CREATOR_ID : member.participantId;
+}
 
 export async function requireTripMember(
   client: Prisma.TransactionClient,
@@ -72,5 +79,19 @@ export function toTripSummary(trip: Trip): SharedTripSummary {
     currency: trip.currency,
     startDate: trip.startDate.toISOString().slice(0, 10),
     endDate: trip.endDate.toISOString().slice(0, 10),
+  };
+}
+
+// For members only: a link holder who has not joined gets the summary.
+export async function toTripDetails(
+  client: Prisma.TransactionClient,
+  trip: Trip
+): Promise<SharedTripDetails> {
+  const people = await loadTripPeople(client, trip.id);
+  const editedByName = people.actorName(trip.editedBy);
+  return {
+    ...toTripSummary(trip),
+    ...(trip.budget !== null ? { budget: trip.budget } : {}),
+    ...(editedByName !== null ? { editedByName } : {}),
   };
 }

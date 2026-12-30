@@ -5,40 +5,48 @@ import { useCallback, useState } from "react";
 // below is imported from "react" rather than referenced bare (same reason as
 // components/ManageParticipants.tsx and components/SharedExpenseForm.tsx).
 import type { JSX } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { getParticipants } from "@/lib/participants";
-import type { TripViewer } from "@/lib/membership";
-import type { TripFailure, TripResult } from "@/lib/tripApi";
-import { leavesTrip } from "@/lib/tripErrors";
+import { loadTrip, type TripViewer } from "@/lib/membership";
+import { loadAll, type TripFailure, type TripResult } from "@/lib/tripApi";
 import {
-  TRIP_CREATOR_ID,
   buildAttributionOptions,
-  validateAttribution,
-  toSharesPayload,
+  deleteSharedExpense,
   getSharedExpense,
-  updateSharedExpenseAttribution,
-  partitionShares,
-  remainingAmount,
+  updateSharedExpense,
   type AttributionOption,
-  type SplitChange,
-  type SplitMethod,
 } from "@/lib/sharedExpenses";
-import type { ParticipantSummary, SharedExpense } from "@/lib/types";
-import AttributionFields from "@/components/AttributionFields";
+import {
+  checkDraft,
+  departedMoney,
+  draftOf,
+  type EditExpensePayload,
+} from "@/lib/expenseDraft";
+import { getAllCategories } from "@/lib/categories";
+import { formatAmount, formatMoney } from "@/lib/money";
+import { isUnconfirmed } from "@/lib/tripErrors";
+import type {
+  SharedExpense,
+  SharedExpenseShare,
+  SharedTripDetails,
+  TripMembers,
+} from "@/lib/types";
+import ConfirmPanel from "@/components/ConfirmPanel";
 import { ExpenseHeading, FieldList } from "@/components/ExpenseSummary";
+import SharedExpenseEditor, {
+  type SaveOutcome,
+} from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
-type SharesPayload = ReturnType<typeof toSharesPayload>;
-
 type DetailData = {
   expense: SharedExpense;
-  participants: ParticipantSummary[];
+  members: TripMembers;
+  trip: SharedTripDetails;
 };
 
-// View-only for every field the expense was recorded with; only the payer and
-// the split can be changed here, by swapping AttributionFields in behind the
-// "Edit split" button and PATCHing those two things alone.
 export default function SharedExpenseDetail({
   token,
   expenseId,
@@ -48,24 +56,16 @@ export default function SharedExpenseDetail({
 }): JSX.Element | null {
   const load = useCallback(
     async (viewer: TripViewer): Promise<TripResult<DetailData>> => {
-      const [expense, participants] = await Promise.all([
+      const result = await loadAll<
+        [SharedExpense, TripMembers, SharedTripDetails]
+      >([
         getSharedExpense(viewer.tripId, expenseId, viewer.auth),
         getParticipants(viewer.tripId, viewer.auth),
+        loadTrip(viewer),
       ]);
-
-      // A confirmed refusal from either read wins; otherwise the expense's.
-      if (!participants.ok && leavesTrip(participants.failure) !== null) {
-        if (expense.ok || leavesTrip(expense.failure) === null) {
-          return participants;
-        }
-      }
-      if (!expense.ok) return expense;
-      if (!participants.ok) return participants;
-
-      return {
-        ok: true,
-        data: { expense: expense.data, participants: participants.data },
-      };
+      if (!result.ok) return result;
+      const [expense, members, trip] = result.data;
+      return { ok: true, data: { expense, members, trip } };
     },
     [expenseId]
   );
@@ -75,6 +75,7 @@ export default function SharedExpenseDetail({
     return (
       <ExpenseView
         key={state.data.expense.id}
+        token={token}
         viewer={state.viewer}
         data={state.data}
         isStale={isStale}
@@ -90,68 +91,292 @@ export default function SharedExpenseDetail({
   );
 }
 
-// Mounted only once the expense is loaded, and stays mounted across a reload.
-function ExpenseView({
-  viewer,
-  data,
-  isStale,
-  reloadStale,
-  setData,
-  reportFailure,
-}: {
+type ExpenseViewProps = {
+  token: string;
   viewer: TripViewer;
   data: DetailData;
   isStale: boolean;
   reloadStale(): void;
   setData(data: DetailData): void;
   reportFailure(failure: TripFailure): boolean;
-}): JSX.Element {
-  const { expense, participants } = data;
-  const [editing, setEditing] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  // Why the last save was refused; stays until "Save split" is pressed again.
-  const [notice, setNotice] = useState<string | null>(null);
-  const { pending, run } = useSubmitOnce();
+};
 
-  function handleSavePress() {
-    setNotice(null);
-    setSaveError(null);
+// Which of the editor and the delete panel is open, and what the screen says.
+function useExpenseActions() {
+  // The editor and the delete panel are never open together.
+  const [open, setOpen] = useState<"editor" | "delete" | null>(null);
+  const [deleted, setDeleted] = useState(false);
+  // Why the last save was refused, or that someone else deleted the expense;
+  // stays until a save or delete is sent again.
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Nothing is left to edit or delete; the old details stay.
+  function showDeleted(message: string) {
+    setNotice(message);
+    setOpen(null);
+    setDeleted(true);
   }
 
-  function handleSave(
-    payerParticipantId: string | null,
-    shares: SharesPayload
-  ) {
-    run(async (): Promise<"again"> => {
-      const result = await updateSharedExpenseAttribution(
-        viewer.tripId,
-        expense.id,
-        payerParticipantId,
-        shares,
-        viewer.auth
-      );
+  return { open, setOpen, deleted, notice, setNotice, showDeleted };
+}
 
-      if (!result.ok) {
-        if (reportFailure(result.failure)) return "again";
-        if (result.failure.kind === "members-changed") {
-          setNotice(result.failure.message);
-          setEditing(false);
-          reloadStale();
-        } else {
-          setSaveError(result.failure.message);
-        }
-        return "again";
+// Sends the delete; a deleted expense leaves for the list.
+function useExpenseDelete({
+  token,
+  viewer,
+  expenseId,
+  setNotice,
+  showDeleted,
+  reportFailure,
+}: {
+  token: string;
+  viewer: TripViewer;
+  expenseId: string;
+  setNotice(notice: string | null): void;
+  showDeleted(message: string): void;
+  reportFailure(failure: TripFailure): boolean;
+}) {
+  const router = useRouter();
+
+  // What the panel is to show; null when the screen has dealt with it.
+  return async function remove(): Promise<string | null> {
+    setNotice(null);
+    const result = await deleteSharedExpense(
+      viewer.tripId,
+      expenseId,
+      viewer.auth
+    );
+    if (result.ok) {
+      router.replace(`/trips/${token}/expenses`);
+      return null;
+    }
+    if (reportFailure(result.failure)) return null;
+    const { kind, message } = result.failure;
+    if (kind === "expense-deleted") {
+      showDeleted(message);
+      return null;
+    }
+    return isUnconfirmed(result.failure)
+      ? `The expense was not deleted. ${message}`
+      : message;
+  };
+}
+
+// Sends the editor's changes and applies what comes back.
+function useExpenseSave({
+  viewer,
+  data,
+  setOpen,
+  setNotice,
+  showDeleted,
+  reloadStale,
+  setData,
+  reportFailure,
+}: Pick<
+  ExpenseViewProps,
+  "viewer" | "data" | "reloadStale" | "setData" | "reportFailure"
+> &
+  Pick<
+    ReturnType<typeof useExpenseActions>,
+    "setOpen" | "setNotice" | "showDeleted"
+  >) {
+  // What the screen does about a refused save; the editor shows what is returned.
+  function refusedSave(failure: TripFailure): string | null {
+    if (reportFailure(failure)) return null;
+    const { kind, message } = failure;
+    if (
+      kind === "members-changed" ||
+      kind === "expense-changed" ||
+      kind === "expense-deleted"
+    ) {
+      if (kind === "expense-deleted") {
+        showDeleted(message);
+      } else {
+        setNotice(message);
+        setOpen(null);
+        reloadStale();
       }
+      return null;
+    }
+    return isUnconfirmed(failure)
+      ? `Your change was not saved. ${message}`
+      : message;
+  }
 
-      setData({ ...data, expense: result.data });
-      setEditing(false);
+  return async function save(
+    payload: EditExpensePayload
+  ): Promise<SaveOutcome> {
+    const result = await updateSharedExpense(
+      viewer.tripId,
+      data.expense.id,
+      payload,
+      viewer.auth
+    );
+    if (!result.ok) {
+      return { saved: false, message: refusedSave(result.failure) };
+    }
+    setData({ ...data, expense: result.data });
+    setOpen(null);
+    return { saved: true };
+  };
+}
+
+// Mounted only once the expense is loaded, and stays mounted across a reload.
+function ExpenseView(props: ExpenseViewProps): JSX.Element {
+  const { token, data, isStale } = props;
+  const { expense } = data;
+  const actions = useExpenseActions();
+  const { open, setOpen, deleted, notice, setNotice } = actions;
+  const save = useExpenseSave({ ...props, ...actions });
+  const remove = useExpenseDelete({
+    ...props,
+    ...actions,
+    expenseId: expense.id,
+  });
+
+  return (
+    <div className="page">
+      <ExpenseSummaryView expense={expense} />
+      {notice && (
+        <p role="alert" className="notice notice-danger">
+          {notice}
+        </p>
+      )}
+      {open === null && !deleted && (
+        <ExpenseButtons disabled={isStale} onOpen={setOpen} />
+      )}
+      {open === "editor" && (
+        <ExpenseEdit
+          data={data}
+          onSave={save}
+          onSubmitPress={() => setNotice(null)}
+          onCancel={() => setOpen(null)}
+        />
+      )}
+      {open === "delete" && (
+        <ExpenseDelete
+          expense={expense}
+          onDelete={remove}
+          onCancel={() => setOpen(null)}
+        />
+      )}
+      <Link href={`/trips/${token}/expenses`} className="link self-start">
+        Back to expenses
+      </Link>
+    </div>
+  );
+}
+
+function ExpenseButtons({
+  disabled,
+  onOpen,
+}: {
+  disabled: boolean;
+  onOpen(open: "editor" | "delete"): void;
+}): JSX.Element {
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        className="btn-secondary"
+        onClick={() => onOpen("editor")}
+        disabled={disabled}
+      >
+        Edit expense
+      </button>
+      <button
+        type="button"
+        className="btn-danger"
+        onClick={() => onOpen("delete")}
+        disabled={disabled}
+      >
+        Delete expense
+      </button>
+    </div>
+  );
+}
+
+// Asks before deleting. A failure keeps the panel open, to try again.
+function ExpenseDelete({
+  expense,
+  onDelete,
+  onCancel,
+}: {
+  expense: SharedExpense;
+  onDelete(): Promise<string | null>;
+  onCancel(): void;
+}): JSX.Element {
+  const [error, setError] = useState<string | null>(null);
+  const { pending, run } = useSubmitOnce();
+
+  function confirm() {
+    run(async () => {
+      setError(null);
+      const message = await onDelete();
+      // With no message the screen has moved on, so the button stays closed.
+      if (message === null) return "done";
+      setError(message);
       return "again";
     });
   }
 
   return (
-    <div className="page">
-      <ExpenseHeading currency={expense.currency} amount={expense.amount} />
+    <ConfirmPanel
+      title="Delete this expense?"
+      headingLevel={2}
+      confirmLabel="Yes, delete"
+      tone="danger"
+      pending={pending}
+      error={error}
+      onConfirm={confirm}
+      onCancel={onCancel}
+    >
+      <p>
+        {formatMoney(expense.amount, expense.currency)} for {expense.category}{" "}
+        on {expense.date} will be removed from the list and the balances. It
+        cannot be restored.
+      </p>
+    </ConfirmPanel>
+  );
+}
+
+// A titled list of people and an amount each.
+function PeopleList({
+  title,
+  people,
+  write,
+}: {
+  title: string;
+  people: SharedExpenseShare[];
+  write(amount: number): string;
+}): JSX.Element {
+  return (
+    <div className="flex flex-col gap-3">
+      <span className="section-title">{title}</span>
+      <ul className="list-card">
+        {people.map((person) => (
+          <li key={person.participantId ?? "creator"} className="row">
+            <span className="min-w-0 break-words">{person.name}</span>
+            <span className="shrink-0 font-mono">{write(person.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Everything that is stored about the expense.
+function ExpenseSummaryView({
+  expense,
+}: {
+  expense: SharedExpense;
+}): JSX.Element {
+  return (
+    <>
+      <ExpenseHeading
+        currency={expense.currency}
+        amount={formatAmount(expense.amount, expense.currency)}
+      />
       <FieldList
         fields={[
           { label: "Category", value: expense.category },
@@ -162,250 +387,95 @@ function ExpenseView({
             label: "Description",
             value: expense.description ?? "No description entered.",
           },
-          { label: "Payer", value: expense.payerName },
+          ...(expense.payers.length === 1
+            ? [{ label: "Payer", value: expense.payerName }]
+            : []),
         ]}
       />
-      <div className="flex flex-col gap-3">
-        <span className="section-title">Split</span>
-        <ul className="list-card">
-          {expense.shares.map((share) => (
-            <li key={share.participantId ?? "creator"} className="row">
-              <span className="min-w-0 break-words">{share.name}</span>
-              <span className="shrink-0 font-mono">{share.amount.toFixed(2)}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      {notice && (
-        <p role="alert" className="notice notice-danger">
-          {notice}
-        </p>
-      )}
-      {!editing && (
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => {
-            setSaveError(null);
-            setEditing(true);
-          }}
-          disabled={isStale}
-        >
-          Edit split
-        </button>
-      )}
-      {editing && (
-        <SplitEditor
-          expense={expense}
-          participants={participants}
-          saveError={saveError}
-          pending={pending}
-          onSavePress={handleSavePress}
-          onSave={handleSave}
-          onCancel={() => setEditing(false)}
+      {expense.payers.length > 1 && (
+        <PeopleList
+          title="Paid by"
+          people={expense.payers}
+          write={(amount) => formatMoney(amount, expense.currency)}
         />
       )}
-    </div>
-  );
-}
-
-// What a new editor starts from. A departed person's share is shown but cannot
-// be changed, and they are never offered as payer or member; the others divide
-// what it leaves.
-function seedSplit(expense: SharedExpense, participants: ParticipantSummary[]) {
-  const options: AttributionOption[] = buildAttributionOptions(participants);
-  const { departed, current } = partitionShares(expense.shares, options);
-  const loadedPayerId = expense.payerParticipantId ?? TRIP_CREATOR_ID;
-  const payerStillCurrent = options.some((o) => o.id === loadedPayerId);
-  return {
-    options,
-    departed,
-    remainder: remainingAmount(expense.amount, departed),
-    payerId: payerStillCurrent ? loadedPayerId : options[0].id,
-    payerNeedsReselection: !payerStillCurrent,
-    selectedIds: current.map((s) => s.participantId ?? TRIP_CREATOR_ID),
-    exactAmounts: Object.fromEntries(
-      current.map((s) => [
-        s.participantId ?? TRIP_CREATOR_ID,
-        s.amount.toFixed(2),
-      ])
-    ),
-  };
-}
-
-// The checks "Save split" runs, then the payer and whole split to send.
-function checkEditor({
-  payerNeedsReselection,
-  payerId,
-  departed,
-  remainder,
-  selectedIds,
-  splitMethod,
-  exactAmounts,
-}: {
-  payerNeedsReselection: boolean;
-  payerId: string;
-  departed: SharedExpense["shares"];
-  remainder: number;
-  selectedIds: string[];
-  splitMethod: SplitMethod;
-  exactAmounts: Record<string, string>;
-}):
-  | { error: string; split: null }
-  | { error: undefined; split: SplitChange } {
-  // Checked before validateAttribution: a departed payer that was never
-  // re-selected must block saving even when the split itself is valid.
-  if (payerNeedsReselection) {
-    return {
-      error: "Choose who paid - the previous payer has left the trip.",
-      split: null,
-    };
-  }
-
-  const { errors } = validateAttribution(
-    selectedIds,
-    splitMethod,
-    remainder,
-    exactAmounts,
-    departed.length > 0 && remainder === 0
-  );
-  if (errors.split !== undefined) return { error: errors.split, split: null };
-
-  return {
-    error: undefined,
-    split: {
-      payerParticipantId: payerId === TRIP_CREATOR_ID ? null : payerId,
-      shares: [
-        ...departed.map(({ participantId, amount }) => ({
-          participantId,
-          amount,
-        })),
-        ...toSharesPayload(selectedIds, splitMethod, remainder, exactAmounts),
-      ],
-    },
-  };
-}
-
-// The editor's values, and what "Save split" sends.
-function useSplitEditor(
-  expense: SharedExpense,
-  participants: ParticipantSummary[]
-) {
-  const [initial] = useState(() => seedSplit(expense, participants));
-  const { options, departed, remainder } = initial;
-  const [payerId, setPayerId] = useState(initial.payerId);
-  // True only when the loaded expense's payer is no longer among the trip's
-  // current participants. Blocks "Save split" until the user explicitly picks a
-  // new payer, so a departed payer is never silently swapped for "Trip creator"
-  // without the user noticing.
-  const [payerNeedsReselection, setPayerNeedsReselection] = useState(
-    initial.payerNeedsReselection
-  );
-  // "exact": the persisted shares are always reconstructable as an exact split,
-  // and there is no stored record of which method originally created them.
-  const [splitMethod, setSplitMethod] = useState<SplitMethod>("exact");
-  const [selectedIds, setSelectedIds] = useState(initial.selectedIds);
-  const [exactAmounts, setExactAmounts] = useState<Record<string, string>>(
-    initial.exactAmounts
-  );
-  const [splitError, setSplitError] = useState<string | undefined>(undefined);
-
-  function onSplitMethodChange(method: SplitMethod) {
-    setSplitMethod(method);
-    if (method === "exact") setExactAmounts({});
-  }
-
-  // Any explicit payer choice clears the reselection requirement, including
-  // re-selecting the very option the user started with; only an unmodified
-  // auto-defaulted value stays blocked.
-  function onPayerChange(id: string) {
-    setPayerId(id);
-    setPayerNeedsReselection(false);
-  }
-
-  // The payer and whole split to send, or null when a check fails; the reason is
-  // then shown in the editor.
-  function validatedSplit() {
-    const result = checkEditor({
-      payerNeedsReselection,
-      payerId,
-      departed,
-      remainder,
-      selectedIds,
-      splitMethod,
-      exactAmounts,
-    });
-    setSplitError(result.error);
-    return result.split;
-  }
-
-  return {
-    fields: {
-      options,
-      totalAmount: remainder,
-      fixedShares: departed,
-      payerId,
-      onPayerChange,
-      splitMethod,
-      onSplitMethodChange,
-      selectedIds,
-      onSelectedIdsChange: setSelectedIds,
-      exactAmounts,
-      onExactAmountsChange: setExactAmounts,
-      error: splitError,
-    },
-    validatedSplit,
-  };
-}
-
-// Mounted by each press of "Edit split", so it starts from the data loaded then
-// and "Cancel" discards what was typed.
-function SplitEditor({
-  expense,
-  participants,
-  saveError,
-  pending,
-  onSavePress,
-  onSave,
-  onCancel,
-}: {
-  expense: SharedExpense;
-  participants: ParticipantSummary[];
-  saveError: string | null;
-  pending: boolean;
-  onSavePress(): void;
-  onSave(payerParticipantId: string | null, shares: SharesPayload): void;
-  onCancel(): void;
-}): JSX.Element {
-  const { fields, validatedSplit } = useSplitEditor(expense, participants);
-
-  function handleSaveAttribution() {
-    onSavePress();
-    const split = validatedSplit();
-    if (split !== null) onSave(split.payerParticipantId, split.shares);
-  }
-
-  return (
-    <>
-      <AttributionFields {...fields} />
-      {saveError && (
-        <p role="alert" className="notice notice-danger">
-          {saveError}
+      <PeopleList
+        title="Split"
+        people={expense.shares}
+        write={(amount) => formatAmount(amount, expense.currency)}
+      />
+      {expense.editedByName !== undefined && (
+        <p className="text-sm text-(--muted)">
+          Last edited by {expense.editedByName}.
         </p>
       )}
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={handleSaveAttribution}
-          disabled={pending}
-        >
-          Save split
-        </button>
-        <button type="button" className="btn-secondary" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
     </>
+  );
+}
+
+// What an editor starts from. A departed person's share is shown but cannot be
+// changed; a departed payer stays offered while the expense holds them, and so
+// does a category this device does not have.
+function seedEditor({ expense, members }: DetailData) {
+  const options = buildAttributionOptions(members);
+  const initialDraft = draftOf(expense, options);
+  const payerOptions: AttributionOption[] = options.some(
+    (option) => option.id === initialDraft.payerId
+  )
+    ? options
+    : [
+        ...options,
+        {
+          id: initialDraft.payerId,
+          name: `${expense.payerName} (left the trip)`,
+        },
+      ];
+  const known = getAllCategories().map((category) => category.name);
+  const departed = departedMoney(expense, options);
+  const inCurrency = (entry: SharedExpenseShare) => ({
+    ...entry,
+    currency: expense.currency,
+  });
+  return {
+    options,
+    payerOptions,
+    initialDraft,
+    fixedShares: departed.shares.map(inCurrency),
+    fixedPayments: departed.payers.map(inCurrency),
+    categoryNames: known.includes(expense.category)
+      ? known
+      : [...known, expense.category],
+  };
+}
+
+// Mounted by each press of "Edit expense", so it starts from the data loaded
+// then and "Cancel" discards what was typed.
+function ExpenseEdit({
+  data,
+  onSave,
+  onSubmitPress,
+  onCancel,
+}: {
+  data: DetailData;
+  onSave(payload: EditExpensePayload): Promise<SaveOutcome>;
+  onSubmitPress(): void;
+  onCancel(): void;
+}): JSX.Element {
+  const { expense, trip } = data;
+  const [seed] = useState(() => seedEditor(data));
+  const { options, categoryNames } = seed;
+
+  return (
+    <SharedExpenseEditor
+      {...seed}
+      trip={trip}
+      check={(draft) =>
+        checkDraft(draft, { trip, categoryNames, options, stored: expense })
+      }
+      submitLabel="Save changes"
+      onSave={onSave}
+      onSubmitPress={onSubmitPress}
+      onCancel={onCancel}
+    />
   );
 }

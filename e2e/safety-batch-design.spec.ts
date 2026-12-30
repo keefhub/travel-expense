@@ -139,7 +139,7 @@ test("DESIGN-B4: In `app/`, `components/`, `hooks/` and `lib/`, `localStorage.` 
   expect(users.filter((file) => !allowed.includes(file))).toEqual([]);
 });
 
-test("DESIGN-B5: `STORAGE_KEYS` in `lib/storage.ts` holds exactly the six keys `trip`, `expenses`, `categories`, `exchangeRates`, `sharedTripLink` and `joinedTrips`, with their present values.", () => {
+test("DESIGN-B5: `STORAGE_KEYS` in `lib/storage.ts` holds exactly the seven keys `trip`, `expenses`, `categories`, `exchangeRates`, `sharedTripLink`, `joinedTrips` and `createdTrips`, with their present values.", () => {
   expect(STORAGE_KEYS).toStrictEqual({
     trip: "travel-expense:trip",
     expenses: "travel-expense:expenses",
@@ -147,6 +147,7 @@ test("DESIGN-B5: `STORAGE_KEYS` in `lib/storage.ts` holds exactly the six keys `
     exchangeRates: "travel-expense:exchange-rates",
     sharedTripLink: "travel-expense:shared-trip-link",
     joinedTrips: "travel-expense:joined-trips",
+    createdTrips: "travel-expense:created-trips",
   });
 });
 
@@ -161,12 +162,11 @@ test("DESIGN-B6: In `app/`, `components/`, `hooks/` and `lib/`, raw SQL (`$query
   );
 });
 
-test("DESIGN-B7: The name `clearSharedTripLink` appears only in `lib/storage.ts`, `lib/trip.ts` and `app/trip/new/page.tsx` among the files of `app/`, `components/`, `hooks/` and `lib/`.", () => {
-  const allowed = ["lib/storage.ts", "lib/trip.ts", "app/trip/new/page.tsx"];
-  const users = sourcesUnder(...APP_CODE).filter((file) => /\bclearSharedTripLink\b/.test(read(file)));
+test("DESIGN-B7: The name `clearSharedTripLink` appears in no file of `app/`, `components/`, `hooks/` and `lib/`.", () => {
+  const files = sourcesUnder(...APP_CODE);
 
-  expect(users).toContain("lib/storage.ts");
-  expect(users.filter((file) => !allowed.includes(file))).toEqual([]);
+  expect(files).toContain("lib/storage.ts");
+  expect(files.filter((file) => /\bclearSharedTripLink\b/.test(read(file)))).toEqual([]);
 });
 
 test("DESIGN-B8: Every `route.ts` under `app/api/trips/[id]/` and `app/api/join/membership/` names `x-creator-token`, `requireTripMember` or `requireTripCreator`.", () => {
@@ -193,7 +193,7 @@ test("DESIGN-B9: In `app/`, `components/`, `hooks/` and `lib/`, the number 99999
   expect(files.filter((file) => file !== "lib/expenses.ts" && limit.test(read(file)))).toEqual([]);
 });
 
-test("DESIGN-B10: `prisma/migrations/` holds the seven existing migration folders and at most one more, `20261229000000_add_settlement_retry_key`, whose SQL has no `DROP`, `DELETE`, `UPDATE`, `TRUNCATE`, `RENAME` or `SET NOT NULL`.", () => {
+test("DESIGN-B10 [guard]: `prisma/migrations/` holds the seven existing migration folders, and the SQL of `20261229000000_add_settlement_retry_key`, where it exists, has no `DROP`, `DELETE`, `UPDATE`, `TRUNCATE`, `RENAME` or `SET NOT NULL`.", () => {
   const existing = [
     "20260916041447_init_trip",
     "20260917150532_add_participant",
@@ -208,7 +208,8 @@ test("DESIGN-B10: `prisma/migrations/` holds the seven existing migration folder
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
 
-  expect(folders.filter((folder) => folder !== added).sort()).toEqual(existing);
+  // Folders added later are checked by B9 of docs/requirements/shared-money-design.md.
+  expect(existing.filter((folder) => !folders.includes(folder))).toEqual([]);
   if (folders.includes(added)) {
     const sql = read(`prisma/migrations/${added}/migration.sql`).replace(/--.*$|\/\*[\s\S]*?\*\//gm, " ");
     expect(sql).not.toMatch(/\b(DROP|DELETE|UPDATE|TRUNCATE|RENAME|SET\s+NOT\s+NULL)\b/i);

@@ -19,7 +19,6 @@ getCategories(): Category[]     / saveCategories(categories): SaveResult
 getExpenses(): Expense[]        / saveExpenses(expenses): SaveResult
 getExchangeRates(): ExchangeRate[] / saveExchangeRates(rates): SaveResult
 getSharedTripLink(): SharedTripLink | null / saveSharedTripLink(link): SaveResult   // added 016
-clearSharedTripLink(): SaveResult                                                   // added 016
 resetAppData(): SaveResult      // removes all five keys
 ```
 
