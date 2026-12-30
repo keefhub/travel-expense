@@ -1,0 +1,1 @@
+{"v":1,"ts":"2026-12-30T01:50:12.939Z","run":"r-20261230-0150-273b","type":"dispatch","slug":"hand-over-a-trip","step":null,"station":"story-write","attempt":1,"outcome":"done","model":"claude-sonnet-5-6","tokens":{"in":18,"out":10637,"cacheRead":377231,"cacheWrite":73800},"durationMs":69461,"session":"e15bd63a-a565-44b2-b862-a817a5d76359","detail":null}

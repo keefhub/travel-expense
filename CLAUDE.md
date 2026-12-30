@@ -222,3 +222,9 @@ Slices built by the factory, appended by its workers. The numbered features keep
 | 10    | `docs/features/correct-shared-expenses/story.md` | Brings the money module and the expense list the last two slices use |
 | 11    | `docs/features/record-several-payers/story.md` | Extends the record and edit forms and the money module |
 | 12    | `docs/features/undo-a-settlement/story.md` | Uses the member record and the money module |
+| 13    | `docs/features/hand-over-a-trip/story.md` | Separates owner from founder, which every later permission check uses |
+| 14    | `docs/features/delete-a-shared-trip/story.md` | Only the owner deletes, so the owner must exist |
+| 15    | `docs/features/keep-trip-categories/story.md` | The dashboard and CSV group and list by the trip's categories |
+| 16    | `docs/features/see-trip-dashboard-and-csv/story.md` | Solo mode's dashboard and export need a shared equivalent before removal |
+| 17    | `docs/features/invite-by-share-menu-or-qr/story.md` | Needs only the owner rule for replacing the link; placed as the owner accepted |
+| 18    | `docs/features/retire-solo-mode/story.md` | Nothing a traveller had may be missing when solo goes |

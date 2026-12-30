@@ -1,0 +1,1 @@
+{"v":1,"ts":"2026-12-30T01:54:37.590Z","run":"r-20261230-0154-63c1","type":"dispatch","slug":"retire-solo-mode","step":null,"station":"story-write","attempt":1,"outcome":"done","model":"claude-sonnet-5-6","tokens":{"in":12,"out":8835,"cacheRead":186438,"cacheWrite":59746},"durationMs":55933,"session":"be5a2fd3-e211-4368-ad51-8b48f3797205","detail":null}
