@@ -69,14 +69,17 @@ There is no separate `typecheck` script; `npm run build` is what catches type er
 - **CI** ([.github/workflows/cicd.yml](.github/workflows/cicd.yml)) runs on pull requests into `master` and on
   pushes to `master`: lint, build (which type-checks), migrations against an empty Postgres, the full
   Playwright suite, and a leaked-secret check. `CI passed` is the one check to require. It uses no secret and
-  never deploys. The lint and build job runs with no database address; only the migration and Playwright jobs
+  never deploys. Only `migrate.yml` (below) uses a secret. The lint and build job runs with no database address; only the migration and Playwright jobs
   set `DATABASE_URL`. A separate security scan only reports.
 - **Playwright in CI** uses a throwaway Postgres. `.github/cicd/local-postgres.mjs` lets the Neon driver reach
   it without any change to `lib/db.ts`.
 - **Deploys** come from Vercel's Git integration, limited by [vercel.json](vercel.json): only `master` deploys,
   and a change that touches only docs, tests or agent files is skipped. Other branches get no preview.
-- **Production migrations are still applied by hand** (`npx prisma migrate deploy`), before the code that
-  needs them is merged. Neither CI nor `npm run build` runs them.
+- **Production migrations** are applied by [.github/workflows/migrate.yml](.github/workflows/migrate.yml) when a
+  push to `master` changes `prisma/migrations/`, or by running it from the Actions tab. It reads the secret
+  `DATABASE_URL` (the direct, not pooled, address) from the GitHub environment `Production`. It runs alongside the
+  Vercel deploy, not before it, so new code can be live briefly before its migration. CI and `npm run build`
+  run no migration against production.
 
 ## 4. Current file layout
 

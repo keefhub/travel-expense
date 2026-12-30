@@ -1,0 +1,41 @@
+# Applies new database migrations to production. This is the only workflow that reads a secret or writes to a real
+# database. It needs one secret, DATABASE_URL, in the GitHub environment "Production": the direct (not pooled)
+# connection string.
+name: Migrate production database
+
+on:
+  push:
+    branches: ["master"]
+    paths: ["prisma/migrations/**"]
+  # "Run workflow" in the Actions tab, to apply migrations that are still pending.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One migration at a time, and a running one is never cancelled.
+concurrency:
+  group: migrate-production
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Apply migrations
+    # A manual run from any other branch would apply migrations that are not merged.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: Production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Apply pending migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npx prisma migrate deploy
