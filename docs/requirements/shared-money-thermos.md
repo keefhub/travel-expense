@@ -26,3 +26,16 @@ Reports: `thermos-bugs-goal-a2.json` (PASS) and `thermos-quality-goal-a2.json` (
 | R2 (b) | blocking | Recording an expense with a just-removed person reports "Could not reach the server" | A bug (also on master) | fixed in a4ac05b, 85a362f |
 | R2 (c) | blocking | Settle and Undo can be in flight together, so an older reply could overwrite a newer one | An async result can overwrite a newer one | fixed in a4ac05b, 85a362f |
 | R2-n | note | Hand-made stores, money-check shape, `RadioBoxes` home, smaller test helpers, long spec files | Not blocking | note |
+
+## Round 3
+
+Reports: `thermos-bugs-goal-a3.json` (PASS) and `thermos-quality-goal-a3.json` (PASS). No blocking finding.
+
+| Id | Class | Finding | Outcome |
+| -- | ----- | ------- | ------- |
+| 3a | note | A failed reload after `members-changed` unmounts the record form, so the typed expense is lost | note |
+| 3b | note | Cancel stays enabled in the settle dialog; a first reply can close a newer dialog | note |
+| 3c | note | A deleted expense's page offers only Retry (same as B1) | note |
+| 3d | note | Small simplifications: removed-person rule in two routes, hand-made store, id conversion, `RadioBoxes`, `toCents` | note |
+
+Result: pass
