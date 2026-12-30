@@ -23,7 +23,7 @@
 | `REFERENCE.md` | change | grep for "settle" | none | Orientation map |
 | `app/api/trips/[id]/exchange-rates/route.ts` | read-only | opened: calls `hasSettlement` | — | Unchanged (spec D7) |
 | `app/trips/[token]/balances/page.tsx` | read-only | opened | — | Only passes the token |
-| `hooks/useSharedTrip.ts`, `components/ConfirmPanel.tsx`, `lib/tripPeople.ts`, `lib/tripAccess.ts`, `lib/tripLock.ts`, `lib/money.ts`, `lib/localDate.ts`, `lib/membership.ts` | read-only | opened (`membership`: `TripViewer.optionId`) | — | Reused as they are |
+| `hooks/useSharedTrip.ts`, `components/ConfirmPanel.tsx`, `lib/tripAccess.ts`, `lib/tripLock.ts`, `lib/money.ts`, `lib/localDate.ts`, `lib/membership.ts` | read-only | opened (`membership`: `TripViewer.optionId`) | — | Reused as they are |
 | `components/ConfirmSettleBalance.tsx`, `lib/paymentRetry.ts` | read-only | opened | — | Unchanged |
 | `lib/storage.ts`, `package.json`, merged folders under `prisma/migrations/` | don't-touch | — | — | No storage, dependency or old-migration change |
 | `lib/expenseRecord.ts`, `lib/expenseInput.ts` | change | opened; grep for importers | the two expense routes, `lib/tripLedger.ts` | Thermos fix Q0: expense writes and refusals get one home |
@@ -31,6 +31,10 @@
 | `components/SharedExpenseDetail.tsx` | change | opened the failure branches | the expense page | Q0: `isUnconfirmed` |
 | `components/TripFields.tsx`, `components/TripSetupForm.tsx`, `components/TripEditForm.tsx` | change | opened; grep for importers | `app/page.tsx`, `app/trip/new`, `app/trip/edit`, `SharedTripEdit` | Q0: `DateRangeFields` |
 | `docs/requirements/shared-money-design.md` | change | opened the module lines | the design tests read no module line | Q0: the two modules' roles and imports |
+| `app/api/trips/[id]/participants/[participantId]/route.ts` | change | opened | `lib/participants.ts`; rename tests in `show-members-by-name` | R2: `actorOf`, no behaviour change |
+| `lib/tripPeople.ts` | change | opened | the trip API routes and `lib/tripLedger.ts` | R2: adds `isFormer`; the rest reused |
+| `lib/expenseDraft.ts`, `components/SharedExpenseForm.tsx`, `components/SharedExpenseEditor.tsx` | change | opened | the record page; `SharedExpenseDetail` uses the editor | R2: the record form handles `members-changed`; a removed person there gets 409, not 400, from `POST` |
+| `e2e/shared-money-thermos-r2.spec.ts` | add | `git ls-files e2e`: free | none | R2 tests |
 
 ## Safety facts
 

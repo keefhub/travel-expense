@@ -292,8 +292,74 @@ Done when:
 - No function takes an argument only to write a result into it.
 - The Step's commit touches nothing under `e2e/` and adds no file.
 
+### Step 4 — thermos fix (R2): one actor id, a removed person on a new expense, one write in flight on Balances
+
+- **Tests:** none
+- **Depends on:** Step 3
+- **Files:**
+  - change `app/api/trips/[id]/participants/[participantId]/route.ts`
+  - change `app/api/trips/[id]/expenses/route.ts`
+  - change `lib/tripPeople.ts`
+  - change `lib/expenseDraft.ts`
+  - change `components/SharedExpenseForm.tsx`
+  - change `components/SharedExpenseEditor.tsx`
+  - change `components/TripBalances.tsx`
+  - change `components/SettlementHistory.tsx`
+  - change `REFERENCE.md`
+  - add `e2e/shared-money-thermos-r2.spec.ts`
+- **Risk:** high — touches who may rename whom, and the writing of money records.
+- **Verify:**
+  - `npm run typecheck` → exit 0
+  - `npm run lint:new` → exit 0
+  - `npx playwright test e2e/shared-money-thermos-r2.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/undo-a-settlement.spec.ts e2e/022-settle-up-a-balance.spec.ts e2e/record-shared-money-once.spec.ts e2e/record-several-payers.spec.ts e2e/correct-shared-expenses.spec.ts e2e/show-members-by-name.spec.ts e2e/019-manage-trip-participants.spec.ts e2e/020-attribute-an-expense-to-payer-and-split.spec.ts --workers=1` → all passed
+  - `npx playwright test e2e/reliable-expense-entry.spec.ts e2e/keep-trip-access.spec.ts e2e/safety-batch-acceptance.spec.ts e2e/safety-batch-thermos-b2.spec.ts e2e/shared-money-acceptance.spec.ts e2e/shared-money-design.spec.ts e2e/safety-batch-design.spec.ts --workers=1` → all passed
+- **Stop-if:** an existing e2e test expects 400 from the expense `POST` for a person removed from the trip; or a successful
+  reload of the members unmounts the record form, so that what was typed is lost.
+- **Notes:** the refusal is `refuse("members-changed")` with its present text; no new code or sentence. The `POST`
+  keeps 400 `{ error: "Invalid expense data." }` for an id that was never a member of this trip (the creator's record id
+  included), which older tests expect. On the record screen the gone person leaves the split and the payers and the rest
+  of what was typed stays; a gone single payer becomes the form's starting payer, the viewer, and the sentence asks for a
+  check. A failed reload shows `TripLoadState` with "Retry", as on the edit screen, and an overtaken read changes nothing
+  (`useSharedTrip`). The gone ids are dropped from the draft's React value: no DOM moved by hand, no patched browser
+  globals, no module-level mutable state, and no remount of the form by a changing `key`. D13 stands: the line's "Settle"
+  button stays enabled while an undo is being sent; only sending the settlement waits. In `REFERENCE.md`, amend the lines
+  for the expense route, `lib/tripPeople.ts`, `lib/expenseDraft.ts`, `SharedExpenseForm`, `TripBalances` and
+  `SettlementHistory`.
+
+Done when:
+
+- The participant route's `PATCH` takes the caller's id from `actorOf(member)`, imported from `lib/tripAccess.ts`, and the
+  file no longer imports or names `TRIP_CREATOR_ID`; its statuses and bodies are unchanged.
+- `loadTripPeople` in `lib/tripPeople.ts` returns `isFormer(id)`, true for an id with a `FormerMember` row of that trip,
+  and no route queries `formerMember` itself for this refusal.
+- The expense `POST` answers `refuse("members-changed")`, storing nothing, when some payer or share id is not current and
+  every such id is former; with any other id that is not current it answers `invalidExpense()` as before.
+- `lib/expenseDraft.ts` exports one pure function that drops from a draft the people no longer offered (ticked in the
+  split, ticked as paying with their typed amounts, or chosen as the payer), and `SharedExpenseEditor` applies it to the
+  draft it shows, checks and sends; the edit form's offered departed payer is kept.
+- `SharedExpenseForm` builds its attribution options from the current `members` on each render, not from `useState`, and on
+  a `members-changed` failure shows `result.failure.message` and calls `reloadStale()` of its `useSharedTrip`.
+- `components/TripBalances.tsx` holds the only `useSubmitOnce` of the Balances screen and passes it to `SettlementHistory`,
+  which does not call `useSubmitOnce`; so while one of the two writes is in flight the other's confirming button ("Settle" in the
+  dialog, "Yes, undo" in the panel) is disabled, as are the "Undo" buttons while a settlement is being sent.
+- No function or component this Step writes or changes is longer than about 60 lines; in particular the settle state and
+  its submit leave the `TripBalances` component for a hook or function in the same file.
+- `e2e/shared-money-thermos-r2.spec.ts` has these tests, each failing on the tree Step 3 leaves, with no `E2E-` id in a
+  title:
+  - A `POST` naming a removed member, once in the split and once as a payer, answers 409 with code `members-changed` and
+    stores no expense; one naming `nobody` answers 400 `{ "error": "Invalid expense data." }`.
+  - On a member's record screen, a ticked person is removed through the API and "Save expense" pressed: the
+    `members-changed` sentence shows and not "Could not reach the server", that person is no longer offered, the typed
+    amount stays, and "Save expense" again records the expense without them.
+  - With an undo's reply held, the "Settle" dialog opened from a balance line has its "Settle" button disabled.
+  - With a settlement's reply held and the dialog cancelled, the undo confirmation opened before it was sent cannot be
+    confirmed, and no undo request is sent.
+- No other file under `e2e/` changes.
+
 ## Version history
 
 | Version | Date | Change |
 | --- | --- | --- |
 | 3 | 2026-12-29 | Step 3 added: thermos fix Q0, structure only (no earlier rule, test row, decision or Step changed) |
+| 4 | 2026-12-30 | Step 4 added: thermos fix R2 (no earlier rule, test row, decision or Step changed) |
