@@ -1,5 +1,11 @@
-// The rules for category names, shared by the server and the screens. No
-// storage, database or React here.
+// The rules for category names, shared by the server and the screens, and the
+// client for a trip's categories. No storage, database or React here.
+import type { TripViewer } from "@/lib/membership";
+import {
+  REPLY_TIMEOUT_MS,
+  tripRequest,
+  type TripResult,
+} from "@/lib/tripApi";
 import type { Category } from "@/lib/types";
 
 const RAW_DEFAULT_CATEGORIES: Category[] = [
@@ -34,4 +40,51 @@ export function categoryNameProblem(name: string): string | null {
     return `Category names can be at most ${MAX_CATEGORY_LENGTH} characters.`;
   }
   return null;
+}
+
+type CategoryViewer = Pick<TripViewer, "tripId" | "auth">;
+
+// The server answers with the trip's own names; the defaults go in front. Every
+// write is time limited: sent again, it is applied once.
+async function categoriesRequest(
+  viewer: CategoryViewer,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  body?: Record<string, string>
+): Promise<TripResult<Category[]>> {
+  const result = await tripRequest<{ categories: string[] }>(
+    `/api/trips/${viewer.tripId}/categories`,
+    { method, auth: viewer.auth, body, timeoutMs: REPLY_TIMEOUT_MS }
+  );
+  if (!result.ok) return result;
+  const own = result.data.categories.map((name) => ({ name, isDefault: false }));
+  return { ok: true, data: [...DEFAULT_CATEGORIES, ...own] };
+}
+
+export function fetchTripCategories(
+  viewer: CategoryViewer
+): Promise<TripResult<Category[]>> {
+  return categoriesRequest(viewer, "GET");
+}
+
+export function addTripCategory(
+  viewer: CategoryViewer,
+  name: string,
+  retryKey: string
+): Promise<TripResult<Category[]>> {
+  return categoriesRequest(viewer, "POST", { name, retryKey });
+}
+
+export function renameTripCategory(
+  viewer: CategoryViewer,
+  from: string,
+  to: string
+): Promise<TripResult<Category[]>> {
+  return categoriesRequest(viewer, "PATCH", { from, to });
+}
+
+export function deleteTripCategory(
+  viewer: CategoryViewer,
+  name: string
+): Promise<TripResult<Category[]>> {
+  return categoriesRequest(viewer, "DELETE", { name });
 }

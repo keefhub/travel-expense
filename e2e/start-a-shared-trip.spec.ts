@@ -505,6 +505,9 @@ const barLink = (page: Page, name: string) =>
 
 const categoriesLink = (page: Page) => page.getByRole("link", { name: "Categories", exact: true });
 
+const tripCategoriesLink = (page: Page) =>
+  page.getByRole("navigation", { name: "Trip" }).getByRole("link", { name: "Categories" });
+
 const switchButton = (page: Page) => page.getByRole("button", { name: "Switch trip" });
 
 const resetButton = (page: Page) => page.getByRole("button", { name: "Reset app data" });
@@ -532,17 +535,24 @@ test("E2E-20: the app opens on the newest created trip", async ({ page, request 
   await expect(page.getByText("Set up your trip")).toHaveCount(0);
 });
 
-test("E2E-21: the bottom bar acts on the trip on screen", async ({ page, request }) => {
+test("E2E-21: the bottom bar acts on the trip on screen, with Categories on the trip page only", async ({
+  page,
+  request,
+}) => {
   const { japan, createdTrips } = await createJapanAndThailand(request);
   await seedDevice(page, { createdTrips });
 
   await page.goto(`/trips/${japan.shareToken}`);
   await expect(tripHeading(page)).toBeVisible();
+  await expect(tripCategoriesLink(page)).toHaveAttribute(
+    "href",
+    `/trips/${japan.shareToken}/categories`
+  );
   await barLink(page, "Add Expense").click();
 
   await expect(page).toHaveURL(`/trips/${japan.shareToken}/expenses/new`);
   await expect(page.getByLabel("Currency", { exact: true })).toHaveValue("JPY");
-  await expect(categoriesLink(page)).toHaveCount(0);
+  await expect(barLink(page, "Categories")).toHaveCount(0);
 
   await page.goto(`/trips/${japan.shareToken}/participants`);
   await expect(
@@ -552,7 +562,7 @@ test("E2E-21: the bottom bar acts on the trip on screen", async ({ page, request
 
   await expect(page).toHaveURL(`/trips/${japan.shareToken}`);
   await expect(tripHeading(page)).toBeVisible();
-  await expect(categoriesLink(page)).toHaveCount(0);
+  await expect(barLink(page, "Categories")).toHaveCount(0);
 });
 
 test("E2E-22: the new expense address opens the created trip's form", async ({
@@ -1130,13 +1140,13 @@ test("E2E-43: two tabs that set up the same trip each create one", async ({ page
   expect(await createdTripsOf(second)).toHaveLength(2);
 });
 
-test("E2E-46: finishing setup on the opening screen updates the bottom bar at once", async ({
+test("E2E-46: finishing setup on the opening screen updates the bottom bar at once and lists Categories on the trip page", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(page.getByLabel("Destination country")).toBeVisible();
   await expect(barLink(page, "Home")).toBeVisible();
-  await expect(categoriesLink(page)).toHaveCount(0);
+  await expect(barLink(page, "Categories")).toHaveCount(0);
 
   await fillTripSetup(page);
   await startButton(page).click();
@@ -1145,5 +1155,6 @@ test("E2E-46: finishing setup on the opening screen updates the bottom bar at on
   const path = tripPath(page);
   await expect(barLink(page, "Home")).toHaveAttribute("href", path);
   await expect(barLink(page, "Add Expense")).toHaveAttribute("href", `${path}/expenses/new`);
-  await expect(categoriesLink(page)).toHaveCount(0);
+  await expect(tripCategoriesLink(page)).toHaveAttribute("href", `${path}/categories`);
+  await expect(barLink(page, "Categories")).toHaveCount(0);
 });

@@ -1,13 +1,26 @@
-import { test, expect, type APIRequestContext, type APIResponse } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type Browser,
+  type Page,
+} from "@playwright/test";
 import { localDatabase } from "./support/database";
 import {
   J,
   asCreator,
   asMember,
+  button,
   createTrip,
+  createdEntry,
   join,
+  joinedEntry,
   removeMember,
+  seedDevice,
+  storedJoined,
   type CreatedSharedTrip,
+  type Participant,
   type TripData,
 } from "./support/sharedTrips";
 
@@ -378,4 +391,358 @@ test("E2E-12: an edit keeps a name that was only on the edited expense", async (
     200
   );
   expect(await categoriesOf(request, trip).list()).toEqual(listed("Souvenirs"));
+});
+
+const DEFAULTS = ["Food", "Transport", "Accommodation", "Shopping", "Activities", "Others"];
+const NONE_OF_ITS_OWN =
+  "No custom categories yet. Add one from the record-expense page.";
+const UNREACHABLE =
+  "Could not reach the server. Check your connection and try again.";
+const REMOVED = "You have been removed from this trip.";
+
+const categoriesPath = (trip: CreatedSharedTrip) =>
+  `/trips/${trip.shareToken}/categories`;
+
+const screenHeading = (page: Page) =>
+  page.getByRole("heading", { name: "Categories", exact: true });
+
+/** The list item of one category on the screen. */
+const categoryItem = (page: Page, name: string) =>
+  page
+    .getByRole("main")
+    .getByRole("listitem")
+    .filter({ has: page.getByText(name, { exact: true }) });
+
+/** The names of the listed categories, in order, without their buttons. */
+const categoryNames = (page: Page) =>
+  page.getByRole("main").getByRole("listitem").locator("span");
+
+const nameField = (page: Page) => page.getByLabel("Category name");
+
+async function openAsAna(page: Page, trip: CreatedSharedTrip): Promise<void> {
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await page.goto(categoriesPath(trip));
+  await expect(categoryItem(page, "Food")).toBeVisible();
+}
+
+/** A second device, on the categories screen as the given member. */
+async function memberDevice(
+  browser: Browser,
+  trip: CreatedSharedTrip,
+  member: Participant,
+  name: string
+): Promise<Page> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, member, name)] });
+  await page.goto(categoriesPath(trip));
+  await expect(categoryItem(page, "Food")).toBeVisible();
+  return page;
+}
+
+/** Opens the "Add category" window, types the name and presses "Add". */
+async function addOnScreen(page: Page, name: string): Promise<void> {
+  await button(page, "Add category").click();
+  await nameField(page).fill(name);
+  await button(page, "Add").click();
+}
+
+test("E2E-13: the owner and a member open the trip's Categories screen", async ({
+  page,
+  request,
+  browser,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  const context = await browser.newContext();
+  const bensPage = await context.newPage();
+  await seedDevice(bensPage, { joinedTrips: [joinedEntry(trip, ben, "Ben")] });
+
+  for (const device of [page, bensPage]) {
+    await device.goto(`/trips/${trip.shareToken}`);
+    await device
+      .getByRole("navigation", { name: "Trip" })
+      .getByRole("link", { name: "Categories" })
+      .click();
+
+    await expect(device).toHaveURL(categoriesPath(trip));
+    await expect(screenHeading(device)).toBeVisible();
+    await expect(categoryNames(device)).toHaveText(DEFAULTS);
+    await expect(button(device, "Rename")).toHaveCount(0);
+    await expect(button(device, "Delete")).toHaveCount(0);
+    await expect(device.getByText(NONE_OF_ITS_OWN)).toBeVisible();
+  }
+  await context.close();
+});
+
+test("E2E-14: a member adds a category, and a taken or blank name is refused", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  await openAsAna(page, trip);
+
+  await addOnScreen(page, "Ski pass");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const added = categoryItem(page, "Ski pass");
+  await expect(added.getByRole("button", { name: "Rename" })).toBeVisible();
+  await expect(added.getByRole("button", { name: "Delete" })).toBeVisible();
+
+  await addOnScreen(page, "food");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("This category already exists.")).toBeVisible();
+
+  await nameField(page).fill("   ");
+  await button(page, "Add").click();
+  await expect(dialog.getByText("Enter a category name.")).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Ski pass"]);
+  expect(await categoriesOf(request, trip).list()).toEqual(listed("Ski pass"));
+});
+
+test("E2E-15: a member renames a category, and a name past expenses use is refused", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ana = categoriesOf(request, trip);
+  expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
+  await spendOn(request, trip, "Boat");
+  expect(await ana.remove("Boat")).toEqual(listed("Ski pass"));
+  await openAsAna(page, trip);
+
+  await categoryItem(page, "Ski pass").getByRole("button", { name: "Rename" }).click();
+  await nameField(page).fill("Boat");
+  await button(page, "Save").click();
+  await expect(page.getByText("Past expenses already use this name.")).toBeVisible();
+  await expect(nameField(page)).toHaveValue("Boat");
+
+  await nameField(page).fill("Lift tickets");
+  await button(page, "Save").click();
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Lift tickets"]);
+
+  await page.reload();
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Lift tickets"]);
+});
+
+test("E2E-16: a member deletes a category after confirming", async ({ page, request }) => {
+  const trip = await createTrip(request, BY_ANA);
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
+    listed("Ski pass")
+  );
+  await openAsAna(page, trip);
+  const remove = categoryItem(page, "Ski pass").getByRole("button", { name: "Delete" });
+  const dialog = page.getByRole("dialog");
+
+  await remove.click();
+  await expect(
+    dialog.getByRole("heading", { name: "Delete this category?" })
+  ).toBeVisible();
+  await expect(
+    dialog.getByText(
+      '"Ski pass" is deleted for everyone on this trip. Past expenses still show it.'
+    )
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(categoryItem(page, "Ski pass")).toBeVisible();
+
+  await remove.click();
+  await dialog.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(categoryNames(page)).toHaveText(DEFAULTS);
+
+  await page.reload();
+  await expect(categoryNames(page)).toHaveText(DEFAULTS);
+});
+
+test("E2E-17: an add whose reply was lost is applied once when sent again", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  await openAsAna(page, trip);
+  let dropped = false;
+  await page.route(`**/api/trips/${trip.id}/categories`, async (route) => {
+    if (route.request().method() !== "POST" || dropped) return route.continue();
+    dropped = true;
+    await route.fetch();
+    await route.abort();
+  });
+
+  await addOnScreen(page, "Ski pass");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(UNREACHABLE)).toBeVisible();
+  await expect(nameField(page)).toHaveValue("Ski pass");
+
+  await button(page, "Add").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Ski pass"]);
+  await expect(page.getByText("This category already exists.")).toHaveCount(0);
+  expect(await categoriesOf(request, trip).list()).toEqual(listed("Ski pass"));
+});
+
+test("E2E-18: deleting a category someone else renamed changes nothing", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
+    listed("Ski pass")
+  );
+  await openAsAna(page, trip);
+  await expect(categoryItem(page, "Ski pass")).toBeVisible();
+  expect(
+    await categoriesOf(request, trip, asMember(ben)).rename("Ski pass", "Lift tickets")
+  ).toEqual(listed("Lift tickets"));
+
+  await categoryItem(page, "Ski pass").getByRole("button", { name: "Delete" }).click();
+  await button(page, "Delete for everyone").click();
+
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "The categories have changed. Nothing was saved." })
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Lift tickets"]);
+  expect(await categoriesOf(request, trip).list()).toEqual(listed("Lift tickets"));
+});
+
+test("E2E-19: a removed person is told, whatever they try to change", async ({
+  request,
+  browser,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const members: [Participant, string][] = [];
+  for (const name of ["Ben", "Cara", "Dev"]) {
+    members.push([await join(request, trip, name), name]);
+  }
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
+    listed("Ski pass")
+  );
+  const pages: Page[] = [];
+  for (const [member, name] of members) {
+    const device = await memberDevice(browser, trip, member, name);
+    await expect(categoryItem(device, "Ski pass")).toBeVisible();
+    pages.push(device);
+  }
+  for (const [member] of members) await removeMember(request, trip, member);
+  const [adder, renamer, deleter] = pages;
+
+  await addOnScreen(adder, "Boat");
+
+  await categoryItem(renamer, "Ski pass").getByRole("button", { name: "Rename" }).click();
+  await nameField(renamer).fill("Snow");
+  await button(renamer, "Save").click();
+
+  await categoryItem(deleter, "Ski pass").getByRole("button", { name: "Delete" }).click();
+  await button(deleter, "Delete for everyone").click();
+
+  for (const device of pages) {
+    await expect(device.getByRole("alert").filter({ hasText: REMOVED })).toBeVisible();
+    await expect(device.getByText("Ski pass")).toHaveCount(0);
+    await expect(device.getByText("Food", { exact: true })).toHaveCount(0);
+  }
+  expect(await categoriesOf(request, trip).list()).toEqual(listed("Ski pass"));
+  for (const device of pages) await device.context().close();
+});
+
+test("E2E-20: a screen that cannot load offers Retry and keeps the membership", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, ben, "Ben")] });
+  const url = `**/api/trips/${trip.id}/categories`;
+  await page.route(url, (route) =>
+    route.request().method() === "GET" ? route.abort() : route.continue()
+  );
+
+  await page.goto(categoriesPath(trip));
+  await expect(
+    page.getByRole("alert").filter({
+      hasText:
+        "This trip could not be loaded. Could not reach the server. Check your internet connection and try again.",
+    })
+  ).toBeVisible();
+  await expect(screenHeading(page)).toBeVisible();
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(0);
+  expect(await storedJoined(page)).toStrictEqual([joinedEntry(trip, ben, "Ben")]);
+
+  await page.unroute(url);
+  await button(page, "Retry").click();
+  await expect(categoryNames(page)).toHaveText(DEFAULTS);
+});
+
+test("E2E-21: a name already on expenses is renamed without changing any money", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  const spent = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: 1000,
+      currency: "JPY",
+      category: "Souvenirs",
+      date: "2026-10-02",
+      paymentMethod: "Cash",
+      location: "Tokyo",
+      payerParticipantId: null,
+      shares: [
+        { participantId: null, amount: 500 },
+        { participantId: ben.participantId, amount: 500 },
+      ],
+    },
+  });
+  expect(spent.status()).toBe(201);
+  const settled = await request.post(`/api/trips/${trip.id}/settlements`, {
+    headers: asMember(ben),
+    data: { fromId: ben.participantId, toId: null, amount: 200 },
+  });
+  expect(settled.status()).toBe(200);
+  const balances = await readBalances(request, trip);
+  const before = await readExpenses(request, trip);
+  expect(before).toHaveLength(1);
+  await openAsAna(page, trip);
+
+  const old = categoryItem(page, "Souvenirs");
+  await expect(old.getByRole("button", { name: "Delete" })).toBeVisible();
+  await old.getByRole("button", { name: "Rename" }).click();
+  await nameField(page).fill("Gifts");
+  await button(page, "Save").click();
+
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Gifts"]);
+  expect(await readExpenses(request, trip)).toEqual([
+    { ...before[0], category: "Gifts" },
+  ]);
+  expect(await readBalances(request, trip)).toEqual(balances);
+});
+
+test("E2E-28: a category someone else deleted can be added again from the same screen", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  await openAsAna(page, trip);
+  await addOnScreen(page, "Ski pass");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(categoryItem(page, "Ski pass")).toBeVisible();
+  expect(await categoriesOf(request, trip, asMember(ben)).remove("Ski pass")).toEqual(
+    listed()
+  );
+
+  await addOnScreen(page, "Ski pass");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Ski pass"]);
+
+  await page.reload();
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Ski pass"]);
+  expect(await categoriesOf(request, trip).list()).toEqual(listed("Ski pass"));
 });
