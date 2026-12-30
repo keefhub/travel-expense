@@ -9,7 +9,9 @@ import Link from "next/link";
 import type { BalanceLine, TripBalancesResult } from "@/lib/types";
 import {
   fetchTripBalances,
+  incompleteBalancesMessage,
   maySettle,
+  owesText,
   settleBalance,
   type TripBalancesData,
 } from "@/lib/balances";
@@ -53,7 +55,7 @@ function BalanceList({
       {lines.map((line) => (
         <li key={`${line.fromId}-${line.toId}`} className="row py-3">
           <span className="min-w-0 text-sm break-words text-(--muted)">
-            {`${line.fromName} owes ${line.toName} `}
+            {owesText(line)}
             <span className="block font-mono text-lg font-semibold text-(--foreground)">
               {formatMoney(line.amount, tripCurrency)}
             </span>
@@ -91,9 +93,7 @@ function BalanceSummary({
     return (
       <>
         <p role="status" className="notice notice-warning">
-          {`Balances are incomplete. Missing a rate for ${balances.missingCurrencies.join(
-            ", "
-          )}.`}
+          {incompleteBalancesMessage(balances.missingCurrencies)}
         </p>
         <Link href={ratesHref} className="link self-start">
           Enter exchange rates

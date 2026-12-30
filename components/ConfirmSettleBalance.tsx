@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { JSX } from "react";
 
 import type { BalanceLine } from "@/lib/types";
-import { validateSettlementAmount } from "@/lib/balances";
+import { owesText, validateSettlementAmount } from "@/lib/balances";
 import { formatAmount, formatMoney } from "@/lib/money";
 import Dialog from "@/components/Dialog";
 import Field from "@/components/Field";
@@ -39,7 +39,7 @@ export default function ConfirmSettleBalance({
   return (
     <Dialog title="Settle a balance" onClose={onCancel}>
       <p>
-        {`${line.fromName} owes ${line.toName} `}
+        {owesText(line)}
         <span className="font-mono font-medium">{formatMoney(line.amount, tripCurrency)}</span>
       </p>
       <Field id="settleAmount" label="Amount to settle" error={error}>

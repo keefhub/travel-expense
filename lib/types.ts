@@ -136,6 +136,13 @@ export interface SharedSettlement {
   undoneByName?: string; // present exactly when undoneAt is
 }
 
+// What is owed within one currency of a trip.
+export type UnsettledTotals = { currency: string; lines: BalanceLine[] };
+export type TripUnsettled = {
+  missingCurrencies: string[];
+  totals: UnsettledTotals[];
+};
+
 export interface TripBalancesResult {
   lines: BalanceLine[];
   isComplete: boolean;

@@ -3,8 +3,14 @@ import type {
   BalanceLine,
   SharedSettlement,
   TripBalancesResult,
+  TripUnsettled,
 } from "@/lib/types";
-import { amountProblem, apportion, isWholeUnitCurrency } from "@/lib/money";
+import {
+  amountProblem,
+  apportion,
+  formatMoney,
+  isWholeUnitCurrency,
+} from "@/lib/money";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import {
   REPLY_TIMEOUT_MS,
@@ -196,6 +202,18 @@ function matchDebts(
   return lines;
 }
 
+export function owesText(line: BalanceLine): string {
+  return `${line.fromName} owes ${line.toName} `;
+}
+
+export function balanceText(line: BalanceLine, currency: string): string {
+  return `${owesText(line)}${formatMoney(line.amount, currency)}`;
+}
+
+export function incompleteBalancesMessage(currencies: string[]): string {
+  return `Balances are incomplete. Missing a rate for ${currencies.join(", ")}.`;
+}
+
 export function getTripBalances(
   expenses: BalanceExpenseInput[],
   tripCurrency: string,
@@ -253,6 +271,40 @@ export function getTripBalances(
   const lines = matchDebts(netCents, names);
 
   return { lines, isComplete: true, missingCurrencies: [] };
+}
+
+// Everything still owed, whether or not every rate is there. What converts is
+// netted in the trip currency with the payments taken off; each currency without
+// a rate is netted by itself, and nothing is offset between the two.
+export function getUnsettledTotals(
+  expenses: BalanceExpenseInput[],
+  tripCurrency: string,
+  rates: Pick<SharedExchangeRate, "currency" | "rate">[],
+  settlements: BalanceSettlementInput[]
+): TripUnsettled {
+  const { missingCurrencies } = getTripBalances(expenses, tripCurrency, rates);
+  const convertible = expenses.filter(
+    (e) => !missingCurrencies.includes(e.currency)
+  );
+  const groups = [
+    {
+      currency: tripCurrency,
+      lines: getTripBalances(convertible, tripCurrency, rates, settlements)
+        .lines,
+    },
+    ...missingCurrencies.map((currency) => ({
+      currency,
+      lines: getTripBalances(
+        expenses.filter((e) => e.currency === currency),
+        currency,
+        []
+      ).lines,
+    })),
+  ];
+  return {
+    missingCurrencies,
+    totals: groups.filter((group) => group.lines.length > 0),
+  };
 }
 
 export type PaymentDecision =
@@ -315,6 +367,16 @@ export async function fetchTripBalances(
   auth: ParticipantAuth
 ): Promise<TripResult<TripBalancesData>> {
   return tripRequest<TripBalancesData>(`/api/trips/${tripId}/balances`, {
+    auth,
+    timeoutMs: REPLY_TIMEOUT_MS,
+  });
+}
+
+export async function fetchUnsettled(
+  tripId: string,
+  auth: ParticipantAuth
+): Promise<TripResult<TripUnsettled>> {
+  return tripRequest<TripUnsettled>(`/api/trips/${tripId}/unsettled`, {
     auth,
     timeoutMs: REPLY_TIMEOUT_MS,
   });
