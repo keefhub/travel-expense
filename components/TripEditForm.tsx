@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import type { Trip } from "@/lib/types";
 import { getCurrencyForCountry } from "@/lib/countries";
 import {
@@ -166,14 +165,13 @@ function CurrencyConfirmation({
   );
 }
 
-// The trip details form, for a solo or a shared trip. `confirmationNotes` say
+// The trip details form of a shared trip. `confirmationNotes` say
 // what a currency change does; `notice` is an alert the caller keeps on the form.
 export default function TripEditForm({
   trip,
   submit,
   savedHref,
   confirmationNotes,
-  showNewTripLink = false,
   disabled = false,
   notice = null,
 }: {
@@ -181,7 +179,6 @@ export default function TripEditForm({
   submit: SubmitTripEditValues;
   savedHref: string;
   confirmationNotes: string[];
-  showNewTripLink?: boolean;
   disabled?: boolean;
   notice?: string | null;
 }) {
@@ -226,11 +223,6 @@ export default function TripEditForm({
       <button type="submit" className="btn-primary" disabled={pending || disabled}>
         {pending ? "Working..." : "Save changes"}
       </button>
-      {showNewTripLink && (
-        <Link href="/trip/new" className="btn-secondary">
-          Start a new trip
-        </Link>
-      )}
     </form>
   );
 }

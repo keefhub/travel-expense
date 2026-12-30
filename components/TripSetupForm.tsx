@@ -66,16 +66,20 @@ function useTripSetup(
 export default function TripSetupForm({
   onSaved,
   submit = createSharedTrip,
+  embedded = false,
 }: {
   onSaved: (access: SharedTripLink) => void;
   submit?: SubmitTripSetup;
+  // Inside a screen that has its own heading and padding.
+  embedded?: boolean;
 }) {
   const { values, setValues, errors, saveError, pending, handleSubmit } =
     useTripSetup(onSaved, submit);
+  const Title = embedded ? "h2" : "h1";
 
   return (
-    <form onSubmit={handleSubmit} className="page">
-      <h1 className="page-title">Set up your trip</h1>
+    <form onSubmit={handleSubmit} className={embedded ? "flex flex-col gap-5" : "page"}>
+      <Title className={embedded ? "section-title" : "page-title"}>Set up your trip</Title>
 
       <div className="card flex flex-col gap-4">
         <NameField

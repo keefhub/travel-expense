@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { STORAGE_KEYS } from "../lib/storage";
+import { createdEntry, createTrip, seedDevice } from "./support/sharedTrips";
 
 // What the redesign promises on every screen (design.md): it fits a phone, every control is easy to
 // tap, colours are readable in both themes, and a dialog never traps or loses anything.
@@ -41,13 +42,16 @@ async function seed(page: Page, data: Record<string, unknown> = SEED) {
   }, data);
 }
 
+/** Opens the record form of a shared trip this device created. */
+async function openRecordForm(page: Page, request: APIRequestContext) {
+  const trip = await createTrip(request);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+}
+
 const SCREENS = [
   { path: "/", heading: "Home" },
-  { path: "/expenses/new", heading: "Record an expense" },
-  { path: "/expenses/e1", heading: "Expense details" },
-  { path: "/categories", heading: "Categories" },
   { path: "/settings", heading: "Settings" },
-  { path: "/trip/edit", heading: "Trip settings" },
   { path: "/trip/new", heading: "Set up your trip" },
 ];
 
@@ -119,9 +123,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test("REDESIGN-03: a dialog keeps typed text on a press outside, and Escape closes it and gives focus back", async ({
   page,
+  request,
 }) => {
-  await seed(page);
-  await page.goto("/expenses/new");
+  await openRecordForm(page, request);
   const category = page.getByLabel("Category", { exact: true });
   await category.focus();
   await category.selectOption({ index: 0 });
@@ -146,9 +150,8 @@ test("REDESIGN-03: a dialog keeps typed text on a press outside, and Escape clos
   await expect(page.getByRole("option", { name: "Museums" })).toHaveCount(0);
 });
 
-test("REDESIGN-04: a field's error is tied to the field", async ({ page }) => {
-  await seed(page);
-  await page.goto("/expenses/new");
+test("REDESIGN-04: a field's error is tied to the field", async ({ page, request }) => {
+  await openRecordForm(page, request);
   await page.getByRole("button", { name: "Save expense" }).click();
 
   const amount = page.getByLabel("Amount", { exact: true });

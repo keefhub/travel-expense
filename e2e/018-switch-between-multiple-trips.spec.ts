@@ -5,6 +5,7 @@ const STORAGE_KEYS = {
   trip: "travel-expense:trip",
   sharedTripLink: "travel-expense:shared-trip-link",
   joinedTrips: "travel-expense:joined-trips",
+  createdTrips: "travel-expense:created-trips",
 } as const;
 
 // The shared trip every "joined" entry in this spec is built from.
@@ -66,8 +67,11 @@ async function seedStorage(page: Page, storageData: Record<string, unknown>) {
 
 // Create a real trip + link via direct API call, bypassing the UI.
 // Returns { tripId, shareToken, creatorToken } to seed or use in tests.
-async function createRealTripLink(request: APIRequestContext): Promise<SharedTripLinkSeed> {
-  const response = await request.post("/api/trips", { data: TRIP });
+async function createRealTripLink(
+  request: APIRequestContext,
+  data: SharedTripSummarySeed = TRIP
+): Promise<SharedTripLinkSeed> {
+  const response = await request.post("/api/trips", { data });
   const body = (await response.json()) as {
     id: string;
     shareToken: string;
@@ -103,6 +107,11 @@ function buildJoinedTrip(
   };
 }
 
+// The second trip this device holds: one it created itself, which "/" opens.
+async function ownCreatedTrip(request: APIRequestContext) {
+  return { ...(await createRealTripLink(request, OWN_TRIP)), trip: OWN_TRIP };
+}
+
 test.describe("feature 018 — switch between multiple trips", () => {
   test("selecting a joined trip in the switcher shows its own summary", async ({
     page,
@@ -110,10 +119,11 @@ test.describe("feature 018 — switch between multiple trips", () => {
   }) => {
     const link = await createRealTripLink(request);
     const joined = await joinViaApi(request, link.shareToken, "Sam");
+    const own = await ownCreatedTrip(request);
 
     // Both keys in one addInitScript call, before the first render.
     await seedStorage(page, {
-      trip: OWN_TRIP,
+      createdTrips: [own],
       joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
     });
 
@@ -124,52 +134,6 @@ test.describe("feature 018 — switch between multiple trips", () => {
     await expect(page).toHaveURL(`/trips/${link.shareToken}`);
     await expect(page.getByRole("heading", { name: "Japan" })).toBeVisible();
     await expect(page.getByText("Joined as Sam.")).toBeVisible();
-  });
-
-  test("selecting my own trip from the switcher returns to my dashboard", async ({
-    page,
-    request,
-  }) => {
-    const link = await createRealTripLink(request);
-    const joined = await joinViaApi(request, link.shareToken, "Sam");
-    await seedStorage(page, {
-      trip: OWN_TRIP,
-      joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
-    });
-
-    await page.goto(`/trips/${link.shareToken}`);
-    await expect(page.getByText("Joined as Sam.")).toBeVisible();
-
-    await page.getByRole("button", { name: "Switch trip" }).click();
-    await page.getByRole("dialog").getByRole("link", { name: "France — Own trip" }).click();
-
-    await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
-    await expect(page.getByText(/Trip to France/)).toBeVisible();
-  });
-
-  test("the trip switched away from is still listed after switching", async ({
-    page,
-    request,
-  }) => {
-    const link = await createRealTripLink(request);
-    const joined = await joinViaApi(request, link.shareToken, "Sam");
-    await seedStorage(page, {
-      trip: OWN_TRIP,
-      joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
-    });
-
-    await page.goto("/");
-    await page.getByRole("button", { name: "Switch trip" }).click();
-    await page.getByRole("dialog").getByRole("link", { name: "Japan — Joined" }).click();
-    await expect(page.getByText("Joined as Sam.")).toBeVisible();
-
-    await page.getByRole("button", { name: "Switch trip" }).click();
-    await expect(
-      page.getByRole("dialog").getByRole("link", { name: "France — Own trip" })
-    ).toBeVisible();
-    await expect(
-      page.getByRole("dialog").getByRole("link", { name: "Japan — Joined" })
-    ).toBeVisible();
   });
 
   test("the switcher trigger is not shown with only one trip", async ({ page }) => {
@@ -191,8 +155,9 @@ test.describe("feature 018 — switch between multiple trips", () => {
   }) => {
     const link = await createRealTripLink(request);
     const joined = await joinViaApi(request, link.shareToken, "Sam");
+    const own = await ownCreatedTrip(request);
     await seedStorage(page, {
-      trip: OWN_TRIP,
+      createdTrips: [own],
       joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
     });
 
@@ -219,18 +184,19 @@ test.describe("feature 018 — switch between multiple trips", () => {
     await expect(page.getByRole("button", { name: "Switch trip" })).toHaveCount(0);
   });
 
-  test("switching trips from a dirty expense form shows the unsaved-changes warning first", async ({
+  test("switching trips from a dirty shared record form shows the unsaved-changes warning first", async ({
     page,
     request,
   }) => {
     const link = await createRealTripLink(request);
     const joined = await joinViaApi(request, link.shareToken, "Sam");
+    const own = await ownCreatedTrip(request);
     await seedStorage(page, {
-      trip: OWN_TRIP,
+      createdTrips: [own],
       joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
     });
 
-    await page.goto("/expenses/new");
+    await page.goto(`/trips/${own.shareToken}/expenses/new`);
     await page.getByLabel("Location").fill("Cafe");
 
     // Register the native confirm handler before the click that should trigger it.
@@ -245,7 +211,7 @@ test.describe("feature 018 — switch between multiple trips", () => {
 
     // Dismissing the warning leaves the user where they were, input intact.
     await expect.poll(() => dialogSeen).toBe(true);
-    await expect(page).toHaveURL("/expenses/new");
+    await expect(page).toHaveURL(`/trips/${own.shareToken}/expenses/new`);
     await expect(page.getByLabel("Location")).toHaveValue("Cafe");
   });
 
@@ -255,8 +221,9 @@ test.describe("feature 018 — switch between multiple trips", () => {
   }) => {
     const link = await createRealTripLink(request);
     const joined = await joinViaApi(request, link.shareToken, "Sam");
+    const own = await ownCreatedTrip(request);
     await seedStorage(page, {
-      trip: OWN_TRIP,
+      createdTrips: [own],
       joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
     });
 
@@ -269,21 +236,6 @@ test.describe("feature 018 — switch between multiple trips", () => {
     await expect(page.getByText(/internet connection/)).toBeVisible();
     // No stale or fabricated summary of the joined trip is shown.
     await expect(page.getByText("Japan", { exact: true })).toHaveCount(0);
-  });
-
-  test("my own trip survives a refresh", async ({ page, request }) => {
-    const link = await createRealTripLink(request);
-    const joined = await joinViaApi(request, link.shareToken, "Sam");
-    await seedStorage(page, {
-      trip: OWN_TRIP,
-      joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
-    });
-
-    await page.goto("/");
-    await page.reload();
-
-    await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
-    await expect(page.getByText(/Trip to France/)).toBeVisible();
   });
 
   test("a joined trip survives a refresh while online", async ({ page, request }) => {
@@ -303,50 +255,6 @@ test.describe("feature 018 — switch between multiple trips", () => {
     await expect(page.getByText("Joined as Sam.")).toBeVisible();
   });
 
-  test("the switcher labels an unshared local trip Own trip", async ({ page, request }) => {
-    const link = await createRealTripLink(request);
-    const joined = await joinViaApi(request, link.shareToken, "Sam");
-    // No sharedTripLink key at all: the local trip has never been shared.
-    await seedStorage(page, {
-      trip: OWN_TRIP,
-      joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
-    });
-
-    await page.goto("/");
-    await page.getByRole("button", { name: "Switch trip" }).click();
-
-    await expect(
-      page.getByRole("dialog").getByRole("link", { name: "France — Own trip" })
-    ).toBeVisible();
-    await expect(
-      page.getByRole("dialog").getByRole("link", { name: "Japan — Joined" })
-    ).toBeVisible();
-  });
-
-  test("the switcher labels a shared local trip Created", async ({ page, request }) => {
-    const link = await createRealTripLink(request);
-    const joined = await joinViaApi(request, link.shareToken, "Sam");
-    await seedStorage(page, {
-      trip: OWN_TRIP,
-      sharedTripLink: {
-        tripId: "any-id",
-        shareToken: "any-token",
-        creatorToken: "any-creator-token",
-      },
-      joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
-    });
-
-    await page.goto("/");
-    await page.getByRole("button", { name: "Switch trip" }).click();
-
-    await expect(
-      page.getByRole("dialog").getByRole("link", { name: "France — Created" })
-    ).toBeVisible();
-    await expect(
-      page.getByRole("dialog").getByRole("link", { name: "Japan — Joined" })
-    ).toBeVisible();
-  });
-
   test("a device with only joined trips is shown one of them instead of trip setup", async ({
     page,
     request,
@@ -363,32 +271,5 @@ test.describe("feature 018 — switch between multiple trips", () => {
     await expect(page.getByText("Joined as Sam.")).toBeVisible();
     // The trip-setup form is never shown to this device.
     await expect(page.getByLabel("Destination country")).toHaveCount(0);
-  });
-
-  test("switching to my own trip never shows a connectivity message, even offline", async ({
-    page,
-    request,
-  }) => {
-    const link = await createRealTripLink(request);
-    const joined = await joinViaApi(request, link.shareToken, "Sam");
-    await seedStorage(page, {
-      trip: OWN_TRIP,
-      joinedTrips: [buildJoinedTrip(link, joined, "Sam")],
-    });
-
-    // Resolve the joined trip once while online, so it is a genuinely
-    // already-viewed trip rather than one that never reached the network.
-    await page.goto(`/trips/${link.shareToken}`);
-    await expect(page.getByText("Joined as Sam.")).toBeVisible();
-
-    // Every API call now fails, including the joined trip's revalidation.
-    await page.route("**/api/**", (route) => route.abort());
-
-    await page.getByRole("button", { name: "Switch trip" }).click();
-    await page.getByRole("dialog").getByRole("link", { name: "France — Own trip" }).click();
-
-    // The local trip is pure local data: no connectivity gate, no message.
-    await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
-    await expect(page.getByText(/internet connection/)).toHaveCount(0);
   });
 });

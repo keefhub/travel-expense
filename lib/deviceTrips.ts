@@ -4,7 +4,6 @@ import {
   getCreatedTrips,
   getJoinedTrips,
   getSharedTripLink,
-  getTrip,
   removeSharedTripLink,
   saveCreatedTrips,
   saveSharedTripLink,
@@ -89,18 +88,17 @@ export function forgetCreatorAccess(tripId: string): void {
 // Every trip this device holds, in the switcher's order.
 export function deviceEntries(): SwitcherEntry[] {
   return getSwitcherEntries(
-    getTrip(),
     getSharedTripLink(),
     getCreatedTrips(),
     getJoinedTrips()
   );
 }
 
-// The trip the app opens on: the solo trip, else the newest created trip, else
-// the old link, else the first joined trip.
+// The trip the app opens on: the newest created trip, else the old link, else
+// the first joined trip.
 export function homeEntry(): SwitcherEntry | null {
   const entries = deviceEntries();
-  const newest = getTrip() === null ? getCreatedTrips().at(-1) : undefined;
+  const newest = getCreatedTrips().at(-1);
   if (newest !== undefined) {
     const entry = entries.find((e) => e.shareToken === newest.shareToken);
     if (entry !== undefined) return entry;

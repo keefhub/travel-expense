@@ -527,7 +527,7 @@ test("E2E-12: editing through the old creator link leaves the solo trip as it wa
       [STORAGE_KEYS.trip, STORAGE_KEYS.expenses, STORAGE_KEYS.exchangeRates]
     );
 
-  await page.goto("/settings");
+  await page.goto(`/trips/${trip.shareToken}`);
   const link = page.getByRole("link", { name: "Edit trip details" });
   await expect(link).toBeVisible();
   const before = await soloData();

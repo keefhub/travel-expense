@@ -680,40 +680,6 @@ test("E2E-20: the download reads the expenses again when pressed", async ({ page
   ]);
 });
 
-test("E2E-21: the solo file has the byte order mark, the guard and whole yen", async ({
-  page,
-}) => {
-  await seedDevice(page, {
-    trip: {
-      destinationCountry: "Japan",
-      currency: "JPY",
-      startDate: "2026-03-01",
-      endDate: "2026-03-10",
-    },
-    expenses: [
-      {
-        id: "solo-1",
-        amount: 1200,
-        currency: "JPY",
-        category: "Food",
-        date: "2026-03-02",
-        paymentMethod: "Cash",
-        location: "=x",
-      },
-    ],
-  });
-  await page.goto("/settings");
-
-  const text = await exportFile(page);
-
-  expect(text.charCodeAt(0)).toBe(0xfeff);
-  const lines = text.slice(1).split("\r\n");
-  expect(lines[0]).toBe("Date,Category,Currency,Amount,Payment Method,Location,Description");
-  expect(lines).toHaveLength(2);
-  expect(lines[1]).toContain("JPY,1200,");
-  expect(cellsOf(text)[1][5]).toBe("'=x");
-});
-
 test("E2E-22: a member removed while the page is open gets no file", async ({
   page,
   request,

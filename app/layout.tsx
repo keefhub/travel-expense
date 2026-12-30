@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Travel Expense Tracker",
   description:
-    "A mobile-first, offline-capable travel expense tracker with multi-currency expenses and manual exchange rates.",
+    "A mobile-first travel expense tracker for shared trips, with multi-currency expenses and manual exchange rates.",
 };
 
 // Colours the browser's own bars to match --background in app/globals.css.

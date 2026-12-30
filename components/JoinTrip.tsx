@@ -12,8 +12,7 @@ import type {
   SharedTripDetails,
   SharedTripSummary,
 } from "@/lib/types";
-import { getTrip } from "@/lib/storage";
-import { heldTrip, type HeldTrip } from "@/lib/deviceTrips";
+import { heldTrip } from "@/lib/deviceTrips";
 import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
 import { resolveViewer } from "@/lib/membership";
 import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
@@ -32,15 +31,6 @@ type ViewState =
       persisted: boolean;
     };
 
-// Where a device that already holds the trip is sent. The old single link with a
-// solo trip opens the app's home.
-function heldTripHref(held: HeldTrip): string {
-  if (held.role === "creator" && held.source === "link" && getTrip() !== null) {
-    return "/";
-  }
-  return `/trips/${held.shareToken}`;
-}
-
 export default function JoinTrip({ token }: { token: string }) {
   const router = useRouter();
   const [view, setView] = useState<ViewState>({ status: "loading" });
@@ -54,13 +44,7 @@ export default function JoinTrip({ token }: { token: string }) {
       // A device that already holds this trip is sent to it, never joined again.
       const viewer = resolveViewer(token);
       if (viewer !== null) {
-        router.replace(
-          heldTripHref(
-            viewer.role === "creator"
-              ? { role: "creator", shareToken: token, source: viewer.source }
-              : { role: "participant", shareToken: token }
-          )
-        );
+        router.replace(`/trips/${token}`);
         return;
       }
 
@@ -81,7 +65,7 @@ export default function JoinTrip({ token }: { token: string }) {
       const trip = result.data;
       const held = heldTrip(trip.id);
       if (held !== null) {
-        router.replace(heldTripHref(held));
+        router.replace(`/trips/${held.shareToken}`);
         return;
       }
 

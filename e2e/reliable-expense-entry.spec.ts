@@ -8,13 +8,6 @@ const TRIP = {
   endDate: "2027-03-31",
 };
 
-// Writes the solo trip before the first render.
-async function seedSoloTrip(page: Page): Promise<void> {
-  await page.addInitScript((trip) => {
-    window.localStorage.setItem("travel-expense:trip", JSON.stringify(trip));
-  }, TRIP);
-}
-
 interface SharedTripWithAna {
   id: string;
   shareToken: string;
@@ -105,17 +98,6 @@ function watchDialogs(page: Page): string[] {
 test.describe("in Asia/Singapore", () => {
   test.use({ timezoneId: "Asia/Singapore" });
 
-  test("E2E-01: a new solo expense starts with the local date early in the morning", async ({
-    page,
-  }) => {
-    await page.clock.setFixedTime(new Date("2027-03-15T07:00:00+08:00"));
-    await seedSoloTrip(page);
-
-    await openForm(page, "/expenses/new");
-
-    await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
-  });
-
   test("E2E-02: a new shared expense starts with the local date and the untouched form leaves without a dialog", async ({
     page,
     request,
@@ -132,41 +114,31 @@ test.describe("in Asia/Singapore", () => {
     expect(dialogs).toEqual([]);
   });
 
-  test("E2E-05 [guard]: an untouched form is not unsaved and the date stays as it was when the form opened", async ({
+  test("E2E-05 [guard]: an untouched shared form is not unsaved and the date stays as it was when the form opened", async ({
     page,
+    request,
   }) => {
     await page.clock.setFixedTime(new Date("2027-03-15T23:59:00+08:00"));
-    await seedSoloTrip(page);
+    const path = await seedSharedTripAsAna(page, request);
     const dialogs = watchDialogs(page);
 
-    await openForm(page, "/expenses/new");
+    await openForm(page, path);
     await bottomBarLink(page, "Home").click();
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL(path.replace("/expenses/new", ""));
     expect(dialogs).toEqual([]);
 
     await bottomBarLink(page, "Add Expense").click();
     await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
     await page.clock.setFixedTime(new Date("2027-03-16T00:01:00+08:00"));
-    await page.getByLabel("Amount").fill("5");
+    await page.getByLabel("Amount", { exact: true }).fill("5");
 
-    await expect(page.getByLabel("Amount")).toHaveValue("5");
+    await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("5");
     await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
   });
 });
 
 test.describe("in America/New_York", () => {
   test.use({ timezoneId: "America/New_York" });
-
-  test("E2E-03: a new solo expense starts with the local date late in the evening", async ({
-    page,
-  }) => {
-    await page.clock.setFixedTime(new Date("2027-03-15T21:00:00-04:00"));
-    await seedSoloTrip(page);
-
-    await openForm(page, "/expenses/new");
-
-    await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
-  });
 
   test("E2E-04: a new shared expense starts with the local date late in the evening", async ({
     page,
@@ -182,14 +154,6 @@ test.describe("in America/New_York", () => {
 });
 
 const LIMIT_MESSAGE = "Enter an amount of 999,999,999 or less.";
-
-// The stored solo expenses, as lib/storage.ts keeps them.
-async function storedExpenses(page: Page): Promise<unknown[]> {
-  const raw = await page.evaluate(() =>
-    window.localStorage.getItem("travel-expense:expenses")
-  );
-  return raw === null ? [] : (JSON.parse(raw) as unknown[]);
-}
 
 // Fills either expense form with the "Filled" values, an amount of 1000000000
 // VND and the description "Boat".
@@ -213,35 +177,6 @@ async function expectRefused(page: Page, amount: string): Promise<void> {
   await expect(page.getByLabel("Location")).toHaveValue("Hanoi");
   await expect(page.getByLabel("Description (optional)")).toHaveValue("Boat");
 }
-
-test("E2E-07: the solo form refuses an amount above the limit and saves one equal to it", async ({
-  page,
-}) => {
-  await seedSoloTrip(page);
-  await openForm(page, "/expenses/new");
-  await fillAboveLimit(page);
-  const save = page.getByRole("button", { name: "Save expense" });
-
-  await save.click();
-  await expectRefused(page, "1000000000");
-  expect(await storedExpenses(page)).toEqual([]);
-
-  await page.getByLabel("Amount", { exact: true }).fill("999999999.01");
-  await save.click();
-  await expectRefused(page, "999999999.01");
-  expect(await storedExpenses(page)).toEqual([]);
-
-  await page.getByLabel("Amount", { exact: true }).fill("999999999");
-  await save.click();
-
-  await expect(page).toHaveURL("/");
-  await expect(
-    page.getByRole("link").filter({ hasText: "VND 999999999.00" })
-  ).toHaveCount(1);
-  const stored = await storedExpenses(page);
-  expect(stored).toHaveLength(1);
-  expect(stored[0]).toMatchObject({ amount: 999999999, currency: "VND" });
-});
 
 test("E2E-08: the shared form refuses an amount above the limit without sending it", async ({
   page,
@@ -319,37 +254,6 @@ test("E2E-09: the shared trip refuses an amount above the limit sent without the
   expect((await record(999999999)).status()).toBe(201);
 });
 
-test("E2E-10 [guard]: an expense already saved above the limit is still listed and unchanged", async ({
-  page,
-}) => {
-  await seedSoloTrip(page);
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "travel-expense:expenses",
-      JSON.stringify([
-        {
-          id: "stored-above-limit",
-          amount: 2000000000,
-          currency: "USD",
-          category: "Food",
-          date: "2027-03-02",
-          paymentMethod: "Cash",
-          location: "Hanoi",
-        },
-      ])
-    );
-  });
-
-  await page.goto("/");
-
-  await expect(
-    page.getByRole("link").filter({ hasText: "USD 2000000000.00" })
-  ).toHaveCount(1);
-  const stored = await storedExpenses(page);
-  expect(stored).toHaveLength(1);
-  expect(stored[0]).toMatchObject({ amount: 2000000000, currency: "USD" });
-});
-
 // Fills either expense form with the "Filled" values and an amount of 30 SGD.
 async function fillThirty(page: Page): Promise<void> {
   await page.getByLabel("Amount", { exact: true }).fill("30");
@@ -368,22 +272,6 @@ async function clickTwiceAtOnce(page: Page): Promise<void> {
       button.click();
     });
 }
-
-test("E2E-11: tapping Save expense twice on the solo form records one expense", async ({
-  page,
-}) => {
-  await seedSoloTrip(page);
-  await openForm(page, "/expenses/new");
-  await fillThirty(page);
-
-  await clickTwiceAtOnce(page);
-
-  await expect(page).toHaveURL("/");
-  await expect(
-    page.getByRole("link").filter({ hasText: "SGD 30.00" })
-  ).not.toHaveCount(0);
-  expect(await storedExpenses(page)).toHaveLength(1);
-});
 
 test("E2E-12: tapping Save expense twice on the shared form records one expense", async ({
   page,
@@ -455,46 +343,4 @@ test("E2E-12: tapping Save expense twice on the shared form records one expense"
   expect(await balances.json()).toMatchObject({
     balances: { lines: [{ toName: "Ana", amount: 15 }] },
   });
-});
-
-test("E2E-13: the solo form saves again after the device could not store the expense", async ({
-  page,
-}) => {
-  await seedSoloTrip(page);
-  await openForm(page, "/expenses/new");
-  await fillThirty(page);
-
-  // Writing the expenses key throws until the flag is cleared.
-  await page.evaluate(() => {
-    const realSetItem = Storage.prototype.setItem;
-    document.documentElement.dataset.failExpenseWrites = "1";
-    Storage.prototype.setItem = function (key: string, value: string) {
-      if (
-        key === "travel-expense:expenses" &&
-        document.documentElement.dataset.failExpenseWrites === "1"
-      ) {
-        throw new DOMException("Quota exceeded", "QuotaExceededError");
-      }
-      realSetItem.call(this, key, value);
-    };
-  });
-
-  await page.getByRole("button", { name: "Save expense" }).click();
-
-  await expect(page.locator("form").getByRole("alert")).toHaveText([
-    "Your data could not be saved. Local storage may be full or unavailable.",
-  ]);
-  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("30");
-  expect(await storedExpenses(page)).toEqual([]);
-
-  await page.evaluate(() => {
-    delete document.documentElement.dataset.failExpenseWrites;
-  });
-  await clickTwiceAtOnce(page);
-
-  await expect(page).toHaveURL("/");
-  await expect(
-    page.getByRole("link").filter({ hasText: "SGD 30.00" })
-  ).not.toHaveCount(0);
-  expect(await storedExpenses(page)).toHaveLength(1);
 });

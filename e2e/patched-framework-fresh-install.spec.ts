@@ -187,7 +187,7 @@ test("E2E-05: a blank address is refused, and an address from .env.local is used
   }
 });
 
-test("E2E-02: the app builds and runs on the patched release with no database address", async ({ page }) => {
+test("E2E-02: the patched release builds with no database address and offers a saved old trip", async ({ page }) => {
   const copy = await installed();
   expect(existsSync(path.join(copy, ".env.local"))).toBe(false);
 
@@ -205,7 +205,7 @@ test("E2E-02: the app builds and runs on the patched release with no database ad
     await page.goto(`${app.url}/`);
 
     await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
-    await expect(page.getByText("Trip to Japan (2026-01-01 to 2026-01-10, 10 days)")).toBeVisible();
+    await expect(page.getByText("Japan, 2026-01-01 to 2026-01-10")).toBeVisible();
     expect(await reportedRelease(page)).toBe(RELEASE);
   } finally {
     await app.stop();
@@ -282,7 +282,7 @@ async function savedBrowserData(request: APIRequestContext) {
   };
 }
 
-test("E2E-06: a traveller's saved data still loads after the upgrade", async ({ page, request }) => {
+test("E2E-06: after the upgrade saved data is offered as an old trip, a membership opens and nothing changes", async ({ page, request }) => {
   const saved = await savedBrowserData(request);
   // Seeded once only: later page loads must read what the app left in storage.
   await page.addInitScript((data) => {
@@ -291,30 +291,18 @@ test("E2E-06: a traveller's saved data still loads after the upgrade", async ({ 
     window.sessionStorage.setItem("seeded", "yes");
   }, saved);
 
-  const expectHome = async () => {
-    await expect(page.getByText("JPY 2700.00", { exact: true })).toBeVisible();
-    await expect(page.getByText("Budget: JPY 100000.00")).toBeVisible();
-    await expect(page.getByText("Remaining: JPY 97300.00")).toBeVisible();
-    await expect(page.getByRole("listitem").filter({ hasText: "2026-01-02 · Food" })).toContainText("JPY 1200.00");
-    await expect(page.getByRole("listitem").filter({ hasText: "2026-01-03 · Souvenirs" })).toContainText("USD 10.00");
-  };
-
   await page.goto("/");
-  await expectHome();
+  await expect(page.getByRole("heading", { name: "Old trip", exact: true })).toBeVisible();
+  await expect(page.getByText("Japan, 2026-01-01 to 2026-01-10")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download CSV" })).toBeVisible();
 
-  await page.goto("/categories");
-  await expect(page.getByRole("listitem").filter({ hasText: "Souvenirs" })).toBeVisible();
-
-  await page.goto("/settings");
-  await expect(page.getByLabel("Rate (1 USD = ? JPY)")).toHaveValue("150");
-
-  await page.goto("/");
-  await expectHome();
-  await page.getByRole("button", { name: "Switch trip" }).click();
-  await page.getByRole("link", { name: "Italy — Joined" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Italy — Joined" }).click();
   await expect(page.getByRole("heading", { name: "Italy", exact: true })).toBeVisible();
   await expect(page.getByText("Joined as Sam.")).toBeVisible();
 
+  for (const [key, value] of Object.entries(saved)) {
+    expect(await page.evaluate((name) => window.localStorage.getItem(name), key), key).toBe(JSON.stringify(value));
+  }
   expect(await reportedRelease(page)).toBe(RELEASE);
 });
 

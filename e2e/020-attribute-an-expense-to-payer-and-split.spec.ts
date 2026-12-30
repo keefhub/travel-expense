@@ -568,18 +568,6 @@ test.describe("feature 020 — attribute an expense to payer and split", () => {
     await expect(rows.first()).toContainText(/(?<![\d.])30$/);
   });
 
-  test("a solo trip's expense form has no payer or split fields", async ({ page }) => {
-    // A solo trip with no share link at all: the local 005 form, not the shared one.
-    await seedStorage(page, { trip: { ...TRIP } });
-    await page.goto("/expenses/new");
-
-    await expect(page.getByRole("button", { name: "Save expense" })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(page.getByLabel("Payer")).toHaveCount(0);
-    await expect(page.getByText("Split among")).toHaveCount(0);
-  });
-
   test("saving fails with a friendly error when the server is unreachable", async ({
     page,
     request,

@@ -244,6 +244,7 @@ const STORAGE_KEYS = {
   trip: "travel-expense:trip",
   sharedTripLink: "travel-expense:shared-trip-link",
   joinedTrips: "travel-expense:joined-trips",
+  createdTrips: "travel-expense:created-trips",
 } as const;
 
 const OWN_TRIP = {
@@ -267,6 +268,19 @@ interface StoredJoinedTrip {
   participantToken: string;
   participantName: string;
   trip: typeof TRIP;
+}
+
+// A second trip on this device, one it created itself, which "/" opens.
+async function otherCreatedTrip(request: APIRequestContext) {
+  const response = await request.post("/api/trips", { data: OWN_TRIP });
+  if (response.status() !== 201) throw new Error("the second trip was not created");
+  const trip = (await response.json()) as SharedTrip;
+  return {
+    tripId: trip.id,
+    shareToken: trip.shareToken,
+    creatorToken: trip.creatorToken,
+    trip: { id: trip.id, ...OWN_TRIP },
+  };
 }
 
 // Written once: a reload or a later navigation keeps what the app has stored.
@@ -337,7 +351,7 @@ test("E2E-06: a member keeps the trip and every screen after the creator makes a
 }) => {
   const { trip, alex, entry } = await alexTrip(request);
   await seedOnce(page, {
-    [STORAGE_KEYS.trip]: OWN_TRIP,
+    [STORAGE_KEYS.createdTrips]: [await otherCreatedTrip(request)],
     [STORAGE_KEYS.joinedTrips]: [
       { ...entry, trip: { ...TRIP, destinationCountry: "Korea" } },
     ],
@@ -384,7 +398,7 @@ test("E2E-07: a member who opens the new link is not added a second time", async
 }) => {
   const { trip, entry } = await alexTrip(request);
   await seedOnce(page, {
-    [STORAGE_KEYS.trip]: OWN_TRIP,
+    [STORAGE_KEYS.createdTrips]: [await otherCreatedTrip(request)],
     [STORAGE_KEYS.joinedTrips]: [entry],
   });
   const shareToken = await newLink(request, trip);
@@ -434,7 +448,7 @@ test("E2E-09: a trip is kept when the server fails, and Retry loads it", async (
 }) => {
   const { entry } = await alexTrip(request);
   await seedOnce(page, {
-    [STORAGE_KEYS.trip]: OWN_TRIP,
+    [STORAGE_KEYS.createdTrips]: [await otherCreatedTrip(request)],
     [STORAGE_KEYS.joinedTrips]: [entry],
   });
   let failing = true;
@@ -690,26 +704,6 @@ async function seedCreator(page: Page, trip: SharedTrip, shareToken: string) {
   });
   return link;
 }
-
-test("E2E-17: the creator who opens their own link goes home and joins nothing", async ({
-  page,
-  request,
-}) => {
-  const trip = await createTrip(request);
-  await seedCreator(page, trip, trip.shareToken);
-  const joinRequests: string[] = [];
-  page.on("request", (sent) => {
-    if (sent.url().includes("/api/join/")) joinRequests.push(sent.url());
-  });
-
-  await page.goto(`/join/${trip.shareToken}`);
-
-  await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
-  await expect(page.getByLabel("Your name")).toHaveCount(0);
-  expect(joinRequests).toEqual([]);
-  expect(await participantNames(request, trip)).toEqual([]);
-});
 
 test("E2E-18 [guard]: the creator's older link is invalid and adds nobody", async ({
   page,

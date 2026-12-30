@@ -1,10 +1,11 @@
 // Old solo data on a device: offered for download and confirmed erasing.
 import { readFile } from "node:fs/promises";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
   STORAGE_KEYS,
   button,
   createTrip,
+  createdEntry,
   join,
   joinedEntry,
   linkOf,
@@ -339,7 +340,7 @@ test("E2E-10: a trip erased in another tab leaves this tab without a card or a f
   expect(errors).toEqual([]);
 });
 
-test("E2E-25: erasing the old trip keeps the access to shared trips", async ({ page, request }) => {
+test("E2E-25 [guard]: erasing the old trip keeps the access to shared trips", async ({ page, request }) => {
   const linked = await createTrip(request);
   const korea = {
     destinationCountry: "South Korea",
@@ -368,4 +369,323 @@ test("E2E-25: erasing the old trip keeps the access to shared trips", async ({ p
       [STORAGE_KEYS.sharedTripLink, STORAGE_KEYS.joinedTrips]
     )
   ).toEqual([JSON.stringify(sharedTripLink), JSON.stringify(joinedTrips)]);
+});
+
+// J, the joined trip of the rows below, and C, the created one.
+const KOREA = {
+  destinationCountry: "South Korea",
+  currency: "KRW",
+  startDate: "2026-10-01",
+  endDate: "2026-10-10",
+};
+
+const THAILAND = {
+  destinationCountry: "Thailand",
+  currency: "THB",
+  startDate: "2026-11-01",
+  endDate: "2026-11-05",
+};
+
+async function joinedKorea(request: APIRequestContext) {
+  const trip = await createTrip(request, KOREA);
+  const sam = await join(request, trip, "Sam");
+  return { trip, entry: joinedEntry(trip, sam, "Sam", KOREA) };
+}
+
+const barLink = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true });
+
+const link = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
+
+const tripLink = (page: Page, name: string) =>
+  page.getByRole("main").getByRole("link", { name });
+
+const setupTitle = (page: Page) =>
+  page.getByRole("heading", { name: "Set up your trip", exact: true });
+
+const tripHeading = (page: Page, name: string) =>
+  page.getByRole("heading", { name, exact: true });
+
+const atPath = (page: Page, path: string) =>
+  expect.poll(() => new URL(page.url()).pathname).toBe(path);
+
+/** `/` while an old trip exists: one h1 "Home" and the card. */
+async function expectHomeWithCard(page: Page) {
+  await atPath(page, "/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(["Home"]);
+  await expect(cardHeading(page)).toBeVisible();
+}
+
+/** Writes a raw value once per tab, before the first render. */
+async function seedRaw(page: Page, key: string, raw: string) {
+  await page.addInitScript(
+    ([storageKey, value]) => {
+      if (window.sessionStorage.getItem(`e2e:raw:${storageKey}`) !== null) return;
+      window.sessionStorage.setItem(`e2e:raw:${storageKey}`, "1");
+      window.localStorage.setItem(storageKey, value);
+    },
+    [key, raw] as const
+  );
+}
+
+test("E2E-20: / offers the old trip for download above the setup form", async ({ page }) => {
+  await seedDevice(page, O);
+  await page.goto("/");
+
+  await expectHomeWithCard(page);
+  await expect(page.getByText(TRIP_LINE)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Set up your trip" })).toBeVisible();
+  expect(await download(page)).toEqual({ name: "expenses.csv", text: FILE });
+  expect(await soloStrings(page)).toEqual(stringsOf(O));
+});
+
+test("E2E-21: / with an old trip and a joined trip stays put and links no solo screen", async ({
+  page,
+  request,
+}) => {
+  const korea = await joinedKorea(request);
+  await seedDevice(page, { ...O, joinedTrips: [korea.entry] });
+  await page.goto("/");
+
+  await expectHomeWithCard(page);
+  await expect(tripLink(page, "South Korea — Joined")).toBeVisible();
+  await expect(link(page, "New trip")).toHaveAttribute("href", "/trip/new");
+  await expect(barLink(page, "Add Expense")).toHaveAttribute(
+    "href",
+    `/trips/${korea.trip.shareToken}/expenses/new`
+  );
+  await expect(
+    page.locator('a[href="/trip/edit"], a[href="/categories"], a[href^="/expenses/"]')
+  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Edit trip" })).toHaveCount(0);
+  await expect(barLink(page, "Categories")).toHaveCount(0);
+  await expect(setupTitle(page)).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "Primary" }).locator('[aria-current="page"]')
+  ).toHaveText(["Home"]);
+  await atPath(page, "/");
+});
+
+test("E2E-22: an empty device is offered only a shared trip", async ({ page }) => {
+  await page.goto("/");
+  await expect(setupTitle(page)).toBeVisible();
+  await expect(cardHeading(page)).toHaveCount(0);
+  await expect(barLink(page, "Categories")).toHaveCount(0);
+  await expect(barLink(page, "Add Expense")).toHaveAttribute("href", "/");
+
+  await page.goto("/settings");
+  await expect(page.getByRole("main").getByLabel("Theme")).toBeVisible();
+  await expect(cardHeading(page)).toHaveCount(0);
+  await expect(button(page, "Reset app data")).toHaveCount(0);
+  await expect(page.getByText("Export expenses")).toHaveCount(0);
+});
+
+test("E2E-23: Settings on a device with a created trip holds only the theme", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, THAILAND);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, THAILAND)] });
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(tripHeading(page, "Thailand")).toBeVisible();
+  await barLink(page, "Settings").click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main.getByLabel("Theme")).toBeVisible();
+  await expect(button(page, "Reset app data")).toHaveCount(0);
+  for (const text of [/Invite friends/i, /Trip currency/i, /Exchange rate/i]) {
+    await expect(main.getByText(text)).toHaveCount(0);
+  }
+});
+
+test("E2E-24: erasing on / leaves only the setup form", async ({ page }) => {
+  await seedDevice(page, O);
+  await page.goto("/");
+  await expectHomeWithCard(page);
+  await openDialog(page);
+  await confirmErase(page);
+  await expectCardGone(page);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(["Set up your trip"]);
+  await expect(cardHeading(page)).toHaveCount(0);
+});
+
+test("E2E-26: after erasing on / the shared trips open and the old link keeps its creator", async ({
+  page,
+  request,
+}) => {
+  const linked = await createTrip(request);
+  await join(request, linked, "Mei");
+  const korea = await joinedKorea(request);
+  await seedDevice(page, { ...O, sharedTripLink: linkOf(linked), joinedTrips: [korea.entry] });
+  await page.goto("/");
+  await expectHomeWithCard(page);
+  await openDialog(page);
+  await confirmErase(page);
+
+  await atPath(page, `/trips/${linked.shareToken}`);
+  await expect(tripHeading(page, "Japan")).toBeVisible();
+
+  const open = async (name: string) => {
+    await button(page, "Switch trip").click();
+    const rows = page.getByRole("dialog").getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: "Shared trip — Created" })).toHaveCount(1);
+    await expect(rows.filter({ hasText: "South Korea — Joined" })).toHaveCount(1);
+    await page.getByRole("dialog").getByRole("link", { name }).click();
+  };
+
+  await open("South Korea — Joined");
+  await atPath(page, `/trips/${korea.trip.shareToken}`);
+  await expect(page.getByText("Joined as Sam.")).toBeVisible();
+
+  await open("Shared trip — Created");
+  await atPath(page, `/trips/${linked.shareToken}`);
+  await page.getByRole("link", { name: "Manage participants" }).click();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Mei" }).getByRole("button", { name: "Remove" })
+  ).toBeVisible();
+});
+
+test("E2E-27: the old link is listed as Shared trip and its join address opens it", async ({
+  page,
+  request,
+}) => {
+  const linked = await createTrip(request);
+  const thailand = await createTrip(request, THAILAND);
+  await seedDevice(page, {
+    ...O,
+    sharedTripLink: linkOf(linked),
+    createdTrips: [createdEntry(thailand, THAILAND)],
+  });
+  await page.goto("/");
+  await expectHomeWithCard(page);
+
+  await button(page, "Switch trip").click();
+  const rows = page.getByRole("dialog").getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "Shared trip — Created" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "Thailand — Created" })).toHaveCount(1);
+  await expect(page.getByRole("dialog").getByText("Own trip")).toHaveCount(0);
+
+  await page.goto(`/join/${linked.shareToken}`);
+  await atPath(page, `/trips/${linked.shareToken}`);
+  await expect(tripHeading(page, "Japan")).toBeVisible();
+});
+
+test("E2E-28: an unreadable old trip does not block a joined trip", async ({ page, request }) => {
+  const korea = await joinedKorea(request);
+  await seedDevice(page, { trip: {}, joinedTrips: [korea.entry] });
+  await seedRaw(page, STORAGE_KEYS.expenses, "{bad");
+  await page.goto("/");
+
+  await expect(page.getByText(UNREADABLE)).toBeVisible();
+  await expect(button(page, "Erase old trip")).toHaveCount(0);
+  await tripLink(page, "South Korea — Joined").click();
+
+  await atPath(page, `/trips/${korea.trip.shareToken}`);
+  await expect(page.getByText("Joined as Sam.")).toBeVisible();
+  expect(
+    await page.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEYS.expenses)
+  ).toBe("{bad");
+});
+
+test("E2E-29: Home leads to the old trip except while a shared trip is on screen", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, THAILAND);
+  await seedDevice(page, { ...O, createdTrips: [createdEntry(trip, THAILAND)] });
+  await page.goto("/settings");
+  await expect(cardHeading(page)).toBeVisible();
+  await barLink(page, "Home").click();
+  await expectHomeWithCard(page);
+
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(tripHeading(page, "Thailand")).toBeVisible();
+  await expect(barLink(page, "Home")).toHaveAttribute("href", `/trips/${trip.shareToken}`);
+  await barLink(page, "Settings").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await barLink(page, "Home").click();
+  await expectHomeWithCard(page);
+});
+
+for (const [id, address] of [
+  ["E2E-30", "/expenses/new"],
+  ["E2E-31", "/expenses/e1"],
+  ["E2E-32", "/categories"],
+  ["E2E-33", "/trip/edit"],
+]) {
+  test(`${id}: the old address ${address} leads to the old trip card`, async ({
+    page,
+    request,
+  }) => {
+    const korea = await joinedKorea(request);
+    await seedDevice(page, { ...O, joinedTrips: [korea.entry] });
+    await page.goto(address);
+
+    await atPath(page, "/");
+    await expect(cardHeading(page)).toBeVisible();
+    await expect(button(page, "Download CSV")).toBeVisible();
+  });
+}
+
+test("E2E-34: the old new-expense address opens the held trip, not its form", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, THAILAND);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, THAILAND)] });
+  await page.goto("/expenses/new");
+
+  await expect(tripHeading(page, "Thailand")).toBeVisible();
+  await atPath(page, `/trips/${trip.shareToken}`);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveCount(0);
+});
+
+test("E2E-35 [guard]: a browser that refuses reads is offered setup and no old trip", async ({
+  page,
+}) => {
+  await seedDevice(page, O);
+  await page.addInitScript(() => {
+    Storage.prototype.getItem = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+  });
+  await page.goto("/");
+
+  await expect(setupTitle(page)).toBeVisible();
+  await expect(cardHeading(page)).toHaveCount(0);
+});
+
+test("E2E-36: the old app's data is offered on / and Settings and left unchanged", async ({
+  page,
+  request,
+}) => {
+  const linked = await createTrip(request);
+  const korea = await joinedKorea(request);
+  const data = { ...O, sharedTripLink: linkOf(linked), joinedTrips: [korea.entry] };
+  await seedDevice(page, data);
+  const keys = Object.keys(data) as (keyof typeof data)[];
+  const strings = () =>
+    page.evaluate(
+      (names) => names.map((name) => window.localStorage.getItem(name)),
+      keys.map((key) => STORAGE_KEYS[key])
+    );
+  const seeded = keys.map((key) => JSON.stringify(data[key]));
+
+  await page.goto("/");
+  await expectHomeWithCard(page);
+  await expect(button(page, "Download CSV")).toBeVisible();
+
+  await page.goto("/settings");
+  await expect(cardHeading(page)).toBeVisible();
+  await expect(button(page, "Download CSV")).toBeVisible();
+
+  await button(page, "Switch trip").click();
+  await page.getByRole("dialog").getByRole("link", { name: "South Korea — Joined" }).click();
+  await expect(page.getByText("Joined as Sam.")).toBeVisible();
+  expect(await strings()).toEqual(seeded);
 });

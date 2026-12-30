@@ -1,11 +1,10 @@
 import type {
-  Trip,
   SharedTripLink,
   CreatedTrip,
   JoinedTrip,
 } from "@/lib/types";
 
-export type TripRole = "own" | "created" | "joined";
+export type TripRole = "created" | "joined";
 
 export interface SwitcherEntry {
   role: TripRole;
@@ -30,25 +29,16 @@ function sharedEntry(
   };
 }
 
-// The solo trip (or the old link without one) first, then created and joined
-// trips in the order storage holds them. Never sorted.
+// The old link first, then created and joined trips in the order storage holds
+// them. Never sorted.
 export function getSwitcherEntries(
-  trip: Trip | null,
   sharedLink: SharedTripLink | null,
   created: CreatedTrip[],
   joined: JoinedTrip[],
 ): SwitcherEntry[] {
   const entries: SwitcherEntry[] = [];
 
-  if (trip !== null) {
-    entries.push({
-      role: sharedLink !== null ? "created" : "own",
-      label: trip.destinationCountry,
-      href: "/",
-      shareToken: sharedLink?.shareToken,
-      dates: { startDate: trip.startDate, endDate: trip.endDate },
-    });
-  } else if (sharedLink !== null) {
+  if (sharedLink !== null) {
     // The old link stores no destination.
     entries.push({
       role: "created",
