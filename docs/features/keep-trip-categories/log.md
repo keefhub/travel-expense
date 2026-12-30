@@ -49,6 +49,17 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T08:18:22.159Z | dispatch | 5 | risk-review | 2 | pass | claude-sonnet-5-6 | 14/11550/386726/99681 | 79.8s |
 | 2026-12-30T08:18:22.352Z | commit | 5 | - | 2 | committed | - | - | - |
 | 2026-12-30T08:31:52.278Z | completion | 5 | - | - | e2e-pass | - | - | - |
+| 2026-12-30T08:33:44.778Z | dispatch | - | feature-review | 1 | fail | claude-sonnet-5-6 | 10/16674/350441/179282 | 111.4s |
+| 2026-12-30T08:33:44.780Z | completion | 5 | - | - | review-fix | - | - | - |
+| 2026-12-30T08:42:49.543Z | dispatch | 5 | fix | 3 | done | claude-sonnet-5-6 | 16/10371/461402/64324 | 543.9s |
+| 2026-12-30T08:47:17.906Z | gate | 5 | - | - | fail | - | - | - |
+| 2026-12-30T08:47:17.907Z | stop | - | - | - | completion-fix-failed | - | - | - |
+| 2026-12-30T08:48:33.555Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 22/4696/660765/80549 | 39.0s |
+| 2026-12-30T08:54:55.481Z | dispatch | 5 | fix | 4 | done | claude-sonnet-5-6 | 16/6767/395278/52735 | 372.4s |
+| 2026-12-30T08:59:21.408Z | gate | 5 | - | - | pass | - | - | - |
+| 2026-12-30T09:00:17.992Z | dispatch | 5 | risk-review | 4 | pass | claude-sonnet-5-6 | 14/8024/330402/90174 | 55.9s |
+| 2026-12-30T09:00:18.179Z | commit | 5 | - | 4 | committed | - | - | - |
+| 2026-12-30T09:12:31.864Z | completion | 5 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -58,7 +69,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2 | 1 | committed |
 | 3 | 1 | committed |
 | 4 | 2 | committed |
-| 5 | 2 | committed |
+| 5 | 4 | committed |
+
+Stops: completion-fix-failed
 
 ## Decisions and deviations
 
@@ -105,12 +118,24 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 - Decision (implement a1): [auto] REFERENCE.md also documents the route, modules, table, screen and hook built in the earlier steps of this feature, as the step's amendment note asks.
 - Decision (fix a2): [auto] E2E-25 sends Ben's patch from a `page.route` handler on the expense's GET, once only, and lets every other method through unchanged.
 - Deviation (fix a2): The way E2E-25 runs changed: Ben's location patch, with its status-200 assertion, moved from after the first refusal into a route handler that runs before the editor's re-read is answered. The test title and the expected values are unchanged.
+- Decision (fix a3): [auto] The PATCH route replaces a sent category that has the same key as the stored one with the stored spelling, before the check for an already stored request.
+- Decision (fix a3): [auto] After a stored save, the screen re-reads the trip if an expense-category-changed refusal had started a re-read, even if that read may already have answered.
+- Decision (fix a3): [auto] The shared Escape hook is useBlockEscape, exported from components/Dialog.tsx, so no new file was added.
+- Decision (fix a3): [auto] CategoryManager's state moved into useCategoryEditing, with RenameRow, CategoryRow and AddCategory in the same file; the pending state stays shared so the other buttons are still disabled.
+- Deviation (fix a3): The fix changes files outside Step 5's list: the expense PATCH route, Dialog, ConfirmDialog, AddCategoryModal and CategoryManager, because the findings are in them.
+- Deviation (fix a3): I added one test to e2e/keep-trip-categories.spec.ts for a capitals-only rename during an open edit, as the first finding asked; no existing test changed.
+- Deviation (fix a3): No test reproduces the second finding (the stale category list after a save), and the new test was not run against the old code.
+- Decision (fix a4): [auto] The useBlockEscape hook is exported from components/Dialog.tsx rather than placed in a new file under hooks/.
+- Decision (fix a4): [auto] CategoryManager's state is split into useRenaming and useDeleting, composed by useCategoryEditing, and its list and delete window are now the CategoryList and DeleteCategoryDialog components.
+- Decision (fix a4): [auto] The handling of a refused save moved out of useExpenseSave into useRefusedSave, with no change in behaviour, to keep both near the size limit.
+- Deviation (fix a4): The patch alone left useCategoryEditing, CategoryManager and useExpenseSave well over 60 lines, so I split them further than the patch did.
+- Deviation (fix a4): The patch adds one test to e2e/keep-trip-categories.spec.ts for a capitals-only rename during an open edit; no existing test was changed.
 
 ## Totals
 
-- Events: 43
-- Wall time: 6h 39m 54s (first to last event)
+- Events: 54
+- Wall time: 7h 20m 34s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 404 | 303086 | 13755410 | 1932468 |
+| claude-sonnet-5-6 | 482 | 349618 | 15953698 | 2399532 |
