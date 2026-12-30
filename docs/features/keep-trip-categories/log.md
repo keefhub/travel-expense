@@ -60,6 +60,13 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T09:00:17.992Z | dispatch | 5 | risk-review | 4 | pass | claude-sonnet-5-6 | 14/8024/330402/90174 | 55.9s |
 | 2026-12-30T09:00:18.179Z | commit | 5 | - | 4 | committed | - | - | - |
 | 2026-12-30T09:12:31.864Z | completion | 5 | - | - | e2e-pass | - | - | - |
+| 2026-12-30T09:14:49.020Z | dispatch | - | feature-review | 2 | fail | claude-sonnet-5-6 | 20/19615/1126398/177762 | 136.0s |
+| 2026-12-30T09:14:49.023Z | stop | - | - | - | feature-review-failed | - | - | - |
+| 2026-12-30T09:20:36.465Z | dispatch | 5 | fix | 5 | done | claude-sonnet-5-6 | 14/8451/345806/53412 | 330.8s |
+| 2026-12-30T09:25:07.659Z | gate | 5 | - | - | pass | - | - | - |
+| 2026-12-30T09:25:39.352Z | dispatch | 5 | risk-review | 5 | pass | claude-sonnet-5-6 | 10/4375/146245/63203 | 31.0s |
+| 2026-12-30T09:25:39.534Z | commit | 5 | - | 5 | committed | - | - | - |
+| 2026-12-30T09:38:45.251Z | completion | 5 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -69,9 +76,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2 | 1 | committed |
 | 3 | 1 | committed |
 | 4 | 2 | committed |
-| 5 | 4 | committed |
+| 5 | 5 | committed |
 
-Stops: completion-fix-failed
+Stops: completion-fix-failed, feature-review-failed
 
 ## Decisions and deviations
 
@@ -130,12 +137,16 @@ Stops: completion-fix-failed
 - Decision (fix a4): [auto] The handling of a refused save moved out of useExpenseSave into useRefusedSave, with no change in behaviour, to keep both near the size limit.
 - Deviation (fix a4): The patch alone left useCategoryEditing, CategoryManager and useExpenseSave well over 60 lines, so I split them further than the patch did.
 - Deviation (fix a4): The patch adds one test to e2e/keep-trip-categories.spec.ts for a capitals-only rename during an open edit; no existing test was changed.
+- Decision (fix a5): [auto] In SharedExpenseEditor.tsx the draft derivation moved to offeredDraft, checking and saving to useDraftSave, and the attribution fields to an EditorAttribution component.
+- Decision (fix a5): [auto] In SharedExpenseForm.tsx the save and its refusal handling moved to useRecordSave.
+- Decision (fix a5): [auto] PATCH now uses keepSpelling and writeEdit, with the checks in the same order as before.
+- Decision (fix a5): [auto] In AddCategoryModal.tsx the name, error, pending and submit logic moved to useAddCategoryForm.
 
 ## Totals
 
-- Events: 54
-- Wall time: 7h 20m 34s (first to last event)
+- Events: 61
+- Wall time: 7h 46m 47s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 482 | 349618 | 15953698 | 2399532 |
+| claude-sonnet-5-6 | 526 | 382059 | 17572147 | 2693909 |
