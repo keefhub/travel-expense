@@ -1,5 +1,6 @@
 import type { Trip, SharedTripSummary } from "@/lib/types";
 import { getCurrencyForCountry, isSupportedCountry } from "@/lib/countries";
+import { COMMA_MESSAGE } from "@/lib/money";
 
 export interface TripFormValues {
   destinationCountry: string;
@@ -42,7 +43,9 @@ export function validateTripForm(values: TripFormValues): TripValidationResult {
   const trimmedBudget = values.budget.trim();
   if (trimmedBudget !== "") {
     const parsed = Number(trimmedBudget);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    if (trimmedBudget.includes(",")) {
+      errors.budget = COMMA_MESSAGE;
+    } else if (!Number.isFinite(parsed) || parsed <= 0) {
       errors.budget = "Enter a budget greater than 0.";
     }
   }

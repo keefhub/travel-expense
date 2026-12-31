@@ -723,3 +723,57 @@ test("loading, sharing and copying the invite ask nothing of another site", asyn
   expect(origins.length).toBeGreaterThan(0);
   expect(origins.filter((origin) => origin !== new URL(url).origin)).toEqual([]);
 });
+
+test("a copy overtaken by another read of the trip copies the link all the same", async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  const trip = await createTrip(request);
+  const url = joinUrl(baseURL, trip.shareToken);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openOwner(page, trip, url);
+  await page.evaluate(() => navigator.clipboard.writeText("nothing copied"));
+  const held = await holdInvite(page, trip);
+  // A refused delete makes the page read the trip, and with it the invite, again.
+  await page.route(`**/api/trips/${trip.id}`, (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 403, json: { error: "x", code: "owner-only" } })
+      : route.continue()
+  );
+
+  await button(page, "Copy link").click();
+  await expect.poll(() => held.sent.length).toBe(1);
+  await page.getByRole("button", { name: "Delete trip" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete trip" }).click();
+  await expect(page.getByRole("dialog").getByText("Only the trip owner can do this.")).toBeVisible();
+  // Closing the refused dialog reads the trip again.
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => held.sent.length).toBe(2);
+  held.release();
+
+  await expect(page.getByText("Link copied.", { exact: true })).toBeVisible();
+  expect(await clipboardText(page)).toBe(url);
+});
+
+test("an old address still opens its screen after a new link and a reload", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const trip = await createTrip(request);
+  await openOwner(page, trip, joinUrl(baseURL, trip.shareToken));
+  await button(page, "Generate new link").click();
+  await page.waitForURL(
+    ({ pathname }) => pathname.startsWith("/trips/") && pathname !== `/trips/${trip.shareToken}`
+  );
+
+  const oldAddress = `/trips/${trip.shareToken}/expenses/new`;
+  await page.goto(oldAddress);
+
+  await expect(page.getByRole("heading", { name: "Record an expense" })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(new URL(page.url()).pathname).toBe(oldAddress);
+});

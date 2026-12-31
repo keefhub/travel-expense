@@ -19,11 +19,16 @@ function sharedEntry(
   shareToken: string,
   trip: CreatedTrip["trip"]
 ): SwitcherEntry {
+  const href = `/trips/${shareToken}`;
+  // A damaged entry may have lost its trip and still hold the way in.
+  if (typeof trip?.destinationCountry !== "string") {
+    return { role, label: "Shared trip", href, shareToken };
+  }
   const { destinationCountry, startDate, endDate } = trip;
   return {
     role,
     label: destinationCountry,
-    href: `/trips/${shareToken}`,
+    href,
     shareToken,
     dates: { startDate, endDate },
   };

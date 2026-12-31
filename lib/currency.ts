@@ -1,3 +1,4 @@
+import { COMMA_MESSAGE } from "@/lib/money";
 import type { Expense } from "@/lib/types";
 
 export interface CurrencyTotal {
@@ -47,6 +48,10 @@ export function validateExchangeRateInput(
   const trimmed = rateInput.trim();
   if (trimmed === "") {
     return { error: "Enter an exchange rate." };
+  }
+
+  if (trimmed.includes(",")) {
+    return { error: COMMA_MESSAGE };
   }
 
   const parsed = Number(trimmed);

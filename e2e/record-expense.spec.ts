@@ -2,6 +2,7 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
   createTrip,
+  fillRecordForm,
   join,
   joinedEntry,
   seedDevice,
@@ -326,4 +327,65 @@ test("an expense sent again after a lost reply is recorded once", async ({ page,
   await save.click();
   await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible();
   expect(await storedCount()).toBe(1);
+});
+
+test("browser Back asks before discarding an unsaved expense", async ({ page, request }) => {
+  const path = await seedSharedTripAsAna(page, request);
+  const tripPath = path.replace("/expenses/new", "");
+  await page.goto(tripPath);
+  await page.getByRole("link", { name: "Add expense", exact: true }).click();
+  await page.getByLabel("Amount", { exact: true }).fill("12");
+  const messages: string[] = [];
+  let leave = false;
+  page.on("dialog", (dialog) => {
+    messages.push(dialog.message());
+    void (leave ? dialog.accept() : dialog.dismiss());
+  });
+
+  await page.evaluate(() => window.history.back());
+  await expect.poll(() => messages.length).toBe(1);
+  await expect(page).toHaveURL(path);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("12");
+
+  leave = true;
+  await page.evaluate(() => window.history.back());
+  await expect(page).toHaveURL(tripPath);
+  await expect(page.getByRole("link", { name: "Add expense", exact: true })).toBeVisible();
+  expect(messages).toEqual(Array(2).fill("Leaving this page will discard your unsaved expense. Continue?"));
+});
+
+test("browser Back after a saved expense asks nothing", async ({ page, request }) => {
+  const path = await seedSharedTripAsAna(page, request);
+  await page.goto(path.replace("/expenses/new", ""));
+  await page.getByRole("link", { name: "Add expense", exact: true }).click();
+  await fillRecordForm(page, "12");
+  const dialogs = watchDialogs(page);
+  await page.getByRole("button", { name: "Save expense" }).click();
+  await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  await page.goBack();
+
+  await expect(page.getByRole("heading", { name: "Record an expense" })).toBeVisible();
+  expect(dialogs).toEqual([]);
+});
+
+const COMMAS = "Do not use commas. Write the number like 1000 or 1.5.";
+
+test("a number with a comma is refused with the reason, never guessed at", async ({
+  page,
+  request,
+}) => {
+  await openForm(page, await seedSharedTripAsAna(page, request));
+  await fillRecordForm(page, "1,5");
+  await page.getByRole("button", { name: "Save expense" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: COMMAS })).toBeVisible();
+
+  await page.getByLabel("Amount", { exact: true }).fill("1000");
+  await page.getByRole("radio", { name: "Exact amount" }).check();
+  await page.getByRole("textbox", { name: /Ana/ }).fill("1,000");
+  await page.getByRole("button", { name: "Save expense" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: COMMAS })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Record an expense" })).toBeVisible();
 });

@@ -1,6 +1,48 @@
 import { useEffect, useRef } from "react";
+import { guardHistory } from "@/lib/historyGuard";
 
-// `links: false` leaves in-app links alone and warns only on refresh or close.
+const DISCARD_QUESTION =
+  "Leaving this page will discard your unsaved expense. Continue?";
+
+// Where this page stands in the tab's history; undefined where a browser does
+// not say.
+function historyIndex(): number | undefined {
+  // Not in TypeScript's DOM types yet.
+  const { navigation } = window as Window & {
+    navigation?: { currentEntry: { index: number } | null };
+  };
+  return navigation?.currentEntry?.index;
+}
+
+// Asks before Back or Forward leaves the page. What it stops, the router never
+// sees.
+function watchHistory(onDiscard: () => void): () => void {
+  const path = window.location.pathname;
+  const index = historyIndex();
+  // True while the step taken is being undone.
+  let isReturning = false;
+
+  return guardHistory((event) => {
+    if (isReturning) {
+      isReturning = false;
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (window.location.pathname === path) return;
+    if (window.confirm(DISCARD_QUESTION)) {
+      onDiscard();
+      return;
+    }
+    event.stopImmediatePropagation();
+    isReturning = true;
+    const now = historyIndex();
+    // Without the index, the step is taken to have been Back.
+    window.history.go(index === undefined || now === undefined ? 1 : index - now);
+  });
+}
+
+// `links: false` leaves moves within the app alone and warns only on refresh
+// or close.
 export default function useUnsavedChangesWarning(
   isDirty: boolean,
   { links = true }: { links?: boolean } = {}
@@ -45,9 +87,7 @@ export default function useUnsavedChangesWarning(
       event.preventDefault();
       event.stopImmediatePropagation();
 
-      const confirmed = window.confirm(
-        "Leaving this page will discard your unsaved expense. Continue?"
-      );
+      const confirmed = window.confirm(DISCARD_QUESTION);
       if (confirmed) {
         isDiscardingRef.current = true;
         window.location.assign(destination.href);
@@ -56,5 +96,13 @@ export default function useUnsavedChangesWarning(
 
     document.addEventListener("click", handleClick, true);
     return () => document.removeEventListener("click", handleClick, true);
+  }, [isDirty, links]);
+
+  useEffect(() => {
+    if (!isDirty || !links) return;
+    // An entry from before the app was loaded reloads the page: not asked twice.
+    return watchHistory(() => {
+      isDiscardingRef.current = true;
+    });
   }, [isDirty, links]);
 }

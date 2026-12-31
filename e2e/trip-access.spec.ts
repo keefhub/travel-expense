@@ -27,6 +27,9 @@ import {
   storedJoined,
   storedJson,
   type CreatedSharedTrip,
+  countCreates,
+  fillTripSetup,
+  stored,
 } from "./support/sharedTrips";
 
 const TRIP_GONE = { status: 404, body: { error: "Trip not found.", code: "trip-gone" } };
@@ -878,4 +881,44 @@ test("a member of a trip deleted while settling is told, and the device forgets 
 
   await expect(alertWith(page, GONE)).toHaveText(GONE);
   expect(await storedJoined(page)).toHaveLength(0);
+});
+
+test("damaged lists of trips do not crash the home page, and their text is left alone", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const creates = countCreates(page);
+  const damaged = { createdTrips: '{"not":"a list"', joinedTrips: '{"not":"a list"}' };
+  await page.addInitScript((entries) => {
+    for (const [key, value] of entries) window.localStorage.setItem(key, value);
+  }, [
+    [STORAGE_KEYS.createdTrips, damaged.createdTrips],
+    [STORAGE_KEYS.joinedTrips, damaged.joinedTrips],
+  ]);
+
+  await page.goto("/");
+  await fillTripSetup(page);
+  await page.getByRole("button", { name: "Start tracking" }).click();
+
+  // No trip is made that this device could not keep the token of.
+  await expect(page.getByRole("alert").filter({ hasText: "could not be saved" })).toBeVisible();
+  expect(creates).toEqual([]);
+  expect(await stored(page, "createdTrips")).toBe(damaged.createdTrips);
+  expect(await stored(page, "joinedTrips")).toBe(damaged.joinedTrips);
+  expect(trip.id).toBeTruthy();
+});
+
+test("a damaged entry is passed over and kept beside the good ones", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  const sam = await join(request, trip, "Sam");
+  const entry = joinedEntry(trip, sam, "Sam");
+  await seedDevice(page, { joinedTrips: [null, { tripId: 1 }, entry], createdTrips: [null] });
+
+  await page.goto("/");
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}`, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Japan" })).toBeVisible({ timeout: 30_000 });
+  expect(await storedJson(page, "joinedTrips")).toEqual([null, { tripId: 1 }, entry]);
+  expect(await storedJson(page, "createdTrips")).toEqual([null]);
 });

@@ -91,8 +91,8 @@ export async function replaceInvite(
 const COPY_FAILED_MESSAGE =
   "Could not copy the link. Copy it manually instead.";
 
-// Null once copied, or when the pending token turns out null; else the sentence
-// to show. Nothing is awaited before the clipboard call: some phone browsers
+// Null once copied; else the sentence to show, also when the pending token turns
+// out null and there is nothing to copy. Nothing is awaited before the clipboard call: some phone browsers
 // refuse a copy made after a network wait.
 export async function copyInviteLink(
   shareToken: string | Promise<string | null>
@@ -101,7 +101,7 @@ export async function copyInviteLink(
   try {
     if (typeof ClipboardItem === "undefined") {
       const token = await pending;
-      if (token === null) return null;
+      if (token === null) return COPY_FAILED_MESSAGE;
       await navigator.clipboard.writeText(buildShareUrl(token));
     } else {
       const text = pending.then((token) => {
@@ -116,7 +116,7 @@ export async function copyInviteLink(
     }
     return null;
   } catch {
-    return (await pending) === null ? null : COPY_FAILED_MESSAGE;
+    return COPY_FAILED_MESSAGE;
   }
 }
 

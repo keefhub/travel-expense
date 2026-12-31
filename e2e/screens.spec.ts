@@ -186,3 +186,29 @@ test("an unknown address says so and leads home", async ({ page }) => {
   await page.getByRole("link", { name: "Back to home" }).click();
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
 });
+
+test("large amounts stay whole on a 320px phone", async ({ page, request }) => {
+  test.slow();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await openRecordForm(page, request);
+  const amount = page.getByLabel("Amount", { exact: true });
+  await amount.fill("999999999");
+  expect(await amount.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+  await page.getByLabel("Category").selectOption("Food");
+  await page.getByLabel("Date").fill("2026-03-02");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Kyoto");
+  await page.getByRole("button", { name: "Save expense" }).click();
+  await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible({
+    timeout: 30_000,
+  });
+  // By address: on a phone this narrow the dev server's own badge covers the bar.
+  await page.goto(new URL(page.url()).pathname.replace(/\/expenses\/.*/, ""));
+
+  const total = page.getByRole("listitem").filter({ hasText: "100%" }).getByText(/999999999/);
+  await expect(total).toBeVisible({ timeout: 30_000 });
+  // One line high: the number is not broken in two.
+  expect((await total.boundingBox())!.height).toBeLessThan(30);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});

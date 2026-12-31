@@ -6,6 +6,7 @@ import type {
   TripUnsettled,
 } from "@/lib/types";
 import {
+  COMMA_MESSAGE,
   amountProblem,
   apportion,
   formatMoney,
@@ -394,6 +395,8 @@ export function validateSettlementAmount(
 ): SettlementAmountValidation {
   const trimmed = amountInput.trim();
   const amount = Number(trimmed);
+
+  if (trimmed.includes(",")) return { valid: false, error: COMMA_MESSAGE };
 
   if (trimmed === "" || !Number.isFinite(amount) || amount <= 0) {
     return { valid: false, error: "Enter a valid amount greater than zero." };

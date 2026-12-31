@@ -84,14 +84,18 @@ export async function addCategory(
   name: string,
   retryKey: string
 ): Promise<CategoryWrite> {
-  // Sent again: it was applied the first time.
+  const trimmed = name.trim();
+  const key = categoryKey(name);
+
+  // Sent again: it was applied the first time. Done only if the name is still
+  // listed: someone may have deleted or renamed it since.
   const applied = await tx.tripCategory.findFirst({
     where: { tripId, addKey: retryKey },
   });
-  if (applied !== null) return DONE;
+  if (applied !== null) {
+    return !applied.removed && applied.key === key ? DONE : CHANGED;
+  }
 
-  const trimmed = name.trim();
-  const key = categoryKey(name);
   if (isDefaultCategoryName(trimmed)) return EXISTS;
 
   const row = await findRow(tx, tripId, key);

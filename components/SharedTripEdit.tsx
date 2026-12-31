@@ -53,7 +53,7 @@ function refusedSave(
     return { ...closed, error: null };
   }
   if (failure.kind === "trip-currency-fixed") {
-    return { ...closed, error: failure.message };
+    return { ...closed, error: failure.message, keepCurrency: true };
   }
   return {
     status: "refused",

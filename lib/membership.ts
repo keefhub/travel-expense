@@ -2,7 +2,9 @@
 // that forgets a trip.
 import {
   getJoinedTrips,
+  getReplacedLinks,
   saveJoinedTrips,
+  saveReplacedLink,
   type SaveResult,
 } from "@/lib/storage";
 import {
@@ -42,17 +44,25 @@ export type TripViewer =
       joined: JoinedTrip;
     };
 
-// The links replaced on this device since the page was loaded, so that a screen
-// still at an old address keeps working.
+// The links replaced on this device, so that a screen still at an old address
+// keeps working, also after a reload. Held in memory too, should storage fail.
 const replacedLinks = new Map<string, string>();
 
 export function noteReplacedLink(oldToken: string, newToken: string): void {
   replacedLinks.set(oldToken, newToken);
+  saveReplacedLink(oldToken, newToken);
 }
 
 export function currentToken(shareToken: string): string {
+  const stored = getReplacedLinks();
+  const seen = new Set<string>();
   let token = shareToken;
-  for (let next = replacedLinks.get(token); next; next = replacedLinks.get(token)) {
+  while (!seen.has(token)) {
+    seen.add(token);
+    const next =
+      replacedLinks.get(token) ??
+      (Object.hasOwn(stored, token) ? stored[token] : undefined);
+    if (typeof next !== "string") break;
     token = next;
   }
   return token;

@@ -14,7 +14,13 @@ import type {
 } from "@/lib/types";
 import { heldTrip } from "@/lib/deviceTrips";
 import { createRetryKeys } from "@/lib/paymentRetry";
-import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
+import {
+  validateJoinName,
+  resolveTripByToken,
+  joinTrip,
+  keptJoinKey,
+  forgetJoinKey,
+} from "@/lib/join";
 import { isStillOn } from "@/lib/membership";
 import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
@@ -95,14 +101,16 @@ export default function JoinTrip({ token }: { token: string }) {
       }
 
       setNameError(null);
-      // One key for this screen: a join sent again, whatever the name by then,
-      // is the same person.
-      const result = await joinTrip(token, name, retryKeys.keyFor(token));
+      // One key for this link in this tab: a join sent again, whatever the name
+      // by then, is the same person.
+      const key = keptJoinKey(token, () => retryKeys.keyFor(token));
+      const result = await joinTrip(token, name, key);
       if (!result.ok) {
         setSubmitError(result.failure.message);
         return "again";
       }
 
+      if (result.data.persisted) forgetJoinKey(token);
       setView({
         status: "joined",
         joinedTrip: result.data.joined,

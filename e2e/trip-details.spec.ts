@@ -382,6 +382,11 @@ test("the trip currency is fixed once an expense exists", async ({ page, request
   await saveUsdRate(request, trip);
   await openEdit(page, trip);
 
+  await countryField(page).selectOption("Singapore");
+  await saveButton(page).click();
+  await expect(changeButton(page)).toBeVisible();
+
+  // The expense arrives while the person is being asked.
   const expense = await request.post(`/api/trips/${trip.id}/expenses`, {
     headers: asMember(sam),
     data: {
@@ -397,15 +402,23 @@ test("the trip currency is fixed once an expense exists", async ({ page, request
   });
   expect(expense.status()).toBe(201);
 
-  await countryField(page).selectOption("Singapore");
-  await saveButton(page).click();
   await changeButton(page).click();
 
   await expect(
     alertWith(page, "The trip currency cannot change once an expense exists.")
   ).toBeVisible();
   await expect(changeButton(page)).toHaveCount(0);
-  await expect(countryField(page)).toHaveValue("Singapore");
+  await expect(countryField(page)).toHaveValue("Japan");
+  await expect(budgetField(page)).toHaveValue("200000");
+
+  // Known to be refused now, so it is not asked about.
+  await countryField(page).selectOption("Singapore");
+  await saveButton(page).click();
+  await expect(
+    alertWith(page, "The trip currency cannot change once an expense exists.")
+  ).toBeVisible();
+  await expect(countryField(page)).toHaveValue("Japan");
+  await expect(changeButton(page)).toHaveCount(0);
   expect(await details(request, trip)).toMatchObject({
     destinationCountry: "Japan",
     currency: "JPY",

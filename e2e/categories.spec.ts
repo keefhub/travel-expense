@@ -1165,3 +1165,17 @@ test("a list read while a category is renamed does not hold both names", async (
 
   expect([listed("Snacks"), listed("Treats")]).toContainEqual(await pending);
 });
+
+test("an add sent again after its category was deleted or renamed is not called done", async ({
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const categories = categoriesOf(request, trip);
+  await categories.add("Ski pass", "k1");
+  await categories.remove("Ski pass");
+  expect(await categories.add("Ski pass", "k1")).toEqual(CHANGED);
+  await categories.add("Visa", "k2");
+  await categories.rename("Visa", "Permit");
+  expect(await categories.add("Visa", "k2")).toEqual(CHANGED);
+  expect(await categories.list()).toEqual(listed("Permit"));
+});

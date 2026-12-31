@@ -31,7 +31,8 @@ export default function ExpenseFields({
 }) {
   return (
     <div className="card flex flex-col gap-4">
-      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-start gap-3">
+      {/* Below 360px a long amount needs the whole width. */}
+      <div className="grid items-start gap-3 min-[22.5rem]:grid-cols-[minmax(0,1fr)_6.5rem]">
         <Field id="amount" label="Amount" error={errors.amount}>
           {(control) => (
             <input

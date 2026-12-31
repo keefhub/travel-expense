@@ -4,6 +4,7 @@ import type {
   TripMembers,
 } from "@/lib/types";
 import {
+  COMMA_MESSAGE,
   amountProblem,
   isWholeUnitCurrency,
   spreadUnits,
@@ -310,6 +311,11 @@ export function validateExactSplit(
   amounts: Record<string, string>,
   selectedIds: string[]
 ): ExactSplitValidation {
+  // Said before a box left empty: a comma is the thing to put right.
+  if (selectedIds.some((id) => amounts[id]?.includes(","))) {
+    return { valid: false, error: COMMA_MESSAGE };
+  }
+
   for (const id of selectedIds) {
     const raw = amounts[id];
     if (
@@ -346,6 +352,7 @@ export function validatePayers(
     return allowEmpty ? undefined : "Choose at least one person who paid";
   }
   const typed = ids.map((id) => (amounts[id] ?? "").trim());
+  if (typed.some((raw) => raw.includes(","))) return COMMA_MESSAGE;
   if (typed.some((raw) => raw === "" || !isPayerAmount(Number(raw)))) {
     return "Enter an amount above zero for each person who paid";
   }

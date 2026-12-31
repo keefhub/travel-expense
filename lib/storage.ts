@@ -12,6 +12,7 @@ export const STORAGE_KEYS = {
   sharedTripLink: "travel-expense:shared-trip-link",
   joinedTrips: "travel-expense:joined-trips",
   createdTrips: "travel-expense:created-trips",
+  replacedLinks: "travel-expense:replaced-links",
 } as const;
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
@@ -69,21 +70,95 @@ export function removeSharedTripLink(tripId: string): void {
   }
 }
 
-// Newest last. Only lib/deviceTrips.ts calls these two.
+type Fields = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Fields =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+// A stored list of trips, its damaged entries apart. Null when the stored text is
+// not a list at all: it is then left as it is, and never written over.
+function readTripList<T>(
+  key: string,
+  token: "creatorToken" | "participantToken"
+): { entries: T[]; damaged: unknown[] } | null {
+  const none = { entries: [], damaged: [] };
+  if (!isStorageAvailable()) return none;
+  let value: unknown;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return none;
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (value === null) return none;
+  if (!Array.isArray(value)) return null;
+  const isEntry = (entry: unknown) =>
+    isObject(entry) &&
+    ["tripId", "shareToken", token].every(
+      (field) => typeof entry[field] === "string"
+    );
+  return {
+    entries: value.filter(isEntry) as T[],
+    damaged: value.filter((entry) => !isEntry(entry)),
+  };
+}
+
+// Damaged entries are written back beside the others.
+function saveTripList<T>(
+  key: string,
+  token: "creatorToken" | "participantToken",
+  entries: T[]
+): SaveResult {
+  const stored = readTripList<T>(key, token);
+  if (stored === null) return { ok: false, error: SAVE_ERROR_MESSAGE };
+  return safeSetItem(key, [...stored.damaged, ...entries]);
+}
+
+// Newest last. Only lib/deviceTrips.ts calls these three.
 export function getCreatedTrips(): CreatedTrip[] {
-  return safeGetItem<CreatedTrip[]>(STORAGE_KEYS.createdTrips, []);
+  const list = readTripList<CreatedTrip>(
+    STORAGE_KEYS.createdTrips,
+    "creatorToken"
+  );
+  return list?.entries ?? [];
 }
 
 export function saveCreatedTrips(trips: CreatedTrip[]): SaveResult {
-  return safeSetItem(STORAGE_KEYS.createdTrips, trips);
+  return saveTripList(STORAGE_KEYS.createdTrips, "creatorToken", trips);
+}
+
+// Whether a new creator access could be kept.
+export function canSaveCreatedTrips(): boolean {
+  return (
+    isStorageAvailable() &&
+    readTripList(STORAGE_KEYS.createdTrips, "creatorToken") !== null
+  );
 }
 
 export function getJoinedTrips(): JoinedTrip[] {
-  return safeGetItem<JoinedTrip[]>(STORAGE_KEYS.joinedTrips, []);
+  const list = readTripList<JoinedTrip>(
+    STORAGE_KEYS.joinedTrips,
+    "participantToken"
+  );
+  return list?.entries ?? [];
 }
 
 export function saveJoinedTrips(trips: JoinedTrip[]): SaveResult {
-  return safeSetItem(STORAGE_KEYS.joinedTrips, trips);
+  return saveTripList(STORAGE_KEYS.joinedTrips, "participantToken", trips);
+}
+
+// Old share token to the one that replaced it.
+export function getReplacedLinks(): Record<string, string> {
+  const links = safeGetItem<unknown>(STORAGE_KEYS.replacedLinks, null);
+  return isObject(links) ? (links as Record<string, string>) : {};
+}
+
+export function saveReplacedLink(oldToken: string, newToken: string): void {
+  safeSetItem(STORAGE_KEYS.replacedLinks, {
+    ...getReplacedLinks(),
+    [oldToken]: newToken,
+  });
 }
 
 export interface SoloValues {

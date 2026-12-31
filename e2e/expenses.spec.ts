@@ -204,6 +204,10 @@ test("an unknown expense address says the expense was not found", async ({ page,
 
   await expect(page.getByRole("alert").filter({ hasText: "Expense not found." })).toBeVisible();
   await expect(page.getByText("could not be loaded")).toHaveCount(0);
+
+  // A way out: the same is shown for an expense deleted since the screen was opened.
+  await page.getByRole("link", { name: "Back to expenses" }).click();
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}/expenses`);
 });
 
 /** One person's row of the record screen's split: the checkbox and its amount. */
@@ -815,7 +819,7 @@ test("an edit whose reply was lost keeps what was typed and can be sent again", 
   await button(page, "Save changes").click();
 
   await expect(
-    alertWith(page, "Your change was not saved. Could not reach the server.")
+    alertWith(page, "Your change could not be confirmed.")
   ).toBeVisible();
   await expect(editorField(page, "Location")).toHaveValue("Orchard");
 
@@ -1016,7 +1020,7 @@ test("a delete whose reply was lost can be sent again", async ({ page, request }
   await button(page, "Yes, delete").click();
 
   await expect(
-    alertWith(page, "The expense was not deleted. Could not reach the server.")
+    alertWith(page, "The delete could not be confirmed.")
   ).toBeVisible();
 
   await button(page, "Yes, delete").click();

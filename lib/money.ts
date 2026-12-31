@@ -26,6 +26,11 @@ export function formatMoney(amount: number, currency: string): string {
   return `${currency} ${formatAmount(amount, currency)}`;
 }
 
+// A comma means "thousands" to some and "decimals" to others, so a number with
+// one is refused and never read either way.
+export const COMMA_MESSAGE =
+  "Do not use commas. Write the number like 1000 or 1.5.";
+
 export function wholeAmountsMessage(currency: string): string {
   return `${currency} amounts are whole numbers.`;
 }

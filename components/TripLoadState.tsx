@@ -12,10 +12,13 @@ export default function TripLoadState({
   heading,
   state,
   onRetry,
+  missing,
 }: {
   heading: string;
   state: SharedTripState<unknown>;
   onRetry(): void;
+  // Where to go from a screen whose record is not there.
+  missing?: { href: string; label: string };
 }) {
   if (state.status === "loading") return <PageSkeleton />;
   if (state.status === "ready") return null;
@@ -42,6 +45,11 @@ export default function TripLoadState({
         >
           Retry
         </button>
+        {refusal !== null && missing && (
+          <Link href={missing.href} className="link self-start">
+            {missing.label}
+          </Link>
+        )}
       </div>
     );
   }

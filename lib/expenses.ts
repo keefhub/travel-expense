@@ -1,3 +1,4 @@
+import { COMMA_MESSAGE } from "@/lib/money";
 import type { Trip } from "@/lib/types";
 import { getSupportedCurrencies } from "./countries";
 
@@ -56,7 +57,9 @@ export function validateExpenseForm(
     errors.amount = "Enter an amount.";
   } else {
     const parsed = Number(trimmedAmount);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    if (trimmedAmount.includes(",")) {
+      errors.amount = COMMA_MESSAGE;
+    } else if (!Number.isFinite(parsed) || parsed <= 0) {
       errors.amount = "Enter an amount greater than 0.";
     } else if (parsed > MAX_EXPENSE_AMOUNT) {
       errors.amount = EXPENSE_LIMIT_MESSAGE;

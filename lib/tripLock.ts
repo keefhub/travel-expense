@@ -18,3 +18,16 @@ export function withTripLock<T>(
     { maxWait: LOCK_TIMEOUT_MS, timeout: LOCK_TIMEOUT_MS }
   );
 }
+
+// Runs `run` against the database as it stood at its first read, so that several
+// reads agree with each other whatever is written meanwhile. It writes nothing.
+export function withSnapshot<T>(
+  client: PrismaClient,
+  run: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  return client.$transaction(run, {
+    isolationLevel: "RepeatableRead",
+    maxWait: LOCK_TIMEOUT_MS,
+    timeout: LOCK_TIMEOUT_MS,
+  });
+}

@@ -25,6 +25,14 @@ export async function GET(
     const access = await requireTripMember(db, request, id);
     if (!access.ok) return access.response;
 
+    // What the edit screen asks before it offers a change of currency.
+    if (new URL(request.url).searchParams.has("currency-fixed")) {
+      return Response.json(
+        { currencyFixed: await isCurrencyFixed(db, id) },
+        { status: 200 }
+      );
+    }
+
     return Response.json(await toTripDetails(db, access.trip), {
       status: 200,
     });

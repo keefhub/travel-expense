@@ -22,6 +22,8 @@ type InviteState =
 const SHARE_MENU_FAILED_MESSAGE =
   "Could not open the share menu. Copy the link instead.";
 const TAP_AGAIN_MESSAGE = 'The link is ready. Tap "Share invite" again.';
+type Checked = { shareToken: string | null; overtaken: boolean };
+
 // How long a checked link may be shared without another check.
 const CHECKED_FOR_MS = 60_000;
 
@@ -53,12 +55,15 @@ function useCheckedInvite(
   );
   const { reload, overtake } = useNewestRead(read);
 
-  // Reads again before a use. An older read still waiting is ignored, and so is
-  // this one after a later read or once the panel is gone.
-  async function check(): Promise<string | null> {
+  // Reads again before a use. An older read still waiting is ignored. After a
+  // later read, or once the panel is gone, this answer is `overtaken`: the panel
+  // does not show it, and `shareToken` is still what the server said.
+  async function check(): Promise<Checked> {
     const isNewest = overtake();
     const result = await fetchInvite(viewer);
-    return isNewest() ? settle(result) : null;
+    if (isNewest()) return { shareToken: settle(result), overtaken: false };
+    const shareToken = result.ok ? result.data.shareToken : null;
+    return { shareToken, overtaken: true };
   }
 
   // Reads again behind the panel: a failure leaves the link shown as it is.
@@ -75,7 +80,7 @@ function useCheckedInvite(
 
 // The share menu, opened inside the tap when the link was checked just before: a
 // phone refuses to open it after a slow check.
-function useShareMenu(check: () => Promise<string | null>) {
+function useShareMenu(check: () => Promise<Checked>) {
   const checkedRef = useRef<{ shareToken: string; at: number } | null>(null);
 
   async function share(): Promise<string | null> {
@@ -87,8 +92,9 @@ function useShareMenu(check: () => Promise<string | null>) {
         ? SHARE_MENU_FAILED_MESSAGE
         : null;
     }
-    const shareToken = await check();
-    if (shareToken === null) return null;
+    const { shareToken, overtaken } = await check();
+    // The menu does not open for someone who may have gone elsewhere.
+    if (overtaken || shareToken === null) return null;
     const outcome = await shareInvite(shareToken);
     if (outcome === "refused") {
       checkedRef.current = { shareToken, at: Date.now() };
@@ -159,7 +165,8 @@ function useInvite(
 
   function copy() {
     forget();
-    return copyInviteLink(check());
+    // A copy asked for is made, even if the panel has moved on meanwhile.
+    return copyInviteLink(check().then(({ shareToken }) => shareToken));
   }
 
   return { invite, copy, share, showCode, replace, retry };

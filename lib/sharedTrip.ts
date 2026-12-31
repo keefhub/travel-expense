@@ -1,6 +1,6 @@
 import type { Trip, SharedTripDetails, SharedTripLink } from "@/lib/types";
 import { getCurrencyForCountry } from "@/lib/countries";
-import { isStorageAvailable } from "@/lib/storage";
+import { canSaveCreatedTrips } from "@/lib/storage";
 import { addCreatedTrip } from "@/lib/deviceTrips";
 import {
   currencyChangeToConfirm,
@@ -13,6 +13,7 @@ import {
   type TripValidationResult,
 } from "@/lib/trip";
 import { nameProblem } from "@/lib/names";
+import { TRIP_ERRORS } from "@/lib/tripErrors";
 import {
   REPLY_TIMEOUT_MS,
   UNREACHABLE_MESSAGE,
@@ -68,7 +69,7 @@ export async function createSharedTrip(
   if (Object.keys(errors).length > 0) return { status: "invalid", errors };
 
   // A trip whose creator token cannot be kept is not worth creating.
-  if (!isStorageAvailable()) {
+  if (!canSaveCreatedTrips()) {
     return { status: "storage-error", error: TRIP_NOT_SAVED_MESSAGE };
   }
 
@@ -126,6 +127,17 @@ export async function saveTripDetails(
     confirmed
   );
   if (unconfirmed !== null) {
+    // Not asked about when it is going to be refused. A check that fails leaves
+    // the refusal to the save.
+    const check = await tripRequest<{ currencyFixed: boolean }>(
+      `/api/trips/${tripId}?currency-fixed`,
+      { auth, timeoutMs: REPLY_TIMEOUT_MS }
+    );
+    if (check.ok && check.data.currencyFixed) {
+      const kind = "trip-currency-fixed";
+      const { message } = TRIP_ERRORS[kind];
+      return { status: "failed", failure: { kind, message } };
+    }
     return { status: "needs-currency-confirmation", ...unconfirmed };
   }
 

@@ -28,7 +28,7 @@ type Segment = {
 // for it next to the name.
 function CategoryLegend({ segments }: { segments: Segment[] }) {
   return (
-    <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
+    <ul className="flex min-w-0 flex-1 flex-col gap-1.5 self-stretch min-[22.5rem]:self-auto">
       {segments.map((s) => (
         <li key={s.category} className="flex items-baseline gap-2 text-sm">
           <span
@@ -89,7 +89,8 @@ export default function CategoryPieChart({
   const summary = segments.map((s) => `${s.category} ${s.percent.toFixed(0)}%`).join(", ");
 
   return (
-    <div className="flex items-center gap-5">
+    // Below 360px the ring sits above, so that an amount has room to stay whole.
+    <div className="flex flex-col items-center gap-5 min-[22.5rem]:flex-row">
       {hasRing && (
         <div
           role="img"

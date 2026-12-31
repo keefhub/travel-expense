@@ -42,6 +42,12 @@ import { useCategoryActions } from "@/hooks/useCategoryActions";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
+// No reply, so the change may or may not have been made.
+const DELETE_UNCONFIRMED =
+  "The delete could not be confirmed. Check your connection and try again.";
+const SAVE_UNCONFIRMED =
+  "Your change could not be confirmed. Check your connection and try again.";
+
 type DetailData = {
   expense: SharedExpense;
   members: TripMembers;
@@ -99,7 +105,12 @@ export default function SharedExpenseDetail({
   }
 
   return (
-    <TripLoadState heading="Expense details" state={state} onRetry={reload} />
+    <TripLoadState
+      heading="Expense details"
+      state={state}
+      onRetry={reload}
+      missing={{ href: `/trips/${token}/expenses`, label: "Back to expenses" }}
+    />
   );
 }
 
@@ -170,9 +181,7 @@ function useExpenseDelete({
       showDeleted(message);
       return null;
     }
-    return isUnconfirmed(result.failure)
-      ? `The expense was not deleted. ${message}`
-      : message;
+    return isUnconfirmed(result.failure) ? DELETE_UNCONFIRMED : message;
   };
 }
 
@@ -208,9 +217,7 @@ function useRefusedSave({
     }
     // The editor stays open with what was typed; only the choices are re-read.
     if (kind === "expense-category-changed") rereadCategories();
-    return isUnconfirmed(failure)
-      ? `Your change was not saved. ${message}`
-      : message;
+    return isUnconfirmed(failure) ? SAVE_UNCONFIRMED : message;
   };
 }
 

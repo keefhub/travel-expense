@@ -380,6 +380,7 @@ test("the storage keys of data already on people's devices do not change", () =>
     sharedTripLink: "travel-expense:shared-trip-link",
     joinedTrips: "travel-expense:joined-trips",
     createdTrips: "travel-expense:created-trips",
+    replacedLinks: "travel-expense:replaced-links",
   });
 });
 

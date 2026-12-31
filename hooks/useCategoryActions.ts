@@ -51,7 +51,11 @@ export function useCategoryActions({
     else reportFailure(result.failure);
   }
 
-  function outcomeOf(result: TripResult<Category[]>): SaveOutcome {
+  // `reread` is how the screen catches up when the server says it is behind.
+  function outcomeOf(
+    result: TripResult<Category[]>,
+    reread: () => void = reload
+  ): SaveOutcome {
     if (result.ok) {
       newestRef.current += 1;
       setCategories(result.data);
@@ -59,7 +63,7 @@ export function useCategoryActions({
     }
     const { failure } = result;
     const handled = reportFailure(failure);
-    if (failure.kind === "category-changed") reload();
+    if (failure.kind === "category-changed") reread();
     // Someone else added the name: show it.
     if (failure.kind === "category-exists") void refresh();
     return { saved: false, message: handled ? null : failure.message };
@@ -78,7 +82,9 @@ export function useCategoryActions({
 
       const result = await addTripCategory(viewer, name, retryKeys.keyFor(name));
       if (result.ok || !isUnconfirmed(result.failure)) retryKeys.forget(name);
-      return outcomeOf(result);
+      // Only the categories are read again: the form around the add keeps what
+      // was typed even if that read fails.
+      return outcomeOf(result, () => void refresh());
     },
     async rename(from, to) {
       const problem = categoryNameProblem(to);

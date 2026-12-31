@@ -24,7 +24,13 @@ export type TripEditOutcome =
   | { status: "invalid"; errors: TripValidationResult["errors"] }
   | ({ status: "needs-currency-confirmation" } & CurrencyChange)
   // A null `error` means the caller shows the reason itself, or replaces the form.
-  | { status: "refused"; error: string | null; keepConfirmation: boolean }
+  // `keepCurrency`: the trip's currency cannot change, so the form goes back to it.
+  | {
+      status: "refused";
+      error: string | null;
+      keepConfirmation: boolean;
+      keepCurrency?: boolean;
+    }
   | { status: "saved" };
 
 type SubmitTripEditValues = (
@@ -56,6 +62,11 @@ function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string
           setErrors({});
           setSaveError(result.error);
           if (!result.keepConfirmation) setConfirmation(null);
+          if (result.keepCurrency) {
+            setValues((typed) =>
+              changeTripCountry(typed, trip.destinationCountry, trip),
+            );
+          }
           return "again";
         case "needs-currency-confirmation":
           setErrors({});

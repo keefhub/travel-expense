@@ -251,3 +251,25 @@ test("a join that is never answered ends, and can be sent again", async ({ page,
   await expect(formAlert(page)).toBeVisible({ timeout: 20_000 });
   await expect(button(page, "Join")).toBeEnabled();
 });
+
+test("a join sent again after a reload makes one person", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  await openForm(page, trip);
+  let lose = true;
+  await page.route("**/api/join/*", async (route) => {
+    if (route.request().method() !== "POST" || !lose) return route.continue();
+    lose = false;
+    await route.fetch();
+    await route.abort();
+  });
+  await nameField(page).fill("Sam");
+  await button(page, "Join").click();
+  await expect(formAlert(page)).toBeVisible();
+
+  await page.reload();
+  await nameField(page).fill("Sam");
+  await button(page, "Join").click();
+
+  await expect(page.getByText("Joined as Sam.")).toBeVisible();
+  expect(await participantNames(request, trip)).toEqual(["Sam"]);
+});

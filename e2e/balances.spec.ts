@@ -16,6 +16,7 @@ import {
   type CreatedSharedTrip,
   type NamedMember,
 } from "./support/sharedTrips";
+import { localDatabase } from "./support/database";
 
 /** A trip in dollars with Ana, Ben and Chen. */
 async function group(request: APIRequestContext) {
@@ -134,4 +135,70 @@ test("balances with a rate missing show no lines at all", async ({ page, request
   await expect(balancesScreen(page).getByRole("listitem")).toHaveCount(0);
   await expect(balancesScreen(page).getByRole("button", { name: "Settle" })).toHaveCount(0);
   await expect(page.getByText("Everyone is settled up.")).toHaveCount(0);
+});
+
+test("balances are read from one moment, whatever is written while they are read", async ({
+  request,
+}) => {
+  const trip = await createTrip(request, SG);
+  const ben = await joinNamed(request, trip, "Ben");
+  await spend(request, trip, "SGD", null, [part(ben, 100)]);
+  const database = await localDatabase();
+  try {
+    for (const path of ["balances", "unsettled"]) {
+      let reply!: ReturnType<APIRequestContext["get"]>;
+      // Holding the payments stops the read half way, after the expenses.
+      await database.$transaction(
+        async (tx) => {
+          await tx.$executeRawUnsafe('LOCK TABLE "Settlement" IN ACCESS EXCLUSIVE MODE');
+          reply = request.get(`/api/trips/${trip.id}/${path}`, { headers: asCreator(trip) });
+          await expect
+            .poll(async () => {
+              const [{ waiting }] = await database.$queryRawUnsafe<{ waiting: number }[]>(
+                `SELECT count(*)::int AS waiting FROM pg_locks
+                 WHERE relation = '"Settlement"'::regclass AND NOT granted`
+              );
+              return waiting;
+            })
+            .toBeGreaterThan(0);
+          // Paid off and paid back in one write: any one moment still owes 100.
+          await tx.expense.create({
+            data: {
+              tripId: trip.id,
+              amount: 50,
+              currency: "SGD",
+              category: "Food",
+              date: new Date("2026-01-05"),
+              paymentMethod: "Cash",
+              location: "Orchard",
+              payerName: "Trip creator",
+              shares: {
+                create: [
+                  {
+                    participantId: ben.participantId,
+                    participantIdSnapshot: ben.participantId,
+                    name: "Ben",
+                    amount: 50,
+                  },
+                ],
+              },
+            },
+            select: { id: true },
+          });
+          await tx.settlement.create({
+            data: { tripId: trip.id, fromId: ben.participantId, toId: null, amount: 150 },
+            select: { id: true },
+          });
+        },
+        { timeout: 20_000 }
+      );
+      const body = JSON.stringify(await (await reply).json());
+      expect(body, path).toContain('"amount":100');
+      // The next round starts from the same 100.
+      await database.settlement.deleteMany({ where: { tripId: trip.id } });
+      await database.expense.deleteMany({ where: { tripId: trip.id, amount: 50 } });
+    }
+  } finally {
+    await database.$disconnect();
+  }
 });
