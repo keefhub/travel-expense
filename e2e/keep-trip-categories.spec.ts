@@ -901,10 +901,10 @@ test("E2E-25: a re-save after a category change cannot overwrite another member'
     await categoriesOf(request, trip, asMember(ben)).rename("Ski pass", "Lift tickets")
   ).toEqual(listed("Lift tickets"));
 
-  // Ben's edit lands before the editor's re-read answers, so that re-read already
-  // carries the newer version: only the editor's own copy can refuse the re-save.
+  // Ben's edit lands before the category re-read answers, while the editor is
+  // still open: only the editor's own expense version can refuse the re-save.
   let bensEditSent = false;
-  await page.route(`**/api/trips/${trip.id}/expenses/${e}`, async (route) => {
+  await page.route(`**/api/trips/${trip.id}/categories`, async (route) => {
     if (route.request().method() === "GET" && !bensEditSent) {
       bensEditSent = true;
       const patched = await request.patch(`/api/trips/${trip.id}/expenses/${e}`, {

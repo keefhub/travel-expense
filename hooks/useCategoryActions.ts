@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { TripViewer } from "@/lib/membership";
 import { createRetryKeys } from "@/lib/paymentRetry";
 import type { TripFailure, TripResult } from "@/lib/tripApi";
@@ -8,6 +8,7 @@ import {
   addTripCategory,
   categoryNameProblem,
   deleteTripCategory,
+  fetchTripCategories,
   renameTripCategory,
 } from "@/lib/tripCategories";
 import { isUnconfirmed } from "@/lib/tripErrors";
@@ -29,12 +30,17 @@ export function useCategoryActions({
   add(name: string): Promise<SaveOutcome>;
   rename(from: string, to: string): Promise<SaveOutcome>;
   remove(name: string): Promise<SaveOutcome>;
+  // Reads the categories again, without loading the screen again.
+  refresh(): Promise<void>;
 } {
   // One key per typed name, kept until the server has answered its add.
   const [retryKeys] = useState(createRetryKeys);
+  // Bumped by each re-read and stored change: an older re-read is ignored.
+  const newestRef = useRef(0);
 
   function outcomeOf(result: TripResult<Category[]>): SaveOutcome {
     if (result.ok) {
+      newestRef.current += 1;
       setCategories(result.data);
       return { saved: true };
     }
@@ -67,6 +73,14 @@ export function useCategoryActions({
     },
     async remove(name) {
       return afterChange(await deleteTripCategory(viewer, name));
+    },
+    async refresh() {
+      const current = ++newestRef.current;
+      const result = await fetchTripCategories(viewer);
+      if (current !== newestRef.current) return;
+      if (result.ok) setCategories(result.data);
+      // Acts on a confirmed refusal only; any other failure changes nothing.
+      else reportFailure(result.failure);
     },
   };
 }

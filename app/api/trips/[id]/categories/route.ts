@@ -9,7 +9,7 @@ import {
   type CategoryWrite,
 } from "@/lib/categoryRecord";
 import { db } from "@/lib/db";
-import { readBody, readText } from "@/lib/requestBody";
+import { isRetryKey, readBody, readText } from "@/lib/requestBody";
 import { requireTripMember } from "@/lib/tripAccess";
 import { categoryNameProblem, isDefaultCategoryName } from "@/lib/tripCategories";
 import { refuse } from "@/lib/tripErrors";
@@ -88,7 +88,7 @@ export async function GET(
 
 export function POST(request: Request, context: Context): Promise<Response> {
   return write(request, context, ({ name, retryKey }) => {
-    if (typeof name !== "string" || typeof retryKey !== "string" || !retryKey) {
+    if (typeof name !== "string" || !isRetryKey(retryKey)) {
       return invalid();
     }
     const problem = categoryNameProblem(name);

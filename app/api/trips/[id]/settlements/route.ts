@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { readBody } from "@/lib/requestBody";
+import { isRetryKey, readBody } from "@/lib/requestBody";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
 import {
   decidePayment,
@@ -11,8 +11,6 @@ import { loadBalancesReply } from "@/lib/tripLedger";
 import { withTripLock } from "@/lib/tripLock";
 import { refuse } from "@/lib/tripErrors";
 import { ownerIdOf } from "@/lib/tripOwner";
-
-const MAX_RETRY_KEY_LENGTH = 100;
 
 function invalidSettlement(): Response {
   return Response.json({ error: "Invalid settlement." }, { status: 400 });
@@ -56,12 +54,7 @@ function readPayment(
     return invalidAmount();
   }
 
-  if (
-    retryKey !== undefined &&
-    (typeof retryKey !== "string" ||
-      retryKey === "" ||
-      retryKey.length > MAX_RETRY_KEY_LENGTH)
-  ) {
+  if (retryKey !== undefined && !isRetryKey(retryKey)) {
     return invalidSettlement();
   }
 

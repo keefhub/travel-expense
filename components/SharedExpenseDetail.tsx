@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare (same reason as
 // components/ManageParticipants.tsx and components/SharedExpenseForm.tsx).
@@ -209,24 +209,15 @@ function useRefusedSave({
 function useExpenseSave(
   props: Pick<
     ExpenseViewProps,
-    "viewer" | "data" | "reload" | "reloadStale" | "setData" | "reportFailure"
+    "viewer" | "data" | "reloadStale" | "setData" | "reportFailure"
   > &
     Pick<
       ReturnType<typeof useExpenseActions>,
       "setOpen" | "setNotice" | "showDeleted"
-    >
+    > & { rereadCategories(): void }
 ) {
-  const { viewer, data, setOpen, reload, setData } = props;
-  // A save that is stored overtakes the category re-read, which may still be on
-  // its way, so that read is asked for again.
-  const rereadRef = useRef(false);
-  const refusedSave = useRefusedSave({
-    ...props,
-    rereadCategories() {
-      rereadRef.current = true;
-      reload();
-    },
-  });
+  const { viewer, data, setOpen, setData } = props;
+  const refusedSave = useRefusedSave(props);
 
   return async function save(
     payload: EditExpensePayload
@@ -242,10 +233,6 @@ function useExpenseSave(
     }
     // The newest data: the categories may have changed while this was sent.
     setData((previous) => ({ ...previous, expense: result.data }));
-    if (rereadRef.current) {
-      rereadRef.current = false;
-      reload();
-    }
     setOpen(null);
     return { saved: true };
   };
@@ -257,13 +244,17 @@ function ExpenseView(props: ExpenseViewProps): JSX.Element {
   const { expense } = data;
   const actions = useExpenseActions();
   const { open, setOpen, deleted, notice, setNotice } = actions;
-  const save = useExpenseSave({ ...props, ...actions });
   const categoryActions = useCategoryActions({
     viewer: props.viewer,
     setCategories: (categories) =>
       props.setData((previous) => ({ ...previous, categories })),
     reload: props.reload,
     reportFailure: props.reportFailure,
+  });
+  const save = useExpenseSave({
+    ...props,
+    ...actions,
+    rereadCategories: () => void categoryActions.refresh(),
   });
   const remove = useExpenseDelete({
     ...props,

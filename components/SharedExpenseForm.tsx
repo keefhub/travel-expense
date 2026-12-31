@@ -90,13 +90,13 @@ type ExpenseEntryProps = {
 function useRecordSave({
   token,
   viewer,
-  reload,
+  refreshCategories,
   reportFailure,
   reloadMembers,
 }: Pick<
   ExpenseEntryProps,
-  "token" | "viewer" | "reload" | "reportFailure" | "reloadMembers"
->) {
+  "token" | "viewer" | "reportFailure" | "reloadMembers"
+> & { refreshCategories(): Promise<void> }) {
   const router = useRouter();
 
   return async function save(
@@ -111,7 +111,9 @@ function useRecordSave({
     if (!result.ok) {
       const handled = reportFailure(result.failure);
       if (result.failure.kind === "members-changed") reloadMembers();
-      if (result.failure.kind === "expense-category-changed") reload();
+      if (result.failure.kind === "expense-category-changed") {
+        void refreshCategories();
+      }
       return { saved: false, message: handled ? null : result.failure.message };
     }
 
@@ -147,7 +149,7 @@ function ExpenseEntry({
   const save = useRecordSave({
     token,
     viewer,
-    reload,
+    refreshCategories: actions.refresh,
     reportFailure,
     reloadMembers,
   });

@@ -32,3 +32,13 @@ export function readDate(value: unknown): Date | null {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
+
+const MAX_RETRY_KEY_LENGTH = 100;
+
+export function isRetryKey(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value !== "" &&
+    value.length <= MAX_RETRY_KEY_LENGTH
+  );
+}

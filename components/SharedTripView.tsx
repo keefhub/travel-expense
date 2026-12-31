@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import { useRouter } from "next/navigation";
 import DeleteTrip from "@/components/DeleteTrip";
 import ExportExpenses from "@/components/ExportExpenses";
@@ -11,7 +12,12 @@ import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { loadTrip, type TripViewer } from "@/lib/membership";
 import { listSharedExpenses } from "@/lib/sharedExpenses";
 import { fetchTripRates } from "@/lib/sharedRates";
-import { loadAll, unreachable, type TripResult } from "@/lib/tripApi";
+import {
+  loadAll,
+  unreachable,
+  type TripFailure,
+  type TripResult,
+} from "@/lib/tripApi";
 import { fetchTripCategories } from "@/lib/tripCategories";
 import { isOwner } from "@/lib/tripOwner";
 import type {
@@ -43,6 +49,15 @@ async function loadPage(viewer: TripViewer): Promise<TripResult<PageData>> {
 export default function SharedTripView({ token }: { token: string }) {
   const router = useRouter();
   const { state, reload, reportFailure } = useSharedTrip(token, loadPage);
+  // Refused as not the owner: the page is read again, to drop the owner's
+  // controls. Stable, or the invite would be read in a loop.
+  const reportInviteFailure = useCallback(
+    (failure: TripFailure) => {
+      if (failure.kind === "owner-only") reload();
+      return reportFailure(failure);
+    },
+    [reload, reportFailure]
+  );
 
   if (state.status === "ready") {
     const { viewer } = state;
@@ -74,7 +89,7 @@ export default function SharedTripView({ token }: { token: string }) {
             isOwner={owns}
             // The page's address holds the old token.
             onReplaced={(shareToken) => router.replace(`/trips/${shareToken}`)}
-            reportFailure={reportFailure}
+            reportFailure={reportInviteFailure}
           />
         }
         deleteTrip={
