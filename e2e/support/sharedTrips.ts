@@ -1,5 +1,11 @@
 // Shared helpers for specs that work with real shared trips.
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import {
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type Browser,
+  type Page,
+} from "@playwright/test";
 
 // J: Japan, JPY, ten days, budget 200000.
 export const J = {
@@ -89,6 +95,19 @@ export async function removeMember(
     `/api/trips/${trip.id}/participants/${member.participantId}`,
     { headers: asCreator(trip) }
   );
+  expect(response.status()).toBe(200);
+}
+
+/** The creator makes a member the owner of the trip. */
+export async function handOver(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  member: Participant
+): Promise<void> {
+  const response = await request.put(`/api/trips/${trip.id}/owner`, {
+    headers: asCreator(trip),
+    data: { ownerId: member.participantId },
+  });
   expect(response.status()).toBe(200);
 }
 
@@ -188,8 +207,7 @@ export async function fillTripSetup(page: Page, data: TripData = J): Promise<voi
     .fill(data.budget === undefined ? "" : String(data.budget));
 }
 
-export const button = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true });
+export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 /** Opens an expense's details on this page's device and presses "Edit expense". */
 export async function openEditor(
@@ -215,4 +233,184 @@ export async function fillRecordForm(page: Page, amount: string): Promise<void> 
   await page.getByLabel("Date").fill("2026-03-01");
   await page.getByLabel("Payment method").selectOption("Cash");
   await page.getByLabel("Location").fill("Bugis");
+}
+
+/** A second trip, told apart from J by its destination. */
+export const FRANCE = {
+  destinationCountry: "France",
+  currency: "EUR",
+  startDate: "2026-02-01",
+  endDate: "2026-02-10",
+};
+
+/** The id the server gives the person who created the trip. */
+export const CREATOR = "__creator__";
+
+export const GONE = "This trip is no longer available.";
+export const REMOVED = "You have been removed from this trip.";
+
+/** The screen's own alert: the filter leaves out Next.js's route announcer. */
+export const alertWith = (page: Page, text: string) =>
+  page.getByRole("alert").filter({ hasText: text });
+
+export const heading = (page: Page, name: string) =>
+  page.getByRole("heading", { name, exact: true });
+
+/** A link of the app's own navigation bar. */
+export const barLink = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true });
+
+/** The text stored under a key, so that any rewrite of a value shows. */
+export const stored = (page: Page, key: keyof typeof STORAGE_KEYS) =>
+  page.evaluate((name) => window.localStorage.getItem(name), STORAGE_KEYS[key]);
+
+export const storedJson = async (page: Page, key: keyof typeof STORAGE_KEYS): Promise<unknown> =>
+  JSON.parse((await stored(page, key)) ?? "null") as unknown;
+
+/**
+ * The status and body of a reply. A body that is not JSON is kept as text, so a
+ * missing route shows up in the diff instead of as a parse error.
+ */
+export async function reply(response: APIResponse): Promise<{ status: number; body: unknown }> {
+  const text = await response.text();
+  let body: unknown = text;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON: keep the text.
+  }
+  return { status: response.status(), body };
+}
+
+/** The names a trip lists, as the server tells its creator. */
+export async function participantNames(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip
+): Promise<string[]> {
+  const response = await request.get(`/api/trips/${trip.id}/participants`, {
+    headers: asCreator(trip),
+  });
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as { participants: { name: string }[] };
+  return body.participants.map((participant) => participant.name);
+}
+
+/** Replaces the trip's link and returns the new share token. */
+export async function newLink(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip
+): Promise<string> {
+  const response = await request.post(`/api/trips/${trip.id}/regenerate`, {
+    headers: asCreator(trip),
+  });
+  expect(response.status()).toBe(200);
+  return ((await response.json()) as { shareToken: string }).shareToken;
+}
+
+export async function deleteTrip(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip
+): Promise<void> {
+  const response = await request.delete(`/api/trips/${trip.id}`, { headers: asCreator(trip) });
+  expect(response.status()).toBe(200);
+}
+
+/** One person's part of an expense: what they paid or what they owe. Nobody means the creator. */
+export const part = (person: Participant | null, amount: number) => ({
+  participantId: person?.participantId ?? null,
+  amount,
+});
+
+/** An expense one person paid for the people in `shares`. */
+export async function spend(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  currency: string,
+  payer: Participant | null,
+  shares: ReturnType<typeof part>[]
+): Promise<string> {
+  const response = await request.post(`/api/trips/${trip.id}/expenses`, {
+    headers: asCreator(trip),
+    data: {
+      amount: shares.reduce((sum, share) => sum + share.amount, 0),
+      currency,
+      category: "Food",
+      date: "2026-01-05",
+      paymentMethod: "Cash",
+      location: "Orchard",
+      payerParticipantId: payer?.participantId ?? null,
+      shares,
+    },
+  });
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { expense: { id: string } }).expense.id;
+}
+
+/** Another person's device, with its own storage. The caller closes its context. */
+export async function newDevice(
+  browser: Browser,
+  data: Parameters<typeof seedDevice>[1] = {}
+): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await seedDevice(page, data);
+  return page;
+}
+
+/** Singapore, in dollars: amounts have cents. */
+export const SG = {
+  destinationCountry: "Singapore",
+  currency: "SGD",
+  startDate: "2026-01-01",
+  endDate: "2026-01-10",
+};
+
+export type NamedMember = Participant & { name: string };
+
+export const joinNamed = async (
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  name: string
+): Promise<NamedMember> => ({ ...(await join(request, trip, name)), name });
+
+export async function setRate(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip,
+  currency: string,
+  rate: number
+): Promise<void> {
+  const response = await request.put(`/api/trips/${trip.id}/exchange-rates`, {
+    headers: asCreator(trip),
+    data: { currency, rate },
+  });
+  expect(response.status()).toBe(200);
+}
+
+/** The balances screen's own list, apart from the history below it. */
+export const balancesScreen = (page: Page) => heading(page, "Balances").locator("..");
+
+/** The balances screen shows exactly these lines, in any order. */
+export async function expectBalances(page: Page, lines: string[]): Promise<void> {
+  // Generous: the dev server compiles a route on its first request.
+  await expect(balancesScreen(page)).toBeVisible({ timeout: 30_000 });
+  const rows = balancesScreen(page).getByRole("listitem");
+  if (lines.length === 0) {
+    await expect(balancesScreen(page).getByText("Everyone is settled up.")).toBeVisible();
+  }
+  await expect(rows).toHaveCount(lines.length, { timeout: 30_000 });
+  for (const line of lines) await expect(rows.filter({ hasText: line })).toHaveCount(1);
+}
+
+/** Holds matching requests back until `release` is called; `held` counts them. */
+export async function holdRequests(page: Page, url: string) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let count = 0;
+  await page.route(url, async (route) => {
+    count += 1;
+    await released;
+    await route.continue();
+  });
+  return { release: () => release(), held: () => count };
 }

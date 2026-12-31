@@ -1,6 +1,7 @@
 // What the server accepts for a new trip.
-import { isSupportedCountry } from "@/lib/countries";
+import { getCurrencyForCountry, isSupportedCountry } from "@/lib/countries";
 import { readAmount, readDate } from "@/lib/requestBody";
+import { budgetProblem, type StoredBudget } from "@/lib/trip";
 
 export interface TripInput {
   destinationCountry: string;
@@ -9,8 +10,14 @@ export interface TripInput {
   budget?: number;
 }
 
-/** The trip a request body describes, or null when it is not one the server accepts. */
-export function parseTripInput(body: Record<string, unknown>): TripInput | null {
+/**
+ * The trip a request body describes, or null when it is not one the server accepts.
+ * `stored` is the trip it changes, if there is one.
+ */
+export function parseTripInput(
+  body: Record<string, unknown>,
+  stored?: StoredBudget
+): TripInput | null {
   const { destinationCountry } = body;
   const startDate = readDate(body.startDate);
   const endDate = readDate(body.endDate);
@@ -30,7 +37,10 @@ export function parseTripInput(body: Record<string, unknown>): TripInput | null 
   }
 
   const budget = readAmount(body.budget);
-  if (budget === null || budget <= 0) return null;
+  const currency = getCurrencyForCountry(destinationCountry) ?? "";
+  if (budget === null || budgetProblem(budget, currency, stored) !== null) {
+    return null;
+  }
 
   return { destinationCountry, startDate, endDate, budget };
 }

@@ -1,7 +1,13 @@
+import {
+  checkExpenseCategory,
+  storeCategoryNames,
+} from "@/lib/categoryRecord";
 import { db } from "@/lib/db";
 import {
   createExpense,
+  findExpenseByRetryKey,
   findExpenses,
+  toExpenseInput,
   toSharedExpense,
 } from "@/lib/expenseRecord";
 import {
@@ -9,13 +15,16 @@ import {
   moneyRefusal,
   parseExpenseInput,
   parseRefusal,
+  sameExpenseInput,
+  type ExpenseInput,
 } from "@/lib/expenseInput";
-import { readBody } from "@/lib/requestBody";
+import { isRetryKey, readBody } from "@/lib/requestBody";
 import { checkExpenseMoney } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
 import { loadTripPeople } from "@/lib/tripPeople";
+import type { Prisma, Trip } from "@prisma/client";
 
 export async function GET(
   request: Request,
@@ -28,7 +37,7 @@ export async function GET(
     if (!access.ok) return access.response;
 
     const rows = await findExpenses(db, id);
-    const people = await loadTripPeople(db, id);
+    const people = await loadTripPeople(db, access.trip);
 
     // Newest date first. The sort is stable, so reversing first leaves the
     // newest entry first within a day.
@@ -45,6 +54,27 @@ export async function GET(
       { status: 500 }
     );
   }
+}
+
+// The reply to a request whose key has recorded an expense already, else null.
+// Looked up before anything is checked: the trip may have changed since.
+async function repeatReply(
+  tx: Prisma.TransactionClient,
+  trip: Trip,
+  input: ExpenseInput,
+  retryKey: string
+): Promise<Response | null> {
+  const row = await findExpenseByRetryKey(tx, trip.id, retryKey);
+  if (row === null) return null;
+  if (row.deletedBy !== null) return refuse("expense-deleted");
+  if (!sameExpenseInput(input, toExpenseInput(row))) {
+    return refuse("expense-already-saved");
+  }
+  const people = await loadTripPeople(tx, trip);
+  return Response.json(
+    { expense: toSharedExpense(row, people) },
+    { status: 201 }
+  );
 }
 
 export async function POST(
@@ -65,15 +95,24 @@ export async function POST(
       if (!parsed.ok) return parseRefusal(parsed.reason);
       const { amount, currency, shares, payers } = parsed.input;
 
+      const { retryKey } = body;
+      if (retryKey !== undefined && !isRetryKey(retryKey)) {
+        return invalidExpense();
+      }
+      if (retryKey !== undefined) {
+        const repeat = await repeatReply(tx, access.trip, parsed.input, retryKey);
+        if (repeat !== null) return repeat;
+      }
+
       const money = checkExpenseMoney(
         { amount, currency, shares, payers },
         null,
         { shares: [], payers: [] }
       );
-      if (!money.ok) return moneyRefusal(money.reason, currency);
+      if (!money.ok) return moneyRefusal(money.reason, parsed.input);
 
       // Referential validation against this trip's participants.
-      const people = await loadTripPeople(tx, id);
+      const people = await loadTripPeople(tx, access.trip);
       const referencedIds = [...payers, ...shares].map((p) => p.participantId);
 
       const gone = referencedIds.filter((pid) => !people.isCurrent(pid));
@@ -84,7 +123,22 @@ export async function POST(
           : invalidExpense();
       }
 
-      const expense = await createExpense(tx, id, parsed.input, people);
+      await storeCategoryNames(tx, id);
+      const category = await checkExpenseCategory(
+        tx,
+        id,
+        parsed.input.category,
+        null
+      );
+      if (!category.ok) return refuse(category.reason);
+
+      const expense = await createExpense(
+        tx,
+        id,
+        parsed.input,
+        people,
+        retryKey
+      );
 
       return Response.json(
         { expense: toSharedExpense(expense, people) },

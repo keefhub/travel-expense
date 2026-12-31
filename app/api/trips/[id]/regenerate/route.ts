@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { requireTripCreator } from "@/lib/tripAccess";
+import { requireTripOwner } from "@/lib/tripAccess";
+import { withTripLock } from "@/lib/tripLock";
 
 export async function POST(
   request: Request,
@@ -7,17 +8,19 @@ export async function POST(
 ): Promise<Response> {
   try {
     const { id } = await params;
-    const access = await requireTripCreator(db, request, id);
-    if (!access.ok) return access.response;
+    return await withTripLock(db, id, async (tx) => {
+      const access = await requireTripOwner(tx, request, id);
+      if (!access.ok) return access.response;
 
-    const shareToken = crypto.randomUUID();
+      const shareToken = crypto.randomUUID();
 
-    await db.trip.update({
-      where: { id },
-      data: { shareToken },
+      await tx.trip.update({
+        where: { id },
+        data: { shareToken },
+      });
+
+      return Response.json({ shareToken }, { status: 200 });
     });
-
-    return Response.json({ shareToken }, { status: 200 });
   } catch (error) {
     console.error("POST /api/trips/[id]/regenerate failed:", error);
     return Response.json(

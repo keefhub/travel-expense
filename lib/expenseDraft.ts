@@ -5,8 +5,11 @@ import {
   type ExpenseFormValues,
 } from "@/lib/expenses";
 import {
+  TOO_SMALL_MESSAGE,
+  amountProblem,
   formatAmount,
   formatMoney,
+  readDecimal,
   wholeAmountsMessage,
 } from "@/lib/money";
 import {
@@ -16,7 +19,6 @@ import {
   checkExpenseMoney,
   checkPaidMoney,
   fixedPayersOf,
-  isAmountTooFine,
   partitionShares,
   remainingAmount,
   sumCents,
@@ -30,6 +32,7 @@ import {
   type ShareInput,
   type SplitMethod,
 } from "@/lib/sharedExpenses";
+import { categoryKey } from "@/lib/tripCategories";
 import type { SharedExpense, SharedExpenseShare, Trip } from "@/lib/types";
 
 export interface ExpenseDraft extends ExpenseFormValues {
@@ -47,11 +50,12 @@ export type DraftErrors = Partial<
   Record<keyof ExpenseFormValues | "split" | "payers", string>
 >;
 
-// A split left as it was is not sent.
+// A split left as it was is not sent, nor is a category.
 export type EditExpensePayload = Omit<
   CreateSharedExpensePayload,
-  "shares" | "evenSplit" | "description"
+  "category" | "shares" | "evenSplit" | "description"
 > & {
+  category?: string;
   description: string;
   shares?: ShareInput[];
   evenSplit?: boolean;
@@ -174,6 +178,26 @@ export function withoutGonePeople(
   };
 }
 
+// A form's category list and the category it holds. One choice per key, spelled
+// as the edited expense stores it (`stored`, null on the record form) or as it is
+// held, so a form never rewrites a spelling. The stored category is listed even
+// when it is no longer offered; a held one that is not listed is emptied.
+export function categoryChoices(
+  offered: string[],
+  held: string,
+  stored: string | null,
+): { names: string[]; category: string } {
+  const spellings = stored === null ? [held] : [stored, held];
+  const names = offered.map(
+    (name) =>
+      spellings.find((s) => categoryKey(s) === categoryKey(name)) ?? name,
+  );
+  const listed = (value: string) =>
+    names.find((name) => categoryKey(name) === categoryKey(value));
+  if (stored !== null && listed(stored) === undefined) names.push(stored);
+  return { names, category: listed(held) ?? "" };
+}
+
 // Whether "who paid" says the same, by what is ticked and typed.
 function samePaid(a: ExpenseDraft, b: ExpenseDraft): boolean {
   const key = (draft: ExpenseDraft) =>
@@ -233,7 +257,8 @@ function fixedMessage(
   ].join(" ");
 }
 
-// The form's field checks, then the whole-unit rule on an amount they accept.
+// The form's field checks, then what the currency allows of an amount they
+// accept. A stored amount left as it was is not judged again.
 function fieldErrors(
   draft: ExpenseDraft,
   amount: number,
@@ -245,9 +270,12 @@ function fieldErrors(
     trip,
     categoryNames,
   ).errors;
-  const next = { amount, currency: draft.currency };
-  if (errors.amount === undefined && isAmountTooFine(next, stored ?? null)) {
-    errors.amount = wholeAmountsMessage(draft.currency);
+  const { currency } = draft;
+  if (amount === stored?.amount && currency === stored.currency) {
+    delete errors.amount;
+  } else if (errors.amount === undefined) {
+    const problem = amountProblem(amount, currency);
+    if (problem !== null) errors.amount = problem;
   }
   return errors;
 }
@@ -277,7 +305,7 @@ function payersToSend(
     ...fixedPayers,
     ...draft.paidIds.map((id) => ({
       participantId: id === TRIP_CREATOR_ID ? null : id,
-      amount: Number((draft.paidAmounts[id] ?? "").trim()),
+      amount: readDecimal(draft.paidAmounts[id] ?? ""),
     })),
   ];
 }
@@ -341,6 +369,10 @@ function refusedErrors(
   };
 }
 
+// Nothing to divide yet: no amount, or digits beyond what can be counted.
+const countable = (amount: number): number =>
+  Number.isFinite(amount * 100) ? amount : 0;
+
 // What each ticked person owes under an even split: the stored shares when the
 // split is left as it was, else the remainder divided.
 function previewAmounts(
@@ -370,7 +402,7 @@ function checkSplit(
   stored: SharedExpense | undefined,
   amountRefused: boolean,
 ): { shares?: ShareInput[]; error?: string } {
-  const remainder = remainingAmount(amount || 0, fixedShares);
+  const remainder = remainingAmount(countable(amount), fixedShares);
   const { split } = validateAttribution(
     draft.selectedIds,
     draft.splitMethod,
@@ -411,6 +443,9 @@ function buildShares(
   if (!money.ok && money.reason === "whole-share") {
     return { ok: false, error: wholeAmountsMessage(currency) };
   }
+  if (!money.ok && money.reason === "tiny-share") {
+    return { ok: false, error: TOO_SMALL_MESSAGE };
+  }
   if (!money.ok && money.reason === "sum") {
     return { ok: false, error: SUM_MISMATCH };
   }
@@ -448,7 +483,6 @@ function buildPayload(
   const fields = {
     amount,
     currency: draft.currency,
-    category: draft.category,
     date: draft.date,
     paymentMethod: draft.paymentMethod,
     location: draft.location,
@@ -460,11 +494,22 @@ function buildPayload(
     shares,
     evenSplit: draft.splitMethod === "even",
   };
+  const { category } = draft;
   if (stored) {
-    return { ...fields, ...split, description, version: stored.version };
+    // The category the editor opened with is left out, so the server keeps its
+    // own: another member may have renamed it and added the old name again.
+    const changed = categoryKey(category) !== categoryKey(stored.category);
+    return {
+      ...fields,
+      ...(changed && { category }),
+      ...split,
+      description,
+      version: stored.version,
+    };
   }
   return {
     ...fields,
+    category,
     ...split!,
     ...(description !== "" ? { description } : {}),
   };
@@ -511,8 +556,8 @@ export function checkDraft(
   const amount =
     stored && draft.amount === seed!.amount
       ? stored.amount
-      : Number(draft.amount.trim());
-  const remainder = remainingAmount(amount || 0, fixedShares);
+      : readDecimal(draft.amount);
+  const remainder = remainingAmount(countable(amount), fixedShares);
   const { currency } = draft;
   const unsentSplit = seed !== null && sameSplit(draft, seed);
   // A split left as it was is not sent, so what is stored is what it previews.

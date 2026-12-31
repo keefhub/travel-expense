@@ -11,23 +11,65 @@ function getCategoryColor(index: number, total: number): string {
   return `light-dark(hsl(173 50% ${24 + step * 42}%), hsl(173 42% ${38 + step * 44}%))`;
 }
 
+// `amountText` is listed under the name. Entries stay listed, with no ring,
+// when the amounts add to zero.
+export type CategoryEntry = CategoryTotal & { amountText: string };
+
+type Segment = {
+  category: string;
+  amountText: string;
+  percent: number;
+  start: number;
+  end: number;
+  color: string;
+};
+
+// The amount takes its own line: beside the ring on a phone there is no room
+// for it next to the name.
+function CategoryLegend({ segments }: { segments: Segment[] }) {
+  return (
+    <ul className="flex min-w-0 flex-1 flex-col gap-1.5 self-stretch min-[22.5rem]:self-auto">
+      {segments.map((s) => (
+        <li key={s.category} className="flex items-baseline gap-2 text-sm">
+          <span
+            aria-hidden="true"
+            className="h-2.5 w-2.5 shrink-0 rounded-xs"
+            style={{ backgroundColor: s.color }}
+          />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="min-w-0 break-words">
+              {s.category}
+              <span className="sr-only">: </span>
+            </span>
+            <span className="flex min-w-0 flex-wrap gap-x-2 font-mono">
+              <span className="min-w-0 break-all">{s.amountText}</span>
+              <span className="sr-only">, </span>
+              <span className="text-(--muted)">{s.percent.toFixed(0)}%</span>
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function CategoryPieChart({
   categoryTotals,
 }: {
-  categoryTotals: CategoryTotal[];
+  categoryTotals: CategoryEntry[];
 }) {
   const total = categoryTotals.reduce((sum, c) => sum + c.amount, 0);
-  if (total <= 0) {
+  const hasRing = total > 0;
+  if (categoryTotals.length === 0) {
     return null;
   }
 
-  const segments = categoryTotals.reduce<
-    { category: string; percent: number; start: number; end: number; color: string }[]
-  >((acc, c, index) => {
-    const percent = (c.amount / total) * 100;
+  const segments = categoryTotals.reduce<Segment[]>((acc, c, index) => {
+    const percent = hasRing ? (c.amount / total) * 100 : 0;
     const start = acc.length > 0 ? acc[acc.length - 1].end : 0;
     acc.push({
       category: c.category,
+      amountText: c.amountText,
       percent,
       start,
       end: start + percent,
@@ -47,33 +89,19 @@ export default function CategoryPieChart({
   const summary = segments.map((s) => `${s.category} ${s.percent.toFixed(0)}%`).join(", ");
 
   return (
-    <div className="flex items-center gap-5">
-      <div
-        role="img"
-        aria-label={`Spending by category: ${summary}`}
-        className="grid h-28 w-28 shrink-0 place-items-center rounded-full"
-        style={{ background: `conic-gradient(${gradient})` }}
-      >
-        <div className="h-14 w-14 rounded-full bg-(--surface)" />
-      </div>
-      <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
-        {segments.map((s) => (
-          <li key={s.category} className="flex items-baseline gap-2 text-sm">
-            <span
-              aria-hidden="true"
-              className="h-2.5 w-2.5 shrink-0 rounded-xs"
-              style={{ backgroundColor: s.color }}
-            />
-            <span className="flex min-w-0 flex-1 justify-between gap-2">
-              <span className="min-w-0 break-words">
-                {s.category}
-                <span className="sr-only">: </span>
-              </span>
-              <span className="font-mono text-(--muted)">{s.percent.toFixed(0)}%</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+    // Below 360px the ring sits above, so that an amount has room to stay whole.
+    <div className="flex flex-col items-center gap-5 min-[22.5rem]:flex-row">
+      {hasRing && (
+        <div
+          role="img"
+          aria-label={`Spending by category: ${summary}`}
+          className="grid h-28 w-28 shrink-0 place-items-center rounded-full"
+          style={{ background: `conic-gradient(${gradient})` }}
+        >
+          <div className="h-14 w-14 rounded-full bg-(--surface)" />
+        </div>
+      )}
+      <CategoryLegend segments={segments} />
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { homeEntry } from "@/lib/deviceTrips";
-import { getTrip } from "@/lib/storage";
+import { readOldTrip } from "@/lib/oldTrip";
 import { viewedTripToken } from "@/lib/tripSwitcher";
 import { useStoredOnce } from "@/hooks/useStoredOnce";
 
@@ -14,21 +14,16 @@ export default function BottomNav() {
   const mounted = useStoredOnce(() => true);
 
   // Storage is read on each render once mounted: this bar never remounts.
-  const hasSoloTrip = mounted === true && getTrip() !== null;
   const viewed = viewedTripToken(pathname);
   const home = mounted === true ? homeEntry() : null;
+  const hasOldTrip = mounted === true && readOldTrip().status !== "none";
   // "Home" and "Add Expense" act on the trip on screen, else on the one the app
-  // opens on. The solo trip's home is "/".
-  const tripPath =
-    viewed !== null
-      ? `/trips/${viewed}`
-      : home !== null && home.href !== "/"
-        ? home.href
-        : null;
+  // opens on. While an old trip exists, "Home" leads to "/", which offers it.
+  const viewedPath = viewed !== null ? `/trips/${viewed}` : null;
+  const tripPath = viewedPath ?? home?.href ?? null;
   const items = [
-    { href: tripPath ?? "/", label: "Home" },
-    { href: `${tripPath ?? ""}/expenses/new`, label: "Add Expense" },
-    ...(hasSoloTrip ? [{ href: "/categories", label: "Categories" }] : []),
+    { href: viewedPath ?? (hasOldTrip ? "/" : (home?.href ?? "/")), label: "Home" },
+    { href: tripPath !== null ? `${tripPath}/expenses/new` : "/", label: "Add Expense" },
     { href: "/settings", label: "Settings" },
   ];
 
@@ -39,7 +34,9 @@ export default function BottomNav() {
     >
       <ul className="mx-auto flex max-w-xl items-center justify-between gap-1 px-2 md:justify-center md:gap-2">
         {items.map((item) => {
-          const isActive = pathname === item.href;
+          // With no trip held, "Add Expense" leads to "/" but only "Home" is it.
+          const isActive =
+            pathname === item.href && !(item.label === "Add Expense" && item.href === "/");
           return (
             <li key={item.label}>
               <Link

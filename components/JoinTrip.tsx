@@ -2,8 +2,10 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
+import DamagedListNotice from "@/components/DamagedListNotice";
 import NameField from "@/components/NameField";
 import SharedTripHome from "@/components/SharedTripHome";
+import SharedTripView from "@/components/SharedTripView";
 import { PageSkeleton } from "@/components/Skeleton";
 import TripLoadState from "@/components/TripLoadState";
 import type {
@@ -11,10 +13,21 @@ import type {
   SharedTripDetails,
   SharedTripSummary,
 } from "@/lib/types";
-import { getTrip } from "@/lib/storage";
-import { heldTrip, type HeldTrip } from "@/lib/deviceTrips";
-import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
-import { resolveViewer } from "@/lib/membership";
+import { heldTrip } from "@/lib/deviceTrips";
+import { createRetryKeys } from "@/lib/paymentRetry";
+import {
+  validateJoinName,
+  resolveTripByToken,
+  joinTrip,
+  keptJoinKey,
+  forgetJoinKey,
+} from "@/lib/join";
+import { isStillOn } from "@/lib/membership";
+import {
+  SAVE_ERROR_MESSAGE,
+  isTripListDamaged,
+  setAsideTripList,
+} from "@/lib/storage";
 import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import { TRIP_ERRORS } from "@/lib/tripErrors";
@@ -24,16 +37,12 @@ type ViewState =
   | { status: "invalid" }
   | Extract<SharedTripState<never>, { status: "failed" }>
   | { status: "ready"; trip: SharedTripSummary }
-  | { status: "joined"; joinedTrip: JoinedTrip; details: SharedTripDetails };
-
-// Where a device that already holds the trip is sent. The old single link with a
-// solo trip opens the app's home.
-function heldTripHref(held: HeldTrip): string {
-  if (held.role === "creator" && held.source === "link" && getTrip() !== null) {
-    return "/";
-  }
-  return `/trips/${held.shareToken}`;
-}
+  | {
+      status: "joined";
+      joinedTrip: JoinedTrip;
+      details: SharedTripDetails;
+      persisted: boolean;
+    };
 
 export default function JoinTrip({ token }: { token: string }) {
   const router = useRouter();
@@ -41,20 +50,18 @@ export default function JoinTrip({ token }: { token: string }) {
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isListDamaged, setListDamaged] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const { pending, run } = useSubmitOnce();
+  const [retryKeys] = useState(createRetryKeys);
   const resolveLink = useCallback(
     async (isNewest: () => boolean) => {
-      // A device that already holds this trip is sent to it, never joined again.
-      const viewer = resolveViewer(token);
-      if (viewer !== null) {
-        router.replace(
-          heldTripHref(
-            viewer.role === "creator"
-              ? { role: "creator", shareToken: token, source: viewer.source }
-              : { role: "participant", shareToken: token }
-          )
-        );
+      // A device that already holds this trip is sent to it, never joined again,
+      // unless the server says it is no longer on it.
+      const holds = await isStillOn(token);
+      if (!isNewest()) return;
+      if (holds) {
+        router.replace(`/trips/${token}`);
         return;
       }
 
@@ -75,8 +82,12 @@ export default function JoinTrip({ token }: { token: string }) {
       const trip = result.data;
       const held = heldTrip(trip.id);
       if (held !== null) {
-        router.replace(heldTripHref(held));
-        return;
+        const stillHeld = await isStillOn(held.shareToken);
+        if (!isNewest()) return;
+        if (stillHeld) {
+          router.replace(`/trips/${held.shareToken}`);
+          return;
+        }
       }
 
       setView({ status: "ready", trip });
@@ -85,9 +96,7 @@ export default function JoinTrip({ token }: { token: string }) {
   );
   const { reload } = useNewestRead(resolveLink);
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-
+  function join() {
     run(async () => {
       const validation = validateJoinName(name);
       if (validation.error) {
@@ -97,16 +106,27 @@ export default function JoinTrip({ token }: { token: string }) {
       }
 
       setNameError(null);
-      const result = await joinTrip(token, name);
+      setSubmitError(null);
+      // Asked before joining: this device could not remember it.
+      const damaged = isTripListDamaged("joinedTrips");
+      setListDamaged(damaged);
+      if (damaged) return "again";
+
+      // One key for this link in this tab: a join sent again, whatever the name
+      // by then, is the same person.
+      const key = keptJoinKey(token, () => retryKeys.keyFor(token));
+      const result = await joinTrip(token, name, key);
       if (!result.ok) {
         setSubmitError(result.failure.message);
         return "again";
       }
 
+      if (result.data.persisted) forgetJoinKey(token);
       setView({
         status: "joined",
         joinedTrip: result.data.joined,
         details: result.data.details,
+        persisted: result.data.persisted,
       });
       if (!result.data.persisted) {
         setStorageWarning(
@@ -115,6 +135,18 @@ export default function JoinTrip({ token }: { token: string }) {
       }
       return "done";
     });
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    join();
+  }
+
+  function startNewList() {
+    const { ok } = setAsideTripList("joinedTrips");
+    setListDamaged(false);
+    if (ok) return join();
+    setSubmitError(SAVE_ERROR_MESSAGE);
   }
 
   if (view.status === "loading") {
@@ -163,6 +195,9 @@ export default function JoinTrip({ token }: { token: string }) {
               {submitError}
             </p>
           )}
+          {isListDamaged && (
+            <DamagedListNotice pending={pending} onStartNew={startNewList} />
+          )}
           <button
             type="submit"
             className="btn-primary"
@@ -175,11 +210,18 @@ export default function JoinTrip({ token }: { token: string }) {
     );
   }
 
+  // The trip's page reads the membership from this device.
+  if (view.persisted) {
+    return <SharedTripView token={view.joinedTrip.shareToken} />;
+  }
+
   return (
     <SharedTripHome
       shareToken={view.joinedTrip.shareToken}
       trip={view.details}
       memberName={view.joinedTrip.participantName}
+      // Someone who has only just joined cannot own the trip yet.
+      isOwner={false}
       storageWarning={storageWarning}
     />
   );

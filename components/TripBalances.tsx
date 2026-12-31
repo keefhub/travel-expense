@@ -9,13 +9,16 @@ import Link from "next/link";
 import type { BalanceLine, TripBalancesResult } from "@/lib/types";
 import {
   fetchTripBalances,
+  incompleteBalancesMessage,
   maySettle,
+  owesText,
   settleBalance,
   type TripBalancesData,
 } from "@/lib/balances";
 import type { TripViewer } from "@/lib/membership";
 import type { TripFailure, TripResult } from "@/lib/tripApi";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
+import { ownerIdOf } from "@/lib/tripOwner";
 import { formatMoney } from "@/lib/money";
 import { createPaymentRetry } from "@/lib/paymentRetry";
 import { TRIP_SCREENS } from "@/lib/tripScreens";
@@ -36,12 +39,14 @@ function BalanceList({
   lines,
   tripCurrency,
   viewerId,
+  ownerId,
   disabled,
   onSettle,
 }: {
   lines: BalanceLine[];
   tripCurrency: string;
   viewerId: string;
+  ownerId: string;
   disabled: boolean;
   onSettle: (line: BalanceLine) => void;
 }): JSX.Element {
@@ -50,12 +55,12 @@ function BalanceList({
       {lines.map((line) => (
         <li key={`${line.fromId}-${line.toId}`} className="row py-3">
           <span className="min-w-0 text-sm break-words text-(--muted)">
-            {`${line.fromName} owes ${line.toName} `}
+            {owesText(line)}
             <span className="block font-mono text-lg font-semibold text-(--foreground)">
               {formatMoney(line.amount, tripCurrency)}
             </span>
           </span>
-          {maySettle(viewerId, line) && (
+          {maySettle(viewerId, line, ownerId) && (
             <button
               type="button"
               className="btn-secondary shrink-0"
@@ -80,6 +85,7 @@ function BalanceSummary({
   ratesHref: string;
   tripCurrency: string;
   viewerId: string;
+  ownerId: string;
   disabled: boolean;
   onSettle: (line: BalanceLine) => void;
 }): JSX.Element {
@@ -87,9 +93,7 @@ function BalanceSummary({
     return (
       <>
         <p role="status" className="notice notice-warning">
-          {`Balances are incomplete. Missing a rate for ${balances.missingCurrencies.join(
-            ", "
-          )}.`}
+          {incompleteBalancesMessage(balances.missingCurrencies)}
         </p>
         <Link href={ratesHref} className="link self-start">
           Enter exchange rates
@@ -183,6 +187,7 @@ function CurrentBalances({
   ratesHref: string;
   tripCurrency: string;
   viewerId: string;
+  ownerId: string;
   disabled: boolean;
   pending: boolean;
   settlement: ReturnType<typeof useSettlement>;
@@ -253,6 +258,7 @@ export default function TripBalances({
         ratesHref={`/trips/${token}/${TRIP_SCREENS.rates.path}`}
         tripCurrency={tripCurrency}
         viewerId={viewer.optionId}
+        ownerId={ownerIdOf(state.data)}
         disabled={isStale}
         pending={write.pending}
         settlement={settlement}
@@ -261,6 +267,7 @@ export default function TripBalances({
         settlements={settlements}
         tripCurrency={tripCurrency}
         viewer={viewer}
+        ownerId={ownerIdOf(state.data)}
         isStale={isStale}
         write={write}
         onUndone={handleUndone}

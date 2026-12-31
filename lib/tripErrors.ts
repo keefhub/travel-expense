@@ -13,10 +13,20 @@ export type TripErrorCode =
   | "trip-currency-fixed"
   | "trip-currency-changed"
   | "rate-needs-confirmation"
+  | "rate-changed"
   | "expense-not-found"
   | "expense-deleted"
   | "expense-changed"
-  | "not-your-settlement";
+  | "expense-already-saved"
+  | "not-your-settlement"
+  | "owner-only"
+  | "owner-stays"
+  | "new-owner-left"
+  | "creator-left"
+  | "category-exists"
+  | "category-in-use"
+  | "category-changed"
+  | "expense-category-changed";
 
 export type TripFailureKind = "no-reply" | "server-error" | TripErrorCode;
 
@@ -90,6 +100,12 @@ export const TRIP_ERRORS: Record<
       "A payment has been settled on this trip. Confirm the new rate to save it.",
     leaves: null,
   },
+  "rate-changed": {
+    status: 409,
+    error: "This rate has changed. Nothing was saved.",
+    message: "This rate has changed. Nothing was saved.",
+    leaves: null,
+  },
   "expense-not-found": {
     status: 404,
     error: "Expense not found.",
@@ -108,10 +124,68 @@ export const TRIP_ERRORS: Record<
     message: "This expense has changed. Nothing was saved.",
     leaves: null,
   },
+  "expense-already-saved": {
+    status: 409,
+    error:
+      "This expense was already saved, so your changes were not. Check it under Expenses.",
+    message:
+      "This expense was already saved, so your changes were not. Check it under Expenses.",
+    leaves: null,
+  },
   "not-your-settlement": {
     status: 403,
-    error: "Only the two people involved or the trip creator can do this.",
-    message: "Only the two people involved or the trip creator can do this.",
+    error: "Only the two people involved or the trip owner can do this.",
+    message: "Only the two people involved or the trip owner can do this.",
+    leaves: null,
+  },
+  "owner-only": {
+    status: 403,
+    error: "Only the trip owner can do this.",
+    message: "Only the trip owner can do this.",
+    leaves: null,
+  },
+  "owner-stays": {
+    status: 409,
+    error: "The trip owner cannot leave. Make someone else the owner first.",
+    message: "The trip owner cannot leave. Make someone else the owner first.",
+    leaves: null,
+  },
+  "new-owner-left": {
+    status: 409,
+    error: "The people on this trip have changed. Nothing was saved.",
+    message: "The people on this trip have changed. Nothing was saved.",
+    leaves: null,
+  },
+  "creator-left": {
+    status: 403,
+    error: "Not authorized.",
+    message: "You have been removed from this trip.",
+    leaves: "removed",
+  },
+  "category-exists": {
+    status: 409,
+    error: "This category already exists.",
+    message: "This category already exists.",
+    leaves: null,
+  },
+  "category-in-use": {
+    status: 409,
+    error: "Past expenses already use this name.",
+    message: "Past expenses already use this name.",
+    leaves: null,
+  },
+  "category-changed": {
+    status: 409,
+    error: "The categories have changed. Nothing was saved.",
+    message: "The categories have changed. Nothing was saved.",
+    leaves: null,
+  },
+  "expense-category-changed": {
+    status: 409,
+    error:
+      "The categories have changed. Nothing was saved. Choose a category and save again.",
+    message:
+      "The categories have changed. Nothing was saved. Choose a category and save again.",
     leaves: null,
   },
 };

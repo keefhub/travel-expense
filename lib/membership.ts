@@ -1,9 +1,15 @@
 // What this device holds about a shared trip: who it is there, and the one place
 // that forgets a trip.
-import { getJoinedTrips, saveJoinedTrips } from "@/lib/storage";
+import {
+  getJoinedTrips,
+  getReplacedLinks,
+  saveJoinedTrips,
+  saveReplacedLink,
+  type SaveResult,
+} from "@/lib/storage";
 import {
   findCreatorAccess,
-  forgetCreatedTrip,
+  forgetCreatorAccess,
   updateCreatorAccess,
   type CreatorAccess,
 } from "@/lib/deviceTrips";
@@ -16,7 +22,7 @@ import {
   type ParticipantAuth,
   type TripResult,
 } from "@/lib/tripApi";
-import type { TripExit } from "@/lib/tripErrors";
+import { leavesTrip } from "@/lib/tripErrors";
 import type {
   JoinedTrip,
   SharedTripDetails,
@@ -38,7 +44,38 @@ export type TripViewer =
       joined: JoinedTrip;
     };
 
-export function resolveViewer(token: string): TripViewer | null {
+const isHeld = (shareToken: string): boolean =>
+  findCreatorAccess(shareToken) !== null ||
+  findJoinedTrip(getJoinedTrips(), shareToken) !== null;
+
+// The links replaced on this device, so that a screen still at an old address
+// keeps working, also after a reload. Held in memory too, should storage fail.
+const replacedLinks = new Map<string, string>();
+
+export function noteReplacedLink(oldToken: string, newToken: string): void {
+  replacedLinks.set(oldToken, newToken);
+  saveReplacedLink(oldToken, newToken);
+}
+
+// Where a replaced link leads now. A token this device still holds is not
+// followed any further: a member's own entry may keep the old link.
+export function currentToken(shareToken: string): string {
+  const stored = getReplacedLinks();
+  const seen = new Set<string>();
+  let token = shareToken;
+  while (!seen.has(token) && !isHeld(token)) {
+    seen.add(token);
+    const next =
+      replacedLinks.get(token) ??
+      (Object.hasOwn(stored, token) ? stored[token] : undefined);
+    if (typeof next !== "string") break;
+    token = next;
+  }
+  return token;
+}
+
+export function resolveViewer(shareToken: string): TripViewer | null {
+  const token = currentToken(shareToken);
   const access = findCreatorAccess(token);
   if (access !== null) {
     return {
@@ -62,13 +99,28 @@ export function resolveViewer(token: string): TripViewer | null {
   };
 }
 
-function isMembership(
+export function isMembership(
   entry: JoinedTrip,
   tripId: string,
   participantToken: string
 ): boolean {
   return (
     entry.tripId === tripId && entry.participantToken === participantToken
+  );
+}
+
+// Changes the stored copy of one membership. Other entries are left alone.
+export function updateJoinedEntry(
+  tripId: string,
+  participantToken: string,
+  patch: Partial<Pick<JoinedTrip, "shareToken" | "trip">>
+): SaveResult {
+  return saveJoinedTrips(
+    getJoinedTrips().map((entry) =>
+      isMembership(entry, tripId, participantToken)
+        ? { ...entry, ...patch }
+        : entry
+    )
   );
 }
 
@@ -92,15 +144,25 @@ export async function loadTrip(
   if (viewer.role === "creator") {
     updateCreatorAccess(viewer.tripId, { trip });
   } else {
-    saveJoinedTrips(
-      getJoinedTrips().map((entry) =>
-        isMembership(entry, viewer.tripId, viewer.auth.token)
-          ? { ...entry, trip }
-          : entry
-      )
-    );
+    updateJoinedEntry(viewer.tripId, viewer.auth.token, { trip });
   }
   return result;
+}
+
+// Whether this device is still on the trip behind a link it holds. Only a
+// confirmed refusal says it is not, and then the access is forgotten.
+export async function isStillOn(shareToken: string): Promise<boolean> {
+  const viewer = resolveViewer(shareToken);
+  if (viewer === null) return false;
+  const result = await loadTrip(viewer);
+  if (result.ok || leavesTrip(result.failure) === null) return true;
+  // A creator who left is refused as `creator-left`, so `not-a-member` for one
+  // is a server fault.
+  if (viewer.role === "creator" && result.failure.kind === "not-a-member") {
+    return true;
+  }
+  forgetAfterExit(viewer);
+  return false;
 }
 
 // The one place that changes a joined entry's name. Nothing is written unless
@@ -133,12 +195,11 @@ export function forgetMembership(
   );
 }
 
-// After a confirmed refusal. A creator access is forgotten only when the server
-// has said the trip is gone.
-export function forgetAfterExit(viewer: TripViewer, reason: TripExit): void {
+// After a confirmed refusal, which proves this access is of no more use.
+export function forgetAfterExit(viewer: TripViewer): void {
   if (viewer.role === "participant") {
     forgetMembership(viewer.tripId, viewer.auth.token);
-  } else if (reason === "deleted") {
-    forgetCreatedTrip(viewer.tripId);
+  } else {
+    forgetCreatorAccess(viewer.tripId);
   }
 }

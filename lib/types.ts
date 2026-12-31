@@ -11,6 +11,12 @@ export interface Category {
   isDefault: boolean;
 }
 
+// How a save ended. `message` is the failure to show under the fields; null means
+// the screen has already dealt with it.
+export type SaveOutcome =
+  | { saved: true }
+  | { saved: false; message: string | null };
+
 export interface Expense {
   id: string;
   amount: number;
@@ -20,11 +26,6 @@ export interface Expense {
   paymentMethod: string;
   location: string;
   description?: string;
-}
-
-export interface ExchangeRate {
-  currency: string;
-  rate: number;
 }
 
 export interface SharedTripLink {
@@ -45,6 +46,7 @@ export interface SharedTripSummary {
 export type SharedTripDetails = SharedTripSummary & {
   budget?: number;
   editedByName?: string;
+  ownerId?: string; // a participant id; left out while the creator owns the trip
 };
 
 export type CreatedTrip = SharedTripLink & { trip: SharedTripSummary };
@@ -67,6 +69,8 @@ export interface ParticipantSummary {
 export interface TripMembers {
   participants: ParticipantSummary[];
   creatorName: string | null; // null = the creator has not given a name
+  ownerId?: string; // a participant id; left out while the creator owns the trip
+  creatorLeft?: true; // left out while the creator is on the trip
 }
 
 export interface SharedExpenseShare {
@@ -132,6 +136,13 @@ export interface SharedSettlement {
   undoneAt?: string; // ISO 8601 instant; left out unless undone
   undoneByName?: string; // present exactly when undoneAt is
 }
+
+// What is owed within one currency of a trip.
+export type UnsettledTotals = { currency: string; lines: BalanceLine[] };
+export type TripUnsettled = {
+  missingCurrencies: string[];
+  totals: UnsettledTotals[];
+};
 
 export interface TripBalancesResult {
   lines: BalanceLine[];

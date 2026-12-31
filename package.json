@@ -23,7 +23,8 @@
     "@prisma/client": "7.10.0",
     "next": "16.5.3",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
@@ -31,7 +32,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "agents-assemble": "github:keefhub/agents-assemble#cfb4314",
+    "agents-assemble": "github:keefhub/agents-assemble#d8288a6",
     "dotenv": "17.4.2",
     "eslint": "^9",
     "eslint-config-next": "16.5.3",

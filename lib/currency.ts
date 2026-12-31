@@ -1,12 +1,14 @@
-import type { SaveResult } from "@/lib/storage";
-import type { Expense, ExchangeRate } from "@/lib/types";
+import { readDecimal, writingProblem } from "@/lib/money";
+import type { Expense } from "@/lib/types";
 
 export interface CurrencyTotal {
   currency: string;
   amount: number;
 }
 
-export function getExpenseTotalsByCurrency(expenses: Expense[]): CurrencyTotal[] {
+export function getExpenseTotalsByCurrency(
+  expenses: Pick<Expense, "currency" | "amount">[]
+): CurrencyTotal[] {
   const totals = new Map<string, number>();
   for (const expense of expenses) {
     totals.set(expense.currency, (totals.get(expense.currency) ?? 0) + expense.amount);
@@ -14,6 +16,23 @@ export function getExpenseTotalsByCurrency(expenses: Expense[]): CurrencyTotal[]
   return Array.from(totals.entries())
     .map(([currency, amount]) => ({ currency, amount }))
     .sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+export const MAX_EXCHANGE_RATE = 1_000_000;
+
+// The one rule for a usable rate: what an amount in `currency` is multiplied by
+// to be in the trip currency, or null when there is nothing to convert it with.
+// One stored before the limit and above it would make no sense of any amount.
+export function usableRate(
+  rates: { currency: string; rate: number | null }[],
+  currency: string,
+  tripCurrency: string
+): number | null {
+  if (currency === tripCurrency) return 1;
+  const rate = rates.find((r) => r.currency === currency)?.rate;
+  return typeof rate === "number" && rate > 0 && rate <= MAX_EXCHANGE_RATE
+    ? rate
+    : null;
 }
 
 export function validateExchangeRateInput(
@@ -34,142 +53,28 @@ export function validateExchangeRateInput(
     return { error: "Enter an exchange rate." };
   }
 
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  const writing = writingProblem(trimmed);
+  if (writing !== null) {
+    return { error: writing };
+  }
+
+  const parsed = readDecimal(trimmed);
+  if (!(parsed > 0)) {
     return { error: "Enter an exchange rate greater than 0." };
+  }
+
+  if (parsed > MAX_EXCHANGE_RATE) {
+    return {
+      error: `Enter an exchange rate of ${MAX_EXCHANGE_RATE.toLocaleString("en-US")} or less.`,
+    };
   }
 
   return {};
 }
 
-export function setExchangeRate(
-  rates: ExchangeRate[],
-  currency: string,
-  rate: number
-): ExchangeRate[] {
-  const withoutCurrency = rates.filter((r) => r.currency !== currency);
-  return [...withoutCurrency, { currency, rate }];
-}
-
-export type SubmitRateResult =
-  | { status: "invalid"; error: string }
-  | { status: "currency-changed" }
-  | { status: "storage-error"; error: string }
-  | { status: "saved" };
-
-// A rate is stored only while the trip currency it was typed against is still
-// the saved one, so it can never be read as a rate into another currency.
-export function submitExchangeRate(
-  currency: string,
-  rateInput: string,
-  shownTripCurrency: string,
-  deps: {
-    getSavedTripCurrency: () => string | null;
-    getExchangeRates: () => ExchangeRate[];
-    saveExchangeRates: (rates: ExchangeRate[]) => SaveResult;
-  }
-): SubmitRateResult {
-  const { error } = validateExchangeRateInput(currency, rateInput, shownTripCurrency);
-  if (error) {
-    return { status: "invalid", error };
-  }
-
-  if (deps.getSavedTripCurrency() !== shownTripCurrency) {
-    return { status: "currency-changed" };
-  }
-
-  const result = deps.saveExchangeRates(
-    setExchangeRate(deps.getExchangeRates(), currency, Number(rateInput.trim()))
-  );
-  if (!result.ok) {
-    return { status: "storage-error", error: result.error };
-  }
-
-  return { status: "saved" };
-}
-
-export interface ConvertedTotalsResult {
-  convertedTotal: number;
-  isComplete: boolean;
-  missingCurrencies: string[];
-}
-
-export function getConvertedTotals(
-  totals: CurrencyTotal[],
-  tripCurrency: string,
-  rates: ExchangeRate[]
-): ConvertedTotalsResult {
-  let convertedTotal = 0;
-  const missingCurrencies: string[] = [];
-
-  for (const total of totals) {
-    if (total.currency === tripCurrency) {
-      convertedTotal += total.amount;
-      continue;
-    }
-
-    const rate = rates.find((r) => r.currency === total.currency);
-    if (rate === undefined) {
-      missingCurrencies.push(total.currency);
-      continue;
-    }
-
-    convertedTotal += total.amount * rate.rate;
-  }
-
-  return { convertedTotal, isComplete: missingCurrencies.length === 0, missingCurrencies };
-}
-
-export function getRemainingBudget(
-  budget: number,
-  convertedTotals: ConvertedTotalsResult
-): number | null {
-  return convertedTotals.isComplete ? budget - convertedTotals.convertedTotal : null;
-}
-
 export interface CategoryTotal {
   category: string;
   amount: number;
-}
-
-export interface CategoryTotalsResult {
-  categoryTotals: CategoryTotal[];
-  isComplete: boolean;
-  missingCurrencies: string[];
-}
-
-export function getCategoryTotals(
-  expenses: Expense[],
-  tripCurrency: string,
-  rates: ExchangeRate[]
-): CategoryTotalsResult {
-  const totals = new Map<string, number>();
-  const missingCurrencies = new Set<string>();
-
-  for (const expense of expenses) {
-    let convertedAmount: number;
-    if (expense.currency === tripCurrency) {
-      convertedAmount = expense.amount;
-    } else {
-      const rate = rates.find((r) => r.currency === expense.currency);
-      if (rate === undefined) {
-        missingCurrencies.add(expense.currency);
-        continue;
-      }
-      convertedAmount = expense.amount * rate.rate;
-    }
-    totals.set(expense.category, (totals.get(expense.category) ?? 0) + convertedAmount);
-  }
-
-  const categoryTotals = Array.from(totals.entries())
-    .map(([category, amount]) => ({ category, amount }))
-    .sort((a, b) => b.amount - a.amount);
-
-  return {
-    categoryTotals,
-    isComplete: missingCurrencies.size === 0,
-    missingCurrencies: Array.from(missingCurrencies).sort(),
-  };
 }
 
 // Despite the name, this returns every non-trip currency in use, including ones that

@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { readBody } from "@/lib/requestBody";
+import { isRetryKey, readBody } from "@/lib/requestBody";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
 import {
   decidePayment,
@@ -10,8 +10,7 @@ import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
 import { loadBalancesReply } from "@/lib/tripLedger";
 import { withTripLock } from "@/lib/tripLock";
 import { refuse } from "@/lib/tripErrors";
-
-const MAX_RETRY_KEY_LENGTH = 100;
+import { ownerIdOf } from "@/lib/tripOwner";
 
 function invalidSettlement(): Response {
   return Response.json({ error: "Invalid settlement." }, { status: 400 });
@@ -55,12 +54,7 @@ function readPayment(
     return invalidAmount();
   }
 
-  if (
-    retryKey !== undefined &&
-    (typeof retryKey !== "string" ||
-      retryKey === "" ||
-      retryKey.length > MAX_RETRY_KEY_LENGTH)
-  ) {
+  if (retryKey !== undefined && !isRetryKey(retryKey)) {
     return invalidSettlement();
   }
 
@@ -88,7 +82,7 @@ export async function POST(
       const { payment, retryKey } = read;
 
       const actor = actorOf(member);
-      if (!maySettle(actor, payment)) return refuse("not-your-settlement");
+      if (!maySettle(actor, payment, ownerIdOf(trip))) return refuse("not-your-settlement");
 
       const stored =
         retryKey === undefined

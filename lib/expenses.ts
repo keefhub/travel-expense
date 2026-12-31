@@ -1,5 +1,5 @@
-import type { Trip, Expense } from "@/lib/types";
-import type { SaveResult } from "@/lib/storage";
+import { readDecimal, writingProblem } from "@/lib/money";
+import type { Trip } from "@/lib/types";
 import { getSupportedCurrencies } from "./countries";
 
 export interface ExpenseFormValues {
@@ -19,8 +19,6 @@ export const PAYMENT_METHODS: readonly string[] = [
   "Mobile Payment",
   "Other",
 ];
-
-export const EXPENSE_SAVED_FLAG_KEY = "travel-expense:expense-saved";
 
 export const MAX_EXPENSE_AMOUNT = 999999999;
 
@@ -58,8 +56,11 @@ export function validateExpenseForm(
   if (trimmedAmount === "") {
     errors.amount = "Enter an amount.";
   } else {
-    const parsed = Number(trimmedAmount);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    const parsed = readDecimal(trimmedAmount);
+    const writing = writingProblem(trimmedAmount);
+    if (writing !== null) {
+      errors.amount = writing;
+    } else if (!(parsed > 0)) {
       errors.amount = "Enter an amount greater than 0.";
     } else if (parsed > MAX_EXPENSE_AMOUNT) {
       errors.amount = EXPENSE_LIMIT_MESSAGE;
@@ -91,55 +92,6 @@ export function validateExpenseForm(
   return { errors, warnings };
 }
 
-export type SubmitExpenseResult =
-  | { status: "invalid"; errors: ExpenseValidationResult["errors"] }
-  | { status: "saved"; expense: Expense }
-  | { status: "storage-error"; error: string };
-
-export function submitExpense(
-  values: ExpenseFormValues,
-  trip: { startDate: string; endDate: string },
-  categoryNames: string[],
-  deps: {
-    getExpenses: () => Expense[];
-    saveExpenses: (expenses: Expense[]) => SaveResult;
-    generateId: () => string;
-  },
-): SubmitExpenseResult {
-  const { errors } = validateExpenseForm(values, trip, categoryNames);
-  if (Object.keys(errors).length > 0) {
-    return { status: "invalid", errors };
-  }
-
-  const trimmedDescription = values.description.trim();
-  const expense: Expense = {
-    id: deps.generateId(),
-    amount: Number(values.amount.trim()),
-    currency: values.currency,
-    category: values.category,
-    date: values.date,
-    paymentMethod: values.paymentMethod,
-    location: values.location.trim(),
-    ...(trimmedDescription !== "" ? { description: trimmedDescription } : {}),
-  };
-
-  const result = deps.saveExpenses([...deps.getExpenses(), expense]);
-  if (!result.ok) {
-    return { status: "storage-error", error: result.error };
-  }
-
-  return { status: "saved", expense };
-}
-
 export const RECENT_EXPENSE_LIMIT = 5;
 
 export const EXPENSE_BATCH_SIZE = 10;
-
-export function getRecentExpenses(
-  expenses: Expense[],
-  limit: number = RECENT_EXPENSE_LIMIT,
-): Expense[] {
-  return [...expenses]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, limit);
-}

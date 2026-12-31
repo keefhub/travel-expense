@@ -29,6 +29,8 @@ export function saveTripRate(
     currency: string;
     rate: number;
     tripCurrency: string;
+    // The rate the screen showed; null when none was saved.
+    previousRate: number | null;
     confirmed: boolean;
   }
 ): Promise<TripResult<TripRates>> {

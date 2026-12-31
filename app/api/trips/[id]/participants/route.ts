@@ -1,7 +1,6 @@
 import { db } from "@/lib/db";
 import { requireTripMember } from "@/lib/tripAccess";
-import { loadTripPeople } from "@/lib/tripPeople";
-import type { TripMembers } from "@/lib/types";
+import { loadTripPeople, toTripMembers } from "@/lib/tripPeople";
 
 export async function GET(
   request: Request,
@@ -13,10 +12,9 @@ export async function GET(
     const access = await requireTripMember(db, request, id);
     if (!access.ok) return access.response;
 
-    const { participants, creatorName } = await loadTripPeople(db, id);
-    const members: TripMembers = { participants, creatorName };
+    const people = await loadTripPeople(db, access.trip);
 
-    return Response.json(members, { status: 200 });
+    return Response.json(toTripMembers(people, access.trip), { status: 200 });
   } catch (error) {
     console.error("GET /api/trips/[id]/participants failed:", error);
     return Response.json(

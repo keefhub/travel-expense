@@ -1,12 +1,36 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { cleanName } from "@/lib/names";
-import { readBody } from "@/lib/requestBody";
+import { isRetryKey, readBody } from "@/lib/requestBody";
 import { toTripDetails, toTripSummary } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
+import { withTripLock } from "@/lib/tripLock";
 
 // Helper to resolve a shared trip by token
 async function resolveTrip(token: string) {
   return db.trip.findUnique({ where: { shareToken: token } });
+}
+
+// The member a join makes. A join sent again under its retry key is that same
+// member, by the name sent last.
+async function joinMember(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  name: string,
+  joinKey: string | null
+) {
+  if (joinKey !== null) {
+    const { count } = await tx.participant.updateMany({
+      where: { tripId, joinKey },
+      data: { name },
+    });
+    if (count > 0) {
+      return tx.participant.findFirstOrThrow({ where: { tripId, joinKey } });
+    }
+  }
+  return tx.participant.create({
+    data: { tripId, name, joinKey, participantToken: crypto.randomUUID() },
+  });
 }
 
 export async function GET(
@@ -54,16 +78,18 @@ export async function POST(
       return Response.json({ error: "Enter your name to join." }, { status: 400 });
     }
 
+    const { retryKey } = body;
+    if (retryKey !== undefined && !isRetryKey(retryKey)) {
+      return Response.json({ error: "Invalid join request." }, { status: 400 });
+    }
+
     // Read before the member exists, so a failed read leaves no member behind.
     const details = await toTripDetails(db, trip);
 
-    const participant = await db.participant.create({
-      data: {
-        tripId: trip.id,
-        name,
-        participantToken: crypto.randomUUID(),
-      },
-    });
+    // The lock keeps the same join sent twice at once from making two members.
+    const participant = await withTripLock(db, trip.id, (tx) =>
+      joinMember(tx, trip.id, name, retryKey ?? null)
+    );
 
     return Response.json(
       {

@@ -1,7 +1,8 @@
 # Stop shared trips losing people's access and showing wrong money: intent acceptance
 
 - **Intent:** `docs/requirements/safety-batch-intent.md`
-- **Tests:** `e2e/safety-batch-acceptance.spec.ts`
+- **Tests:** `e2e/safety-batch-acceptance.spec.ts`, since replaced by the files that
+  `docs/test-consolidation.md` lists for each test id
 
 §5 and §6 lines are numbered in the order they appear in the intent, and so are the §7 items.
 

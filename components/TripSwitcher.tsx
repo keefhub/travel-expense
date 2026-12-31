@@ -1,22 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare.
 import type { JSX } from "react";
+import { currentToken } from "@/lib/membership";
 import { deviceEntries, homeEntry } from "@/lib/deviceTrips";
-import { viewedTripToken, type SwitcherEntry, type TripRole } from "@/lib/tripSwitcher";
+import { viewedTripToken } from "@/lib/tripSwitcher";
 import { useStoredOnce } from "@/hooks/useStoredOnce";
 import Chevron from "@/components/Chevron";
 import Dialog from "@/components/Dialog";
-
-const ROLE_LABEL: Record<TripRole, string> = {
-  own: "Own trip",
-  created: "Created",
-  joined: "Joined",
-};
+import TripEntryList, { EntryName } from "@/components/TripEntryList";
 
 export default function TripSwitcher(): JSX.Element | null {
   const mounted = useStoredOnce(() => true);
@@ -40,7 +35,8 @@ export default function TripSwitcher(): JSX.Element | null {
   if (entries.length < 2) return null;
 
   // The trip on screen; on any other address, the one the app opens on.
-  const token = viewedTripToken(pathname);
+  const viewed = viewedTripToken(pathname);
+  const token = viewed === null ? null : currentToken(viewed);
   const homeHref = homeEntry()?.href;
   const activeEntry =
     entries.find((e) => token !== null && e.shareToken === token) ??
@@ -62,45 +58,17 @@ export default function TripSwitcher(): JSX.Element | null {
       </div>
       {isOpen && (
         <Dialog title="Switch trip" onClose={() => setIsOpen(false)}>
-          <ul className="list-card">
-            {entries.map((entry) => (
-              <li key={entry.href}>
-                <Link
-                  href={entry.href}
-                  onClick={() => setIsOpen(false)}
-                  aria-current={entry === activeEntry ? "true" : undefined}
-                  className={`row ${entry === activeEntry ? "bg-(--accent-soft)" : ""}`}
-                >
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <EntryName entry={entry} />
-                    {entry.dates && (
-                      <span className="font-mono text-xs text-(--muted)">
-                        {entry.dates.startDate} to {entry.dates.endDate}
-                      </span>
-                    )}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <TripEntryList
+            entries={entries}
+            // The app's home shows no trip, so no row is current there.
+            current={pathname === "/" ? undefined : activeEntry}
+            onSelect={() => setIsOpen(false)}
+          />
           <button type="button" onClick={() => setIsOpen(false)} className="btn-secondary">
             Close
           </button>
         </Dialog>
       )}
     </header>
-  );
-}
-
-// The dash is for a screen reader; on screen, weight and colour separate the two.
-function EntryName({ entry }: { entry: SwitcherEntry }) {
-  return (
-    <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
-      <span className="min-w-0 truncate font-semibold">
-        {entry.label}
-        <span className="sr-only"> — </span>
-      </span>
-      <span className="shrink-0 text-sm font-normal text-(--muted)">{ROLE_LABEL[entry.role]}</span>
-    </span>
   );
 }

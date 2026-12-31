@@ -12,16 +12,20 @@ export default function TripLoadState({
   heading,
   state,
   onRetry,
+  missing,
 }: {
   heading: string;
   state: SharedTripState<unknown>;
   onRetry(): void;
+  // Where to go from a screen whose record is not there.
+  missing?: { href: string; label: string };
 }) {
   if (state.status === "loading") return <PageSkeleton />;
   if (state.status === "ready") return null;
 
   if (state.status === "failed") {
-    // An expense that is not there is not a trip that failed to load.
+    // An expense that is not there is not a trip that failed to load, and trying
+    // again does not bring it back.
     const refusal =
       state.kind === "expense-not-found" || state.kind === "expense-deleted"
         ? TRIP_ERRORS[state.kind].message
@@ -35,13 +39,20 @@ export default function TripLoadState({
               ? `${NOT_LOADED} Could not reach the server. Check your internet connection and try again.`
               : `${NOT_LOADED} The server had a problem. Try again.`)}
         </p>
-        <button
-          type="button"
-          className="btn-secondary self-start"
-          onClick={onRetry}
-        >
-          Retry
-        </button>
+        {refusal === null && (
+          <button
+            type="button"
+            className="btn-secondary self-start"
+            onClick={onRetry}
+          >
+            Retry
+          </button>
+        )}
+        {refusal !== null && missing && (
+          <Link href={missing.href} className="link self-start">
+            {missing.label}
+          </Link>
+        )}
       </div>
     );
   }

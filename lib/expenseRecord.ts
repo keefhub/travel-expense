@@ -11,6 +11,7 @@ import {
   samePayers,
   type PayerInput,
 } from "@/lib/sharedExpenses";
+import { categoryKey } from "@/lib/tripCategories";
 import { withCurrentNames, type TripPeople } from "@/lib/tripPeople";
 import type { SharedExpense } from "@/lib/types";
 
@@ -31,15 +32,6 @@ export type PersonRow = Pick<
   ExpenseShare,
   "participantId" | "participantIdSnapshot" | "name" | "amount"
 >;
-
-// A share whose person has left the trip: the live link is gone and the
-// snapshot remains. The trip creator's share has neither and is never departed.
-export function isDepartedShare(share: {
-  participantId: string | null;
-  participantIdSnapshot: string | null;
-}): boolean {
-  return share.participantId === null && share.participantIdSnapshot !== null;
-}
 
 /** Who paid what: the payer rows, else the one payer of the expense's columns. */
 export function payersOf(row: ExpenseRow): PersonRow[] {
@@ -101,6 +93,45 @@ export function findExpenses(
   });
 }
 
+/**
+ * The category name on each of a trip's expenses, deleted ones included, oldest
+ * entry first.
+ */
+export async function findCategoryUses(
+  client: Prisma.TransactionClient,
+  tripId: string
+): Promise<{ category: string; live: boolean }[]> {
+  const rows = await client.expense.findMany({
+    where: { tripId },
+    select: { category: true, deletedBy: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  return rows.map((row) => ({
+    category: row.category,
+    live: row.deletedBy === null,
+  }));
+}
+
+/**
+ * Writes `name` over every spelling of `key` on a trip's expenses. The expense's
+ * version and last editor are left alone.
+ */
+export async function rewriteCategory(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  key: string,
+  name: string
+): Promise<void> {
+  const spellings = (await findCategoryUses(tx, tripId))
+    .map((use) => use.category)
+    .filter((category) => categoryKey(category) === key);
+  if (spellings.length === 0) return;
+  await tx.expense.updateMany({
+    where: { tripId, category: { in: spellings } },
+    data: { category: name },
+  });
+}
+
 export async function findExpense(
   client: Prisma.TransactionClient,
   tripId: string,
@@ -117,6 +148,18 @@ export async function findExpense(
     return { status: "unknown" };
   }
   return { status: expense.deletedBy === null ? "live" : "deleted", expense };
+}
+
+/** The expense a retry key recorded, deleted or not. */
+export function findExpenseByRetryKey(
+  client: Prisma.TransactionClient,
+  tripId: string,
+  retryKey: string
+): Promise<ExpenseRow | null> {
+  return client.expense.findUnique({
+    where: { tripId_retryKey: { tripId, retryKey } },
+    include: EXPENSE_PEOPLE,
+  });
 }
 
 /** A stored row in the shape a request body is read into. */
@@ -179,13 +222,15 @@ export function createExpense(
   tx: Prisma.TransactionClient,
   tripId: string,
   input: ExpenseInput,
-  people: TripPeople
+  people: TripPeople,
+  retryKey?: string
 ): Promise<ExpenseRow> {
   const { description, shares, payers, ...fields } = input;
   const paid = toPayerWrite(payers, people);
   return tx.expense.create({
     data: {
       tripId,
+      retryKey,
       ...fields,
       ...(description !== "" ? { description } : {}),
       ...paid.columns,
@@ -201,22 +246,19 @@ export function createExpense(
 // entries of `next` for other people are to take their place. Deleted first, so
 // the delete cannot take the new rows with it.
 async function keepDeparted<
-  R extends {
-    id: string;
-    participantId: string | null;
-    participantIdSnapshot: string | null;
-  },
+  R extends { id: string; participantIdSnapshot: string | null },
 >(
+  people: TripPeople,
   stored: R[],
   next: PayerInput[],
   deleteAllBut: (ids: string[]) => Promise<unknown>
 ): Promise<{ kept: R[]; added: PayerInput[] }> {
-  const kept = stored.filter(isDepartedShare);
+  const kept = stored.filter((row) =>
+    people.isDeparted(row.participantIdSnapshot)
+  );
   const keptIds = new Set(kept.map((row) => row.participantIdSnapshot));
   await deleteAllBut(kept.map((row) => row.id));
-  const added = next.filter(
-    (s) => s.participantId === null || !keptIds.has(s.participantId)
-  );
+  const added = next.filter((s) => !keptIds.has(s.participantId));
   return { kept, added };
 }
 
@@ -227,7 +269,7 @@ async function replacePayers(
   payers: PayerInput[],
   people: TripPeople
 ) {
-  const { kept, added } = await keepDeparted(row.payers, payers, (ids) =>
+  const { kept, added } = await keepDeparted(people, row.payers, payers, (ids) =>
     tx.expensePayer.deleteMany({
       where: {
         expenseId: row.id,
@@ -245,7 +287,7 @@ async function replaceShares(
   shares: PayerInput[],
   people: TripPeople
 ) {
-  const { added } = await keepDeparted(row.shares, shares, (ids) =>
+  const { added } = await keepDeparted(people, row.shares, shares, (ids) =>
     tx.expenseShare.deleteMany({
       where: { expenseId: row.id, id: { notIn: ids } },
     })
@@ -265,8 +307,8 @@ export async function updateExpense(
   const stored = toExpenseInput(row);
   // A record involving someone who has left keeps the rule it already had.
   const departedInvolved =
-    row.shares.some(isDepartedShare) ||
-    stored.payers.some((p) => !people.isCurrent(p.participantId));
+    row.shares.some((s) => people.isDeparted(s.participantIdSnapshot)) ||
+    stored.payers.some((p) => people.isDeparted(p.participantId));
   const moneyChanged = !sameMoney(next, stored);
   // A sole payer who stays is left as stored: one who has left has no row to
   // point at.

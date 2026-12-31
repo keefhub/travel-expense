@@ -1,6 +1,28 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
+
+/**
+ * Stops Escape while `pending`. A browser closes a dialog on a second Escape whatever its cancel
+ * handler says, so the key itself is stopped. Disabled buttons hold no focus, hence the listener on
+ * the window.
+ */
+export function useBlockEscape(pending: boolean): void {
+  useEffect(() => {
+    if (!pending) return;
+    const stopEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") event.preventDefault();
+    };
+    window.addEventListener("keydown", stopEscape);
+    return () => window.removeEventListener("keydown", stopEscape);
+  }, [pending]);
+}
 
 /**
  * The one window shell: a sheet from the bottom on a phone, a centred window above that.

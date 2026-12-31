@@ -64,7 +64,7 @@ don't hardcode hex values in components.
 | `--panel` (`-foreground`, `-muted`, `-warning`) | `#0c4a45` | `#123f3a` | the trip-total panel only |
 
 Each token is one `light-dark()` pair; `color-scheme` picks the half. The lowest measured contrast is
-4.8:1 for text and 3.2:1 for control edges. `e2e/redesign.spec.ts` checks every pair in both themes.
+4.8:1 for text and 3.2:1 for control edges. `e2e/screens.spec.ts` checks every pair in both themes.
 
 Rules:
 
@@ -123,7 +123,7 @@ Rules:
 - **No icon library is installed and none should be added without asking the user first**
   (REFERENCE.md §2: "raise adding a dependency with the user first; do not silently add packages").
 - Default to **text labels**, exactly as `BottomNav` already does ("Home", "Add Expense",
-  "Categories", "Settings") — no icon needed for a 4-item nav.
+  "Settings") — no icon needed for a 3-item nav.
 - **The chevron is the only glyph** (`components/Chevron.tsx`): it marks a row that opens a screen, or a
   button that opens a list. If a screen seems to need more, ask the user whether to add a small icon
   package instead of accumulating hand-drawn SVGs.
@@ -154,8 +154,7 @@ Rules:
   will render), not a generic spinner, for anything that reads from `localStorage` after mount and
   would otherwise paint blank on a cold server-rendered load. Build it from `components/Skeleton.tsx`
   (a static `bg-[var(--border)]` block) — no pulse/shimmer loop, since §7 bans looping animation.
-  Used by the home dashboard (`DashboardSkeleton`) and by every shared-trip screen while it loads over
-  the network (`PageSkeleton`).
+  Used by the home screen and by every trip screen while it loads over the network (`PageSkeleton`).
 - **Empty states:** every list (no expenses yet, no custom categories yet) gets a short, plain
   sentence in an `.empty-state` panel saying what to do next — not just a blank area.
 - **Errors:** storage failures surface inline, in plain language, per `lib/storage.ts`'s

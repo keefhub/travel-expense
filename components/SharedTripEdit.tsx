@@ -1,33 +1,84 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import TripEditForm, { type TripEditOutcome } from "@/components/TripEditForm";
 import TripLoadState from "@/components/TripLoadState";
-import { useSharedTrip } from "@/hooks/useSharedTrip";
-import { loadTrip, type TripViewer } from "@/lib/membership";
+import { useSharedTrip, type SharedTripState } from "@/hooks/useSharedTrip";
+import { loadTrip } from "@/lib/membership";
 import { saveTripDetails } from "@/lib/sharedTrip";
 import type { CurrencyChange, TripFormValues } from "@/lib/trip";
+import type { TripFailure } from "@/lib/tripApi";
 import { TRIP_ERRORS } from "@/lib/tripErrors";
+import { isOwner } from "@/lib/tripOwner";
+import type { SharedTripDetails } from "@/lib/types";
 
 const NOT_SAVED = "The trip details could not be saved.";
 
-function isCreator(viewer: TripViewer): boolean {
-  return viewer.role === "creator";
+// Whether this device owns the trip, or null until it has loaded. Anyone else is
+// sent home. Judged once, on the first trip loaded: a failed save reads the trip
+// again and must not move the person off the screen.
+function useJudgedOwner(
+  token: string,
+  state: SharedTripState<SharedTripDetails>
+): boolean | null {
+  const router = useRouter();
+  const [judged, setJudged] = useState<{ token: string; owns: boolean } | null>(
+    null
+  );
+  if (state.status === "ready" && judged?.token !== token) {
+    setJudged({ token, owns: isOwner(state.viewer.optionId, state.data) });
+  }
+  const owns = judged?.token === token ? judged.owns : null;
+  useEffect(() => {
+    if (owns === false) router.replace("/");
+  }, [owns, router]);
+  return owns;
 }
 
-// The creator's screen for a shared trip's destination, dates and budget.
+// What the form does about a save the server did not take.
+function refusedSave(
+  failure: TripFailure,
+  screen: {
+    reportFailure: (failure: TripFailure) => boolean;
+    showChanged: (notice: string) => void;
+    reloadStale: () => void;
+  }
+): TripEditOutcome {
+  const closed = { status: "refused", keepConfirmation: false } as const;
+  if (screen.reportFailure(failure)) return { ...closed, error: null };
+  if (failure.kind === "trip-currency-changed") {
+    screen.showChanged(TRIP_ERRORS[failure.kind].message);
+    screen.reloadStale();
+    return { ...closed, error: null };
+  }
+  if (failure.kind === "trip-currency-fixed") {
+    return { ...closed, error: failure.message, keepCurrency: true };
+  }
+  return {
+    status: "refused",
+    error: `${NOT_SAVED} ${failure.message}`,
+    keepConfirmation: true,
+  };
+}
+
+// The owner's screen for a shared trip's destination, dates and budget.
 export default function SharedTripEdit({ token }: { token: string }) {
   const { state, reload, reloadStale, isStale, reportFailure } = useSharedTrip(
     token,
-    loadTrip,
-    isCreator
+    loadTrip
   );
+  const owns = useJudgedOwner(token, state);
   // Kept here: it has to outlast the form that restarts on the fresh trip.
   const [changedNotice, setChangedNotice] = useState<string | null>(null);
 
-  if (state.status !== "ready") {
+  if (state.status !== "ready" || !owns) {
     return (
-      <TripLoadState heading="Trip settings" state={state} onRetry={reload} />
+      <TripLoadState
+        heading="Trip settings"
+        state={state.status === "ready" ? { status: "loading" } : state}
+        onRetry={reload}
+      />
     );
   }
 
@@ -42,27 +93,16 @@ export default function SharedTripEdit({ token }: { token: string }) {
       viewer.tripId,
       viewer.auth,
       values,
-      trip.currency,
+      trip,
       confirmed
     );
     if (result.status !== "failed") return result;
 
-    const { failure } = result;
-    const closed = { status: "refused", keepConfirmation: false } as const;
-    if (reportFailure(failure)) return { ...closed, error: null };
-    if (failure.kind === "trip-currency-changed") {
-      setChangedNotice(TRIP_ERRORS[failure.kind].message);
-      reloadStale();
-      return { ...closed, error: null };
-    }
-    if (failure.kind === "trip-currency-fixed") {
-      return { ...closed, error: failure.message };
-    }
-    return {
-      status: "refused",
-      error: `${NOT_SAVED} ${failure.message}`,
-      keepConfirmation: true,
-    };
+    return refusedSave(result.failure, {
+      reportFailure,
+      showChanged: setChangedNotice,
+      reloadStale,
+    });
   }
 
   return (

@@ -4,6 +4,7 @@ import { maySettle } from "@/lib/balances";
 import { loadBalancesReply } from "@/lib/tripLedger";
 import { withTripLock } from "@/lib/tripLock";
 import { refuse } from "@/lib/tripErrors";
+import { ownerIdOf } from "@/lib/tripOwner";
 
 export async function POST(
   request: Request,
@@ -28,7 +29,9 @@ export async function POST(
       }
 
       const actor = actorOf(member);
-      if (!maySettle(actor, settlement)) return refuse("not-your-settlement");
+      if (!maySettle(actor, settlement, ownerIdOf(trip))) {
+        return refuse("not-your-settlement");
+      }
 
       // An entry already undone keeps who undid it first.
       if (settlement.undoneAt === null) {

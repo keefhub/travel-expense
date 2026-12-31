@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import type { Trip } from "@/lib/types";
 import { getCurrencyForCountry } from "@/lib/countries";
 import {
@@ -13,6 +12,7 @@ import {
   type TripFormValues,
   type TripValidationResult,
 } from "@/lib/trip";
+import { useStillHere } from "@/hooks/useStillHere";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import ConfirmPanel from "@/components/ConfirmPanel";
 import {
@@ -25,7 +25,13 @@ export type TripEditOutcome =
   | { status: "invalid"; errors: TripValidationResult["errors"] }
   | ({ status: "needs-currency-confirmation" } & CurrencyChange)
   // A null `error` means the caller shows the reason itself, or replaces the form.
-  | { status: "refused"; error: string | null; keepConfirmation: boolean }
+  // `keepCurrency`: the trip's currency cannot change, so the form goes back to it.
+  | {
+      status: "refused";
+      error: string | null;
+      keepConfirmation: boolean;
+      keepCurrency?: boolean;
+    }
   | { status: "saved" };
 
 type SubmitTripEditValues = (
@@ -36,6 +42,7 @@ type SubmitTripEditValues = (
 // The typed values, and what the last save said about them.
 function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string) {
   const router = useRouter();
+  const watchPlace = useStillHere();
   const [values, setValues] = useState<TripFormValues>(() =>
     getTripFormValues(trip),
   );
@@ -47,6 +54,7 @@ function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string
   function save(confirmed: CurrencyChange | null) {
     run(async () => {
       setSaveError(null);
+      const ifStillHere = watchPlace();
       const result = await submit(values, confirmed);
       switch (result.status) {
         case "invalid":
@@ -57,6 +65,11 @@ function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string
           setErrors({});
           setSaveError(result.error);
           if (!result.keepConfirmation) setConfirmation(null);
+          if (result.keepCurrency) {
+            setValues((typed) =>
+              changeTripCountry(typed, trip.destinationCountry, trip),
+            );
+          }
           return "again";
         case "needs-currency-confirmation":
           setErrors({});
@@ -64,7 +77,7 @@ function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string
           return "again";
         case "saved":
           setErrors({});
-          router.push(savedHref);
+          ifStillHere(() => router.push(savedHref));
           return "done";
       }
     });
@@ -166,14 +179,13 @@ function CurrencyConfirmation({
   );
 }
 
-// The trip details form, for a solo or a shared trip. `confirmationNotes` say
+// The trip details form of a shared trip. `confirmationNotes` say
 // what a currency change does; `notice` is an alert the caller keeps on the form.
 export default function TripEditForm({
   trip,
   submit,
   savedHref,
   confirmationNotes,
-  showNewTripLink = false,
   disabled = false,
   notice = null,
 }: {
@@ -181,7 +193,6 @@ export default function TripEditForm({
   submit: SubmitTripEditValues;
   savedHref: string;
   confirmationNotes: string[];
-  showNewTripLink?: boolean;
   disabled?: boolean;
   notice?: string | null;
 }) {
@@ -226,11 +237,6 @@ export default function TripEditForm({
       <button type="submit" className="btn-primary" disabled={pending || disabled}>
         {pending ? "Working..." : "Save changes"}
       </button>
-      {showNewTripLink && (
-        <Link href="/trip/new" className="btn-secondary">
-          Start a new trip
-        </Link>
-      )}
     </form>
   );
 }

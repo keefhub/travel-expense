@@ -1,3 +1,8 @@
+import type { Prisma } from "@prisma/client";
+import {
+  checkExpenseCategory,
+  storeCategoryNames,
+} from "@/lib/categoryRecord";
 import { db } from "@/lib/db";
 import {
   invalidExpense,
@@ -9,7 +14,6 @@ import {
 } from "@/lib/expenseInput";
 import {
   findExpense,
-  isDepartedShare,
   toExpenseInput,
   toSharedExpense,
   updateExpense,
@@ -22,6 +26,7 @@ import {
   fixedPayersOf,
 } from "@/lib/sharedExpenses";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
+import { categoryKey } from "@/lib/tripCategories";
 import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
 import { loadTripPeople, type TripPeople } from "@/lib/tripPeople";
@@ -39,7 +44,7 @@ export async function GET(
     const found = await findExpense(db, id, expenseId);
     if (found.status !== "live") return refuse("expense-not-found");
 
-    const people = await loadTripPeople(db, id);
+    const people = await loadTripPeople(db, access.trip);
 
     return Response.json(
       { expense: toSharedExpense(found.expense, people) },
@@ -61,10 +66,12 @@ function refusalOf(
   people: TripPeople,
   sendsShares: boolean
 ): Response | null {
-  const departed = row.shares.filter(isDepartedShare).map((s) => ({
-    participantId: s.participantIdSnapshot!,
-    amount: s.amount,
-  }));
+  const departed = row.shares
+    .filter((s) => people.isDeparted(s.participantIdSnapshot))
+    .map((s) => ({
+      participantId: s.participantIdSnapshot,
+      amount: s.amount,
+    }));
   // Two departed rows for one person (a past double save) cannot be carried by a
   // split that names each person once, so the split cannot be changed.
   const departedPeople = new Set(departed.map((s) => s.participantId));
@@ -74,7 +81,10 @@ function refusalOf(
   const split = checkSplitChange(
     departed,
     next,
-    people.participants.map((p) => p.id),
+    [
+      ...(people.isCurrent(null) ? [null] : []),
+      ...people.participants.map((p) => p.id),
+    ],
     stored.payers
   );
   if (!split.ok) return refuse(split.reason);
@@ -83,19 +93,52 @@ function refusalOf(
     shares: departed,
     payers: fixedPayersOf(
       stored.payers,
-      (p) => !people.isCurrent(p.participantId)
+      (p) => people.isDeparted(p.participantId)
     ),
   });
   if (money.ok) return null;
   return money.reason === "currency-fixed" || money.reason === "below-fixed"
     ? refuse("members-changed")
-    : moneyRefusal(money.reason, next.currency);
+    : moneyRefusal(money.reason, next);
 }
 
 function expenseReply(row: ExpenseRow, people: TripPeople): Response {
   return Response.json(
     { expense: toSharedExpense(row, people) },
     { status: 200 }
+  );
+}
+
+// The held category keeps its stored spelling, so a page opened before a rename
+// of capitals only cannot write the old name back.
+function keepSpelling(input: ExpenseInput, stored: ExpenseInput): ExpenseInput {
+  return categoryKey(input.category) === categoryKey(stored.category)
+    ? { ...input, category: stored.category }
+    : input;
+}
+
+// The last check, on the category, and then the write.
+async function writeEdit(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  row: ExpenseRow,
+  next: ExpenseInput,
+  people: TripPeople,
+  changes: { sendsShares: boolean; editedBy: string }
+): Promise<Response> {
+  // Before the write, which may take a name off its only expense.
+  await storeCategoryNames(tx, tripId);
+  const category = await checkExpenseCategory(
+    tx,
+    tripId,
+    next.category,
+    toExpenseInput(row).category
+  );
+  if (!category.ok) return refuse(category.reason);
+
+  return expenseReply(
+    await updateExpense(tx, row, next, people, changes),
+    people
   );
 }
 
@@ -121,13 +164,13 @@ export async function PATCH(
       const stored = toExpenseInput(row);
       const parsed = parseExpenseInput(body, stored);
       if (!parsed.ok) return parseRefusal(parsed.reason);
-      const next = parsed.input;
+      const next = keepSpelling(parsed.input, stored);
       const { version } = body;
       if (version !== undefined && !Number.isInteger(version)) {
         return invalidExpense();
       }
 
-      const people = await loadTripPeople(tx, id);
+      const people = await loadTripPeople(tx, access.trip);
 
       // A page that sends no `payers` for several would drop all but one.
       if (body.payers === undefined && stored.payers.length > 1) {
@@ -144,11 +187,10 @@ export async function PATCH(
       const refusal = refusalOf(row, next, people, sendsShares);
       if (refusal !== null) return refusal;
 
-      const updated = await updateExpense(tx, row, next, people, {
+      return writeEdit(tx, id, row, next, people, {
         sendsShares,
         editedBy: actorOf(access.member),
       });
-      return expenseReply(updated, people);
     });
   } catch (error) {
     console.error("PATCH /api/trips/[id]/expenses/[expenseId] failed:", error);

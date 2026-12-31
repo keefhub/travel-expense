@@ -31,4 +31,4 @@ affordances.
   animates on load or scroll.
 
 Anything a compiler cannot see is verified by a Playwright spec in `e2e/`, never a manual
-checklist. `e2e/redesign.spec.ts` checks fit, touch targets, contrast and dialogs.
+checklist. `e2e/screens.spec.ts` checks fit, touch targets, contrast and dialogs.

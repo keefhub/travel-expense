@@ -1,6 +1,6 @@
 // Server only: the fields of an expense request body.
 import { MAX_EXPENSE_AMOUNT } from "@/lib/expenses";
-import { wholeAmountsMessage } from "@/lib/money";
+import { amountProblem, wholeAmountsMessage } from "@/lib/money";
 import { readAmount, readDate, readText } from "@/lib/requestBody";
 import {
   TRIP_CREATOR_ID,
@@ -12,6 +12,7 @@ import {
   type PayerInput,
   type ShareInput,
 } from "@/lib/sharedExpenses";
+import { MAX_CATEGORY_LENGTH, categoryKey } from "@/lib/tripCategories";
 import { refuse } from "@/lib/tripErrors";
 
 export interface ExpenseInput {
@@ -51,10 +52,17 @@ export function parseRefusal(reason: ParseFailure): Response {
     : invalidExpense();
 }
 
-/** The reply to money that does not add up in `currency`. */
-export function moneyRefusal(reason: MoneyFailure, currency: string): Response {
+/** The reply to an expense whose money cannot be saved. */
+export function moneyRefusal(
+  reason: MoneyFailure,
+  { amount, currency }: Pick<ExpenseInput, "amount" | "currency">
+): Response {
   switch (reason) {
-    case "whole-amount":
+    case "amount-too-fine":
+      return Response.json(
+        { error: amountProblem(amount, currency) },
+        { status: 400 }
+      );
     case "whole-share":
     case "whole-paid":
       return Response.json(
@@ -64,6 +72,14 @@ export function moneyRefusal(reason: MoneyFailure, currency: string): Response {
     default:
       return invalidExpense();
   }
+}
+
+// Too long to be a new name. One already stored on the expense may stay.
+function isOverLong(category: string, stored: string | undefined): boolean {
+  return (
+    category.trim().length > MAX_CATEGORY_LENGTH &&
+    (stored === undefined || categoryKey(category) !== categoryKey(stored))
+  );
 }
 
 // A list of people and amounts, each person once. Shares and payers are read
@@ -137,7 +153,8 @@ export function parseExpenseInput(
 
   const amount = field("amount", readAmount);
   if (amount === null || amount === undefined || amount <= 0) return INVALID;
-  if (amount > MAX_EXPENSE_AMOUNT) return { ok: false, reason: "too-large" };
+  // One stored before the limit may stay.
+  if (amount > MAX_EXPENSE_AMOUNT && amount !== stored?.amount) return { ok: false, reason: "too-large" };
 
   const currency = field("currency", readText);
   const category = field("category", readText);
@@ -148,6 +165,7 @@ export function parseExpenseInput(
   if (!currency || !category || !date || !paymentMethod || !location || !shares) {
     return INVALID;
   }
+  if (isOverLong(category, stored?.category)) return INVALID;
 
   const description =
     body.description === undefined

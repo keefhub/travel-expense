@@ -25,7 +25,7 @@ export const REPLY_TIMEOUT_MS = 10_000;
 export const UNREACHABLE_MESSAGE =
   "Could not reach the server. Check your connection and try again.";
 
-function unreachable(kind: "no-reply" | "server-error"): TripResult<never> {
+export function unreachable(kind: "no-reply" | "server-error"): TripResult<never> {
   return { ok: false, failure: { kind, message: UNREACHABLE_MESSAGE } };
 }
 
