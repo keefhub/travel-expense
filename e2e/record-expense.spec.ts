@@ -372,6 +372,8 @@ test("browser Back after a saved expense asks nothing", async ({ page, request }
 });
 
 const COMMAS = "Do not use commas. Write the number like 1000 or 1.5.";
+const PLAIN = "Use only digits and a point. Write the number like 1000 or 1.5.";
+const TOO_SMALL = "Amounts smaller than 0.01 cannot be recorded.";
 
 test("a number with a comma is refused with the reason, never guessed at", async ({
   page,
@@ -388,4 +390,150 @@ test("a number with a comma is refused with the reason, never guessed at", async
   await page.getByRole("button", { name: "Save expense" }).click();
   await expect(page.getByRole("alert").filter({ hasText: COMMAS })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Record an expense" })).toBeVisible();
+});
+
+test("a number that is not written as plain decimals, or shows as 0.00, is refused", async ({
+  page,
+  request,
+}) => {
+  await openForm(page, await seedSharedTripAsAna(page, request));
+  await fillRecordForm(page, "5");
+  const amount = page.getByLabel("Amount", { exact: true });
+  const save = page.getByRole("button", { name: "Save expense" });
+  const refused = async (message: string) => {
+    await save.click();
+    await expect(page.locator("form").getByRole("alert")).toHaveText([message]);
+  };
+
+  for (const typed of ["0x10", "1e3"]) {
+    await amount.fill(typed);
+    await refused(PLAIN);
+  }
+  await amount.fill("0.004");
+  await refused(TOO_SMALL);
+
+  await amount.fill("5");
+  await page.getByRole("radio", { name: "Exact amount" }).check();
+  const ana = page.getByRole("textbox", { name: /Ana/ });
+  const creator = page.getByRole("textbox", { name: /creator/i });
+  await creator.fill("0");
+  await ana.fill("0x5");
+  await refused(PLAIN);
+  await creator.fill("0.001");
+  await ana.fill("5");
+  await refused(TOO_SMALL);
+  await expect(page.getByRole("heading", { name: "Record an expense" })).toBeVisible();
+});
+
+test("the server refuses an amount or a share that shows as 0.00", async ({ request }) => {
+  const trip = await createSharedTripWithAna(request);
+  const record = (amount: number, shares: number[]) =>
+    request.post(`/api/trips/${trip.id}/expenses`, {
+      headers: { "x-participant-token": trip.participantToken },
+      data: {
+        amount,
+        currency: "SGD",
+        category: "Food",
+        date: "2027-03-15",
+        paymentMethod: "Cash",
+        location: "Hanoi",
+        payerParticipantId: trip.participantId,
+        shares: [null, trip.participantId].map((participantId, index) => ({
+          participantId,
+          amount: shares[index],
+        })),
+      },
+    });
+
+  const tiny = await record(0.004, [0, 0.004]);
+  expect(tiny.status()).toBe(400);
+  expect(await tiny.json()).toEqual({ error: TOO_SMALL });
+  expect((await record(5, [0.004, 5])).status()).toBe(400);
+  expect((await record(0.01, [0, 0.01])).status()).toBe(201);
+});
+
+test("leaving while an expense is being saved says so, and the late reply moves nobody", async ({
+  page,
+  request,
+}) => {
+  const trip = await createSharedTripWithAna(request);
+  const path = await seedAnaDevice(page, trip);
+  const tripPath = path.replace("/expenses/new", "");
+  await page.goto(tripPath);
+  await page.getByRole("link", { name: "Add expense", exact: true }).click();
+  await fillRecordForm(page, "12");
+  const messages: string[] = [];
+  page.on("dialog", (dialog) => {
+    messages.push(dialog.message());
+    void dialog.accept();
+  });
+  let release = (): void => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/api/trips/${trip.id}/expenses`, async (route) => {
+    if (route.request().method() === "POST") await released;
+    await route.continue();
+  });
+  const sent = page.waitForRequest((outgoing) => outgoing.method() === "POST");
+  await page.getByRole("button", { name: "Save expense" }).click();
+  await sent;
+
+  await page.evaluate(() => window.history.back());
+  await expect(page).toHaveURL(tripPath);
+  expect(messages).toEqual([
+    "Your expense is still being saved, and may be saved even if you leave. Leave this page?",
+  ]);
+  await expect(page.getByRole("link", { name: "Add expense", exact: true })).toBeVisible();
+
+  // A new form is open by the time the reply lands: what is typed in it stays.
+  await page.getByRole("link", { name: "Add expense", exact: true }).click();
+  await page.getByLabel("Amount", { exact: true }).fill("34");
+  const answered = page.waitForResponse((response) => response.request().method() === "POST");
+  release();
+  expect((await answered).status()).toBe(201);
+  await page.waitForTimeout(1500);
+  await expect(page).toHaveURL(path);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("34");
+});
+
+test("declining to leave returns to the form in a browser without the Navigation API", async ({
+  page,
+  request,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "navigation", { value: undefined });
+  });
+  const path = await seedSharedTripAsAna(page, request);
+  const tripPath = path.replace("/expenses/new", "");
+  const record = page.getByRole("heading", { name: "Record an expense" });
+  // The history: the list, the trip, the form, Settings.
+  await page.goto(`${tripPath}/expenses`);
+  await bottomBarLink(page, "Home").click();
+  await expect(page).toHaveURL(tripPath);
+  await bottomBarLink(page, "Add Expense").click();
+  await expect(record).toBeVisible();
+  await bottomBarLink(page, "Settings").click();
+  await expect(page).toHaveURL("/settings");
+  await page.goBack();
+  await expect(record).toBeVisible();
+  await page.getByLabel("Amount", { exact: true }).fill("12");
+  const messages: string[] = [];
+  let leave = false;
+  page.on("dialog", (dialog) => {
+    messages.push(dialog.message());
+    void (leave ? dialog.accept() : dialog.dismiss());
+  });
+
+  for (const [index, steps] of [1, -2, -1].entries()) {
+    await page.evaluate((by) => window.history.go(by), steps);
+    await expect.poll(() => messages.length).toBe(index + 1);
+    await expect(page).toHaveURL(path);
+    await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("12");
+  }
+
+  // Back on the form's own entry: one step back is the trip.
+  leave = true;
+  await page.evaluate(() => window.history.back());
+  await expect(page).toHaveURL(tripPath);
 });

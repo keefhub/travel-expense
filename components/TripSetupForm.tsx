@@ -3,9 +3,16 @@
 import { useState, type FormEvent } from "react";
 import type { SharedTripLink } from "@/lib/types";
 import type { SetupValues } from "@/lib/trip";
-import { createSharedTrip, type CreateSharedTripResult } from "@/lib/sharedTrip";
+import {
+  TRIP_NOT_SAVED_MESSAGE,
+  createSharedTrip,
+  type CreateSharedTripResult,
+} from "@/lib/sharedTrip";
+import { setAsideTripList } from "@/lib/storage";
+import { useStillHere } from "@/hooks/useStillHere";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import useUnsavedChangesWarning from "@/hooks/useUnsavedChangesWarning";
+import DamagedListNotice from "@/components/DamagedListNotice";
 import NameField from "@/components/NameField";
 import {
   BudgetField,
@@ -31,6 +38,8 @@ function useTripSetup(
     Extract<CreateSharedTripResult, { status: "invalid" }>["errors"]
   >({});
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isListDamaged, setListDamaged] = useState(false);
+  const watchPlace = useStillHere();
 
   const { pending, run } = useSubmitOnce();
   useUnsavedChangesWarning(
@@ -38,14 +47,19 @@ function useTripSetup(
     { links: false }
   );
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  function save() {
     run(async () => {
       setSaveError(null);
+      setListDamaged(false);
+      const stillHere = watchPlace();
       const result = await submit(values);
       switch (result.status) {
         case "invalid":
           setErrors(result.errors);
+          return "again";
+        case "damaged-list":
+          setErrors({});
+          setListDamaged(true);
           return "again";
         case "storage-error":
         case "failed":
@@ -54,13 +68,33 @@ function useTripSetup(
           return "again";
         case "saved":
           setErrors({});
-          onSaved(result.access);
+          if (stillHere()) onSaved(result.access);
           return "done";
       }
     });
   }
 
-  return { values, setValues, errors, saveError, pending, handleSubmit };
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    save();
+  }
+
+  function startNewList() {
+    if (setAsideTripList("createdTrips").ok) return save();
+    setListDamaged(false);
+    setSaveError(TRIP_NOT_SAVED_MESSAGE);
+  }
+
+  return {
+    values,
+    setValues,
+    errors,
+    saveError,
+    isListDamaged,
+    pending,
+    handleSubmit,
+    startNewList,
+  };
 }
 
 export default function TripSetupForm({
@@ -73,8 +107,8 @@ export default function TripSetupForm({
   // Inside a screen that has its own heading and padding.
   embedded?: boolean;
 }) {
-  const { values, setValues, errors, saveError, pending, handleSubmit } =
-    useTripSetup(onSaved, submit);
+  const setup = useTripSetup(onSaved, submit);
+  const { values, setValues, errors, saveError, pending, handleSubmit } = setup;
   const Title = embedded ? "h2" : "h1";
 
   return (
@@ -110,6 +144,9 @@ export default function TripSetupForm({
         <p role="alert" className="notice notice-danger">
           {saveError}
         </p>
+      )}
+      {setup.isListDamaged && (
+        <DamagedListNotice pending={pending} onStartNew={setup.startNewList} />
       )}
       <button type="submit" className="btn-primary" disabled={pending}>
         {pending ? "Working..." : "Start tracking"}

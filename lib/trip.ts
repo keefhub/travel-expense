@@ -1,6 +1,12 @@
 import type { Trip, SharedTripSummary } from "@/lib/types";
 import { getCurrencyForCountry, isSupportedCountry } from "@/lib/countries";
-import { COMMA_MESSAGE } from "@/lib/money";
+import {
+  decimalText,
+  isWholeUnitCurrency,
+  readDecimal,
+  toUnits,
+  writingProblem,
+} from "@/lib/money";
 
 export interface TripFormValues {
   destinationCountry: string;
@@ -23,7 +29,32 @@ export function calculateTripDurationDays(startDate: string, endDate: string): n
   return Math.round((end - start) / msPerDay) + 1;
 }
 
-export function validateTripForm(values: TripFormValues): TripValidationResult {
+const MAX_BUDGET = 1_000_000_000_000;
+
+// A budget as it is stored; null and undefined both mean none.
+export type StoredBudget = { currency: string; budget?: number | null };
+
+// Why a budget cannot be saved, or null. One already stored may stay.
+export function budgetProblem(
+  budget: number,
+  currency: string,
+  stored?: StoredBudget
+): string | null {
+  if (budget === stored?.budget && currency === stored.currency) return null;
+  if (!(budget > 0)) return "Enter a budget greater than 0.";
+  if (budget > MAX_BUDGET) {
+    return `Enter a budget of ${MAX_BUDGET.toLocaleString("en-US")} or less.`;
+  }
+  return toUnits(budget, currency) === 0
+    ? `Enter a budget of at least ${isWholeUnitCurrency(currency) ? 1 : 0.01}.`
+    : null;
+}
+
+// `stored` is the trip being edited, if there is one.
+export function validateTripForm(
+  values: TripFormValues,
+  stored?: StoredBudget
+): TripValidationResult {
   const errors: TripValidationResult["errors"] = {};
 
   if (values.destinationCountry.trim() === "" || !isSupportedCountry(values.destinationCountry)) {
@@ -42,12 +73,14 @@ export function validateTripForm(values: TripFormValues): TripValidationResult {
 
   const trimmedBudget = values.budget.trim();
   if (trimmedBudget !== "") {
-    const parsed = Number(trimmedBudget);
-    if (trimmedBudget.includes(",")) {
-      errors.budget = COMMA_MESSAGE;
-    } else if (!Number.isFinite(parsed) || parsed <= 0) {
-      errors.budget = "Enter a budget greater than 0.";
-    }
+    const problem =
+      writingProblem(trimmedBudget) ??
+      budgetProblem(
+        readDecimal(trimmedBudget),
+        getCurrencyForCountry(values.destinationCountry) ?? "",
+        stored
+      );
+    if (problem !== null) errors.budget = problem;
   }
 
   return { errors };
@@ -58,7 +91,7 @@ export function getTripFormValues(trip: Trip): TripFormValues {
     destinationCountry: trip.destinationCountry,
     startDate: trip.startDate,
     endDate: trip.endDate,
-    budget: trip.budget !== undefined ? String(trip.budget) : "",
+    budget: trip.budget !== undefined ? decimalText(trip.budget) : "",
   };
 }
 
@@ -88,7 +121,7 @@ export function tripFromForm(
     currency: currencyOf(values.destinationCountry) ?? "",
     startDate: values.startDate,
     endDate: values.endDate,
-    ...(budget !== "" ? { budget: Number(budget) } : {}),
+    ...(budget !== "" ? { budget: readDecimal(budget) } : {}),
   };
 }
 

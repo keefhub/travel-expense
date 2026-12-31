@@ -28,6 +28,7 @@ import SharedExpenseEditor from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
 import { useCategoryActions } from "@/hooks/useCategoryActions";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
+import { useStillHere } from "@/hooks/useStillHere";
 
 type EntryData = [SharedTripDetails, TripMembers, Category[]];
 
@@ -100,6 +101,7 @@ function useRecordSave({
   "token" | "viewer" | "reportFailure" | "setMembers"
 > & { refreshCategories(): Promise<void> }) {
   const router = useRouter();
+  const watchPlace = useStillHere();
   // One form records one expense, however often it has to be sent.
   const [retryKey] = useState(() => crypto.randomUUID());
 
@@ -113,6 +115,7 @@ function useRecordSave({
   return async function save(
     payload: CreateSharedExpensePayload
   ): Promise<SaveOutcome> {
+    const stillHere = watchPlace();
     const result = await createSharedExpense(
       viewer.tripId,
       { ...payload, retryKey },
@@ -128,7 +131,7 @@ function useRecordSave({
       return { saved: false, message: handled ? null : result.failure.message };
     }
 
-    router.push(`/trips/${token}/expenses/${result.data.id}`);
+    if (stillHere()) router.push(`/trips/${token}/expenses/${result.data.id}`);
     return { saved: true };
   };
 }

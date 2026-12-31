@@ -19,7 +19,30 @@ export function fromUnits(units: number, currency: string): number {
 // A stored fraction of a whole-unit currency keeps its two decimals.
 export function formatAmount(amount: number, currency: string): string {
   const whole = isWholeUnitCurrency(currency) && Number.isInteger(amount);
+  // From here on `toFixed` writes an exponent.
+  if (Math.abs(amount) >= 1e21) {
+    return decimalText(amount) + (whole ? "" : ".00");
+  }
   return amount.toFixed(whole ? 0 : 2);
+}
+
+// The number as it can be typed: every digit, never an exponent. A negative one
+// only when it is large.
+export function decimalText(value: number): string {
+  const [digits, exponent] = String(value).split("e");
+  if (exponent === undefined) return digits;
+  const [whole, fraction = ""] = digits.split(".");
+  const shift = Number(exponent);
+  return shift < 0
+    ? `0.${"0".repeat(-shift - 1)}${whole}${fraction}`
+    : whole + fraction.padEnd(shift, "0");
+}
+
+// A typed number, written as plain decimals. Anything else, such as "0x10" or
+// "1e3", is NaN.
+export function readDecimal(text: string): number {
+  const trimmed = text.trim();
+  return /^(\d+(\.\d*)?|\.\d+)$/.test(trimmed) ? Number(trimmed) : NaN;
 }
 
 export function formatMoney(amount: number, currency: string): string {
@@ -28,18 +51,33 @@ export function formatMoney(amount: number, currency: string): string {
 
 // A comma means "thousands" to some and "decimals" to others, so a number with
 // one is refused and never read either way.
-export const COMMA_MESSAGE =
+const COMMA_MESSAGE =
   "Do not use commas. Write the number like 1000 or 1.5.";
+
+const PLAIN_MESSAGE =
+  "Use only digits and a point. Write the number like 1000 or 1.5.";
+
+// Why a typed number is refused for how it is written, or null.
+export function writingProblem(text: string): string | null {
+  if (text.includes(",")) return COMMA_MESSAGE;
+  return Number.isNaN(readDecimal(text)) && Number(text) > 0
+    ? PLAIN_MESSAGE
+    : null;
+}
 
 export function wholeAmountsMessage(currency: string): string {
   return `${currency} amounts are whole numbers.`;
 }
 
-// Why an amount is too fine for its currency, or null.
+export const TOO_SMALL_MESSAGE =
+  "Amounts smaller than 0.01 cannot be recorded.";
+
+// Why an amount above zero is too fine for its currency, or null.
 export function amountProblem(amount: number, currency: string): string | null {
-  return isWholeUnitCurrency(currency) && !Number.isInteger(amount)
-    ? wholeAmountsMessage(currency)
-    : null;
+  if (isWholeUnitCurrency(currency)) {
+    return Number.isInteger(amount) ? null : wholeAmountsMessage(currency);
+  }
+  return toUnits(amount, currency) === 0 ? TOO_SMALL_MESSAGE : null;
 }
 
 // Integer units divided evenly, one extra each to the last ones.

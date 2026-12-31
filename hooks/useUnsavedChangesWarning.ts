@@ -1,22 +1,15 @@
 import { useEffect, useRef } from "react";
-import { guardHistory } from "@/lib/historyGuard";
+import { guardHistory, historyIndex } from "@/lib/historyGuard";
 
 const DISCARD_QUESTION =
   "Leaving this page will discard your unsaved expense. Continue?";
-
-// Where this page stands in the tab's history; undefined where a browser does
-// not say.
-function historyIndex(): number | undefined {
-  // Not in TypeScript's DOM types yet.
-  const { navigation } = window as Window & {
-    navigation?: { currentEntry: { index: number } | null };
-  };
-  return navigation?.currentEntry?.index;
-}
+// What is sent already cannot be taken back.
+const SAVING_QUESTION =
+  "Your expense is still being saved, and may be saved even if you leave. Leave this page?";
 
 // Asks before Back or Forward leaves the page. What it stops, the router never
 // sees.
-function watchHistory(onDiscard: () => void): () => void {
+function watchHistory(ask: () => boolean, onDiscard: () => void): () => void {
   const path = window.location.pathname;
   const index = historyIndex();
   // True while the step taken is being undone.
@@ -29,24 +22,31 @@ function watchHistory(onDiscard: () => void): () => void {
       return;
     }
     if (window.location.pathname === path) return;
-    if (window.confirm(DISCARD_QUESTION)) {
+    if (ask()) {
       onDiscard();
       return;
     }
     event.stopImmediatePropagation();
     isReturning = true;
-    const now = historyIndex();
-    // Without the index, the step is taken to have been Back.
-    window.history.go(index === undefined || now === undefined ? 1 : index - now);
+    // Without either place, the step is taken to have been Back. Never 0, which
+    // would reload the page.
+    const back = (index ?? NaN) - (historyIndex() ?? NaN);
+    window.history.go(back || 1);
   });
 }
 
 // `links: false` leaves moves within the app alone and warns only on refresh
-// or close.
+// or close. `saving` is true while the changes are being sent.
 export default function useUnsavedChangesWarning(
   isDirty: boolean,
-  { links = true }: { links?: boolean } = {}
+  { links = true, saving = false }: { links?: boolean; saving?: boolean } = {}
 ): void {
+  // A ref, so that a save that ends while a step is being undone leaves the
+  // listeners as they are.
+  const questionRef = useRef(DISCARD_QUESTION);
+  useEffect(() => {
+    questionRef.current = saving ? SAVING_QUESTION : DISCARD_QUESTION;
+  }, [saving]);
   const isDiscardingRef = useRef(false);
 
   useEffect(() => {
@@ -87,7 +87,7 @@ export default function useUnsavedChangesWarning(
       event.preventDefault();
       event.stopImmediatePropagation();
 
-      const confirmed = window.confirm(DISCARD_QUESTION);
+      const confirmed = window.confirm(questionRef.current);
       if (confirmed) {
         isDiscardingRef.current = true;
         window.location.assign(destination.href);
@@ -101,8 +101,11 @@ export default function useUnsavedChangesWarning(
   useEffect(() => {
     if (!isDirty || !links) return;
     // An entry from before the app was loaded reloads the page: not asked twice.
-    return watchHistory(() => {
-      isDiscardingRef.current = true;
-    });
+    return watchHistory(
+      () => window.confirm(questionRef.current),
+      () => {
+        isDiscardingRef.current = true;
+      }
+    );
   }, [isDirty, links]);
 }

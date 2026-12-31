@@ -1,6 +1,6 @@
 import type { Trip, SharedTripDetails, SharedTripLink } from "@/lib/types";
 import { getCurrencyForCountry } from "@/lib/countries";
-import { canSaveCreatedTrips } from "@/lib/storage";
+import { isStorageAvailable, isTripListDamaged } from "@/lib/storage";
 import { addCreatedTrip } from "@/lib/deviceTrips";
 import {
   currencyChangeToConfirm,
@@ -9,6 +9,7 @@ import {
   validateTripForm,
   type CurrencyChange,
   type SetupValues,
+  type StoredBudget,
   type TripFormValues,
   type TripValidationResult,
 } from "@/lib/trip";
@@ -53,6 +54,8 @@ export type CreateSharedTripResult =
       status: "invalid";
       errors: TripValidationResult["errors"] & { creatorName?: string };
     }
+  // The created trips on this device cannot be read, so nothing was sent.
+  | { status: "damaged-list" }
   | { status: "storage-error"; error: string }
   | { status: "failed"; error: string }
   | { status: "saved"; access: SharedTripLink };
@@ -69,7 +72,8 @@ export async function createSharedTrip(
   if (Object.keys(errors).length > 0) return { status: "invalid", errors };
 
   // A trip whose creator token cannot be kept is not worth creating.
-  if (!canSaveCreatedTrips()) {
+  if (isTripListDamaged("createdTrips")) return { status: "damaged-list" };
+  if (!isStorageAvailable()) {
     return { status: "storage-error", error: TRIP_NOT_SAVED_MESSAGE };
   }
 
@@ -108,21 +112,21 @@ export type SaveTripDetailsResult =
   | { status: "failed"; failure: TripFailure }
   | { status: "saved" };
 
-// `fromCurrency` is the currency the form was opened with: the server saves
-// nothing if the trip has another one by now.
+// `opened` is the trip the form was opened with: the server saves nothing if the
+// trip has another currency by now.
 export async function saveTripDetails(
   tripId: string,
   auth: ParticipantAuth,
   values: TripFormValues,
-  fromCurrency: string,
+  opened: StoredBudget,
   confirmed: CurrencyChange | null
 ): Promise<SaveTripDetailsResult> {
-  const { errors } = validateTripForm(values);
+  const { errors } = validateTripForm(values, opened);
   if (Object.keys(errors).length > 0) return { status: "invalid", errors };
 
   const trip = tripFromForm(values, getCurrencyForCountry);
   const unconfirmed = currencyChangeToConfirm(
-    fromCurrency,
+    opened.currency,
     trip.currency,
     confirmed
   );
@@ -151,7 +155,7 @@ export async function saveTripDetails(
       startDate: trip.startDate,
       endDate: trip.endDate,
       budget: trip.budget,
-      fromCurrency,
+      fromCurrency: opened.currency,
     },
   });
   if (!result.ok) return { status: "failed", failure: result.failure };

@@ -593,3 +593,32 @@ test("the rates and edit screens work on a phone by keyboard", async ({ page, re
   await expect(endDateField(page)).toHaveValue(T.endDate);
   expect(await pageWidth()).toBeLessThanOrEqual(360);
 });
+
+test("a stored budget above the limit is shown in digits and does not block other changes", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  await addExpense(request, trip);
+  const database = await localDatabase();
+  const store = (budget: number) =>
+    database.trip.update({ where: { id: trip.id }, data: { budget }, select: { id: true } });
+  try {
+    await store(1e308);
+    await seedDevice(page, { createdTrips: [createdEntry(trip, T)] });
+    await page.goto(`/trips/${trip.shareToken}`);
+    await expect(page.getByText(/^Budget: JPY 1\d{308}$/)).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText(/Infinity|NaN|e\+/);
+
+    await store(1e21);
+    await openEdit(page, trip);
+    await expect(budgetField(page)).toHaveValue(`1${"0".repeat(21)}`);
+    await endDateField(page).fill("2027-03-08");
+    await saveButton(page).click();
+    await expect(page.getByText("2027-03-01 to 2027-03-08")).toBeVisible();
+    await expect(page.getByText(`Budget: JPY 1${"0".repeat(21)}`, { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Remaining: JPY \d+$/)).toBeVisible();
+  } finally {
+    await database.$disconnect();
+  }
+});

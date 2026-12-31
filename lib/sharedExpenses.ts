@@ -4,10 +4,11 @@ import type {
   TripMembers,
 } from "@/lib/types";
 import {
-  COMMA_MESSAGE,
   amountProblem,
   isWholeUnitCurrency,
+  readDecimal,
   spreadUnits,
+  writingProblem,
 } from "@/lib/money";
 import { UNNAMED_CREATOR } from "@/lib/names";
 import type { EditExpensePayload } from "@/lib/expenseDraft";
@@ -153,8 +154,9 @@ export interface ExpenseMoney {
 export type ExpenseMoneyRefusal =
   | "currency-fixed"
   | "below-fixed"
-  | "whole-amount"
+  | "amount-too-fine"
   | "whole-share"
+  | "tiny-share"
   | "sum"
   | "whole-paid"
   | "paid-sum";
@@ -215,6 +217,15 @@ function tooManyFractions(
   return fractions > allowed;
 }
 
+// Whether a part that may change is above zero and would still show as 0.00.
+function hasTinyShare(parts: ShareInput[], fixed: ShareInput[]): boolean {
+  const fixedIds = new Set(fixed.map((s) => s.participantId));
+  return parts.some(
+    (s) =>
+      !fixedIds.has(s.participantId) && s.amount > 0 && toCents(s.amount) === 0
+  );
+}
+
 type PaidMoney = Pick<ExpenseMoney, "amount" | "currency" | "payers">;
 
 // Whether what each person paid is allowed. `stored` is null for a new expense.
@@ -263,7 +274,7 @@ export function checkExpenseMoney(
     return refuse("below-fixed");
   }
 
-  if (isAmountTooFine(next, stored)) return refuse("whole-amount");
+  if (isAmountTooFine(next, stored)) return refuse("amount-too-fine");
 
   if (!splitKept) {
     if (
@@ -272,6 +283,7 @@ export function checkExpenseMoney(
     ) {
       return refuse("whole-share");
     }
+    if (hasTinyShare(next.shares, fixed.shares)) return refuse("tiny-share");
     if (!addsUpTo(next.shares, next.amount)) return refuse("sum");
   }
 
@@ -311,19 +323,14 @@ export function validateExactSplit(
   amounts: Record<string, string>,
   selectedIds: string[]
 ): ExactSplitValidation {
-  // Said before a box left empty: a comma is the thing to put right.
-  if (selectedIds.some((id) => amounts[id]?.includes(","))) {
-    return { valid: false, error: COMMA_MESSAGE };
+  // Said before a box left empty: how a number is written is the thing to put right.
+  for (const id of selectedIds) {
+    const writing = writingProblem(amounts[id] ?? "");
+    if (writing !== null) return { valid: false, error: writing };
   }
 
   for (const id of selectedIds) {
-    const raw = amounts[id];
-    if (
-      raw === undefined ||
-      raw.trim() === "" ||
-      !Number.isFinite(Number(raw.trim())) ||
-      Number(raw.trim()) < 0
-    ) {
+    if (!Number.isFinite(readDecimal(amounts[id] ?? ""))) {
       return {
         valid: false,
         error: "Enter an amount for every selected participant.",
@@ -332,7 +339,7 @@ export function validateExactSplit(
   }
 
   const entered = selectedIds.map((id) => ({
-    amount: Number(amounts[id].trim()),
+    amount: readDecimal(amounts[id]),
   }));
 
   if (!addsUpTo(entered, totalAmount)) {
@@ -352,11 +359,14 @@ export function validatePayers(
     return allowEmpty ? undefined : "Choose at least one person who paid";
   }
   const typed = ids.map((id) => (amounts[id] ?? "").trim());
-  if (typed.some((raw) => raw.includes(","))) return COMMA_MESSAGE;
-  if (typed.some((raw) => raw === "" || !isPayerAmount(Number(raw)))) {
+  for (const raw of typed) {
+    const writing = writingProblem(raw);
+    if (writing !== null) return writing;
+  }
+  if (typed.some((raw) => !isPayerAmount(readDecimal(raw)))) {
     return "Enter an amount above zero for each person who paid";
   }
-  return typed.every((raw) => hasAtMostCents(Number(raw)))
+  return typed.every((raw) => hasAtMostCents(readDecimal(raw)))
     ? undefined
     : "Amounts paid can have at most 2 decimal places.";
 }
@@ -396,7 +406,7 @@ export function toSharesPayload(
     splitMethod === "even"
       ? calculateEvenSplit(totalAmount, selectedIds, currency)
       : Object.fromEntries(
-          selectedIds.map((id) => [id, Number(exactAmounts[id].trim())])
+          selectedIds.map((id) => [id, readDecimal(exactAmounts[id])])
         );
 
   return selectedIds.map((id) => ({

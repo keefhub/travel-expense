@@ -49,15 +49,18 @@ export function tripFigures(
     categoryUnits.set(group, (categoryUnits.get(group) ?? 0) + units);
   }
 
+  const total = fromUnits(totalUnits, trip.currency);
+  // Not finite for a budget stored before the limit that is too large to count.
+  const budgetUnits = toUnits(trip.budget ?? 0, trip.currency);
+
   return {
-    total: fromUnits(totalUnits, trip.currency),
+    total,
     remaining:
       trip.budget === undefined
         ? null
-        : fromUnits(
-            toUnits(trip.budget, trip.currency) - totalUnits,
-            trip.currency
-          ),
+        : Number.isFinite(budgetUnits)
+          ? fromUnits(budgetUnits - totalUnits, trip.currency)
+          : trip.budget - total,
     categoryTotals: Array.from(categoryUnits, ([category, units]) => ({
       category,
       amount: fromUnits(units, trip.currency),

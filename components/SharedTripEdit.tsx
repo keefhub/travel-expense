@@ -93,7 +93,7 @@ export default function SharedTripEdit({ token }: { token: string }) {
       viewer.tripId,
       viewer.auth,
       values,
-      trip.currency,
+      trip,
       confirmed
     );
     if (result.status !== "failed") return result;

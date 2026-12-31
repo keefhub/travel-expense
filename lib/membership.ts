@@ -44,6 +44,10 @@ export type TripViewer =
       joined: JoinedTrip;
     };
 
+const isHeld = (shareToken: string): boolean =>
+  findCreatorAccess(shareToken) !== null ||
+  findJoinedTrip(getJoinedTrips(), shareToken) !== null;
+
 // The links replaced on this device, so that a screen still at an old address
 // keeps working, also after a reload. Held in memory too, should storage fail.
 const replacedLinks = new Map<string, string>();
@@ -53,11 +57,13 @@ export function noteReplacedLink(oldToken: string, newToken: string): void {
   saveReplacedLink(oldToken, newToken);
 }
 
+// Where a replaced link leads now. A token this device still holds is not
+// followed any further: a member's own entry may keep the old link.
 export function currentToken(shareToken: string): string {
   const stored = getReplacedLinks();
   const seen = new Set<string>();
   let token = shareToken;
-  while (!seen.has(token)) {
+  while (!seen.has(token) && !isHeld(token)) {
     seen.add(token);
     const next =
       replacedLinks.get(token) ??

@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
+import DamagedListNotice from "@/components/DamagedListNotice";
 import NameField from "@/components/NameField";
 import SharedTripHome from "@/components/SharedTripHome";
 import SharedTripView from "@/components/SharedTripView";
@@ -22,6 +23,11 @@ import {
   forgetJoinKey,
 } from "@/lib/join";
 import { isStillOn } from "@/lib/membership";
+import {
+  SAVE_ERROR_MESSAGE,
+  isTripListDamaged,
+  setAsideTripList,
+} from "@/lib/storage";
 import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import { TRIP_ERRORS } from "@/lib/tripErrors";
@@ -44,6 +50,7 @@ export default function JoinTrip({ token }: { token: string }) {
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isListDamaged, setListDamaged] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const { pending, run } = useSubmitOnce();
   const [retryKeys] = useState(createRetryKeys);
@@ -89,9 +96,7 @@ export default function JoinTrip({ token }: { token: string }) {
   );
   const { reload } = useNewestRead(resolveLink);
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-
+  function join() {
     run(async () => {
       const validation = validateJoinName(name);
       if (validation.error) {
@@ -101,6 +106,12 @@ export default function JoinTrip({ token }: { token: string }) {
       }
 
       setNameError(null);
+      setSubmitError(null);
+      // Asked before joining: this device could not remember it.
+      const damaged = isTripListDamaged("joinedTrips");
+      setListDamaged(damaged);
+      if (damaged) return "again";
+
       // One key for this link in this tab: a join sent again, whatever the name
       // by then, is the same person.
       const key = keptJoinKey(token, () => retryKeys.keyFor(token));
@@ -124,6 +135,17 @@ export default function JoinTrip({ token }: { token: string }) {
       }
       return "done";
     });
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    join();
+  }
+
+  function startNewList() {
+    if (setAsideTripList("joinedTrips").ok) return join();
+    setListDamaged(false);
+    setSubmitError(SAVE_ERROR_MESSAGE);
   }
 
   if (view.status === "loading") {
@@ -171,6 +193,9 @@ export default function JoinTrip({ token }: { token: string }) {
             <p role="alert" className="notice notice-danger">
               {submitError}
             </p>
+          )}
+          {isListDamaged && (
+            <DamagedListNotice pending={pending} onStartNew={startNewList} />
           )}
           <button
             type="submit"

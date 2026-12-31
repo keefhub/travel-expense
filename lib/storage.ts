@@ -31,14 +31,15 @@ export function isStorageAvailable(): boolean {
   }
 }
 
-function safeGetItem<T>(key: string, fallback: T): T {
+// `unreadable` is what text that does not parse reads as.
+function safeGetItem<T>(key: string, fallback: T, unreadable = fallback): T {
   if (!isStorageAvailable()) return fallback;
   try {
     const raw = window.localStorage.getItem(key);
     if (raw === null) return fallback;
     return JSON.parse(raw) as T;
   } catch {
-    return fallback;
+    return unreadable;
   }
 }
 
@@ -50,10 +51,6 @@ function safeSetItem(key: string, value: unknown): SaveResult {
   } catch {
     return { ok: false, error: SAVE_ERROR_MESSAGE };
   }
-}
-
-export function getSharedTripLink(): SharedTripLink | null {
-  return safeGetItem<SharedTripLink | null>(STORAGE_KEYS.sharedTripLink, null);
 }
 
 export function saveSharedTripLink(link: SharedTripLink): SaveResult {
@@ -75,6 +72,18 @@ type Fields = Record<string, unknown>;
 const isObject = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const hasTexts = (value: unknown, fields: string[]): value is Fields =>
+  isObject(value) &&
+  fields.every((field) => typeof value[field] === "string" && value[field] !== "");
+
+// Null also for a damaged link, which is left as it is.
+export function getSharedTripLink(): SharedTripLink | null {
+  const link = safeGetItem<unknown>(STORAGE_KEYS.sharedTripLink, null);
+  return hasTexts(link, ["tripId", "shareToken", "creatorToken"])
+    ? (link as unknown as SharedTripLink)
+    : null;
+}
+
 // A stored list of trips, its damaged entries apart. Null when the stored text is
 // not a list at all: it is then left as it is, and never written over.
 function readTripList<T>(
@@ -94,10 +103,7 @@ function readTripList<T>(
   if (value === null) return none;
   if (!Array.isArray(value)) return null;
   const isEntry = (entry: unknown) =>
-    isObject(entry) &&
-    ["tripId", "shareToken", token].every(
-      (field) => typeof entry[field] === "string"
-    );
+    hasTexts(entry, ["tripId", "shareToken", token]);
   return {
     entries: value.filter(isEntry) as T[],
     damaged: value.filter((entry) => !isEntry(entry)),
@@ -128,12 +134,29 @@ export function saveCreatedTrips(trips: CreatedTrip[]): SaveResult {
   return saveTripList(STORAGE_KEYS.createdTrips, "creatorToken", trips);
 }
 
-// Whether a new creator access could be kept.
-export function canSaveCreatedTrips(): boolean {
-  return (
-    isStorageAvailable() &&
-    readTripList(STORAGE_KEYS.createdTrips, "creatorToken") !== null
-  );
+const LIST_TOKENS = {
+  createdTrips: "creatorToken",
+  joinedTrips: "participantToken",
+} as const;
+
+// Whether the stored text is not a list at all, so that nothing can be added.
+export function isTripListDamaged(list: keyof typeof LIST_TOKENS): boolean {
+  return readTripList(STORAGE_KEYS[list], LIST_TOKENS[list]) === null;
+}
+
+// Moves a damaged list's text to a key of its own, so that a new list can begin.
+// Only when the person asks for it.
+export function setAsideTripList(list: keyof typeof LIST_TOKENS): SaveResult {
+  if (!isTripListDamaged(list)) return { ok: true };
+  const key = STORAGE_KEYS[list];
+  try {
+    const text = window.localStorage.getItem(key) ?? "";
+    window.localStorage.setItem(`${key}:damaged-${crypto.randomUUID()}`, text);
+    window.localStorage.removeItem(key);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: SAVE_ERROR_MESSAGE };
+  }
 }
 
 export function getJoinedTrips(): JoinedTrip[] {
@@ -154,11 +177,11 @@ export function getReplacedLinks(): Record<string, string> {
   return isObject(links) ? (links as Record<string, string>) : {};
 }
 
+// Nothing is written over a value that is damaged.
 export function saveReplacedLink(oldToken: string, newToken: string): void {
-  safeSetItem(STORAGE_KEYS.replacedLinks, {
-    ...getReplacedLinks(),
-    [oldToken]: newToken,
-  });
+  const links = safeGetItem<unknown>(STORAGE_KEYS.replacedLinks, {}, "damaged");
+  if (links !== null && !isObject(links)) return;
+  safeSetItem(STORAGE_KEYS.replacedLinks, { ...links, [oldToken]: newToken });
 }
 
 export interface SoloValues {

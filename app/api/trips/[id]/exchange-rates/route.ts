@@ -1,3 +1,4 @@
+import { MAX_EXCHANGE_RATE } from "@/lib/currency";
 import { db } from "@/lib/db";
 import { readAmount, readBody, readText } from "@/lib/requestBody";
 import { actorOf, requireTripMember } from "@/lib/tripAccess";
@@ -47,7 +48,14 @@ export async function PUT(
 
       const currency = readText(body.currency);
       const rate = readAmount(body.rate);
-      if (currency === null || rate === null || rate <= 0) return invalidRate();
+      if (
+        currency === null ||
+        rate === null ||
+        rate <= 0 ||
+        rate > MAX_EXCHANGE_RATE
+      ) {
+        return invalidRate();
+      }
 
       // The rate was typed against a currency the trip no longer has.
       if (

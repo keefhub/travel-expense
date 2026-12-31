@@ -12,6 +12,7 @@ import {
   type TripFormValues,
   type TripValidationResult,
 } from "@/lib/trip";
+import { useStillHere } from "@/hooks/useStillHere";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import ConfirmPanel from "@/components/ConfirmPanel";
 import {
@@ -41,6 +42,7 @@ type SubmitTripEditValues = (
 // The typed values, and what the last save said about them.
 function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string) {
   const router = useRouter();
+  const watchPlace = useStillHere();
   const [values, setValues] = useState<TripFormValues>(() =>
     getTripFormValues(trip),
   );
@@ -52,6 +54,7 @@ function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string
   function save(confirmed: CurrencyChange | null) {
     run(async () => {
       setSaveError(null);
+      const stillHere = watchPlace();
       const result = await submit(values, confirmed);
       switch (result.status) {
         case "invalid":
@@ -74,7 +77,7 @@ function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string
           return "again";
         case "saved":
           setErrors({});
-          router.push(savedHref);
+          if (stillHere()) router.push(savedHref);
           return "done";
       }
     });

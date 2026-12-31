@@ -401,7 +401,7 @@ test("an unusable amount, one above the balance and a cancelled payment send not
   await openBalances(page, debt, debt.ben);
   const dialog = page.getByRole("dialog");
 
-  for (const amount of ["0", "-5", "abc", "25"]) {
+  for (const amount of ["0", "-5", "abc", "0.004", "0x5", "1e1", "25"]) {
     await openDialog(page);
     await dialog.getByLabel("Amount to settle").fill(amount);
     await dialogSettle(page).click();

@@ -40,6 +40,7 @@ import SharedExpenseEditor from "@/components/SharedExpenseEditor";
 import TripLoadState from "@/components/TripLoadState";
 import { useCategoryActions } from "@/hooks/useCategoryActions";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
+import { useStillHere } from "@/hooks/useStillHere";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 
 // No reply, so the change may or may not have been made.
@@ -162,17 +163,19 @@ function useExpenseDelete({
   reportFailure(failure: TripFailure): boolean;
 }) {
   const router = useRouter();
+  const watchPlace = useStillHere();
 
   // What the panel is to show; null when the screen has dealt with it.
   return async function remove(): Promise<string | null> {
     setNotice(null);
+    const stillHere = watchPlace();
     const result = await deleteSharedExpense(
       viewer.tripId,
       expenseId,
       viewer.auth
     );
     if (result.ok) {
-      router.replace(`/trips/${token}/expenses`);
+      if (stillHere()) router.replace(`/trips/${token}/expenses`);
       return null;
     }
     if (reportFailure(result.failure)) return null;

@@ -137,6 +137,10 @@ const NO_OTHER_CURRENCIES = "No other currencies recorded yet.";
 
 const INVALID_RATE = "Enter an exchange rate greater than 0.";
 
+const NOT_PLAIN = "Use only digits and a point. Write the number like 1000 or 1.5.";
+
+const RATE_LIMIT = "Enter an exchange rate of 1,000,000 or less.";
+
 const rateField = (page: Page) => page.getByLabel("Rate (1 USD = ? JPY)");
 
 const saveRateButton = (page: Page) => page.getByRole("button", { name: "Save exchange rate" });
@@ -228,10 +232,17 @@ test("an invalid rate is refused on the rates screen", async ({ page, request })
   const puts = countRatePuts(page);
   await openRates(page, trip, sam);
 
-  for (const typed of ["0", "abc"]) {
+  for (const [typed, message] of [
+    ["0", INVALID_RATE],
+    ["abc", INVALID_RATE],
+    ["0x10", NOT_PLAIN],
+    ["1e3", NOT_PLAIN],
+    ["1000000.01", RATE_LIMIT],
+    ["9".repeat(400), RATE_LIMIT],
+  ]) {
     await rateField(page).fill(typed);
     await saveRateButton(page).click();
-    await expect(page.getByText(INVALID_RATE)).toBeVisible();
+    await expect(page.getByText(message)).toBeVisible();
     await expect(rateField(page)).toHaveValue(typed);
   }
 
@@ -407,4 +418,57 @@ test("a member's saved rate is what the API reports and completes the balances",
       },
     },
   });
+});
+
+test("the server refuses a rate above the limit", async ({ request }) => {
+  const { trip } = await tripWithUsdDinner(request);
+
+  for (const rate of [1000001, 1e21, 1e308]) {
+    expect(
+      await putRate(request, trip, asCreator(trip), { currency: "USD", rate }),
+      String(rate)
+    ).toStrictEqual({ status: 400, body: { error: "Invalid exchange rate." } });
+  }
+  expect((await putRate(request, trip, asCreator(trip), { currency: "USD", rate: 1000000 })).status).toBe(200);
+});
+
+test("a stored rate above the limit counts as missing until it is replaced", async ({
+  page,
+  request,
+}) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  const database = await localDatabase();
+  try {
+    await database.exchangeRate.create({ data: { tripId: trip.id, currency: "USD", rate: 1e308 } });
+  } finally {
+    await database.$disconnect();
+  }
+  await seedSam(page, trip, sam);
+
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(page.getByText("Converted total is incomplete. Missing a rate for USD.")).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText(/Infinity|NaN|e\+/);
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(page.getByText("Balances are incomplete. Missing a rate for USD.")).toBeVisible();
+
+  await page.goto(`/trips/${trip.shareToken}/rates`);
+  await expect(rateField(page)).toHaveValue(/^1\d+$/);
+  await rateField(page).fill("150");
+  await saveRateButton(page).click();
+  await expect(page.getByText(RATE_SAVED)).toBeVisible();
+  await page.goto(`/trips/${trip.shareToken}/balances`);
+  await expect(owes(page)).toContainText("JPY 2250");
+});
+
+test("a very small rate is shown as it can be typed, and saves again", async ({ page, request }) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  expect(
+    (await putRate(request, trip, asCreator(trip), { currency: "USD", rate: 0.00000025 })).status
+  ).toBe(200);
+  await openRates(page, trip, sam);
+
+  await expect(rateField(page)).toHaveValue("0.00000025");
+  await saveRateButton(page).click();
+  await expect(page.getByText(RATE_SAVED)).toBeVisible();
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 0.00000025 }]);
 });

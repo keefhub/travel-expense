@@ -99,7 +99,7 @@ function refusalOf(
   if (money.ok) return null;
   return money.reason === "currency-fixed" || money.reason === "below-fixed"
     ? refuse("members-changed")
-    : moneyRefusal(money.reason, next.currency);
+    : moneyRefusal(money.reason, next);
 }
 
 function expenseReply(row: ExpenseRow, people: TripPeople): Response {

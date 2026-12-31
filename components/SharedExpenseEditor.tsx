@@ -150,6 +150,7 @@ function useExpenseDraft<Payload>({
 
   useUnsavedChangesWarning(
     JSON.stringify(draft) !== JSON.stringify(offered(start).draft),
+    { saving: saving.pending },
   );
 
   const change = (changes: Partial<ExpenseDraft>) =>

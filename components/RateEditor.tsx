@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
+import { decimalText } from "@/lib/money";
 import ConfirmPanel from "@/components/ConfirmPanel";
 import Field from "@/components/Field";
 
@@ -175,7 +176,7 @@ function useRateDraft(
 ) {
   function draftFor(currency: string) {
     const rate = currency === "" ? null : savedRate(currency);
-    return { currency, rateInput: rate === null ? "" : String(rate) };
+    return { currency, rateInput: rate === null ? "" : decimalText(rate) };
   }
 
   const [draft, setDraft] = useState(() => draftFor(currencies[0] ?? ""));

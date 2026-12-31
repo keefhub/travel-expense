@@ -6,7 +6,41 @@ type Guard = (event: PopStateEvent) => void;
 
 let guard: Guard | null = null;
 
+// Where an entry stands among those of this app, kept in the entry itself for
+// browsers without the Navigation API. The router writes the rest of the state.
+const PLACE = "travelExpensePlace";
+
+function placeOf(state: unknown): number | undefined {
+  const place = (state as Record<string, unknown> | null)?.[PLACE];
+  return typeof place === "number" ? place : undefined;
+}
+
+// Also wrapped before the router, which calls what it finds here.
+function numberEntries(history: History): void {
+  const push = history.pushState.bind(history);
+  const replace = history.replaceState.bind(history);
+  const at = (state: object | null, place: number) => ({
+    ...state,
+    [PLACE]: place,
+  });
+  history.pushState = (state, unused, url) =>
+    push(at(state, (placeOf(history.state) ?? 0) + 1), unused, url);
+  history.replaceState = (state, unused, url) =>
+    replace(at(state, placeOf(history.state) ?? 0), unused, url);
+}
+
+// Where this page stands in the tab's history; undefined for an entry the app
+// did not write.
+export function historyIndex(): number | undefined {
+  // Not in TypeScript's DOM types yet.
+  const { navigation } = window as Window & {
+    navigation?: { currentEntry: { index: number } | null };
+  };
+  return navigation?.currentEntry?.index ?? placeOf(window.history.state);
+}
+
 if (typeof window !== "undefined") {
+  numberEntries(window.history);
   window.addEventListener("popstate", (event) => guard?.(event));
 }
 

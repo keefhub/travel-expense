@@ -204,6 +204,8 @@ test("an unknown expense address says the expense was not found", async ({ page,
 
   await expect(page.getByRole("alert").filter({ hasText: "Expense not found." })).toBeVisible();
   await expect(page.getByText("could not be loaded")).toHaveCount(0);
+  // Trying again cannot bring it back.
+  await expect(button(page, "Retry")).toHaveCount(0);
 
   // A way out: the same is shown for an expense deleted since the screen was opened.
   await page.getByRole("link", { name: "Back to expenses" }).click();
@@ -1215,4 +1217,24 @@ test("a money edit beside a departed share keeps the old netting rule", async ({
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
   await page.goto(`/trips/${trip.shareToken}/balances`);
   await expect(balanceLine(page, "Alex owes Trip creator JPY 333.33")).toBeVisible();
+});
+
+test("an old amount outside today's limits can still be edited", async ({ page, request }) => {
+  const trip = await createTrip(request, U);
+  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
+
+  for (const [amount, shown] of [
+    [0.004, "USD 0.00"],
+    [5000000000, "USD 5000000000.00"],
+  ] as const) {
+    const expenseId = await writeOldExpense(trip, U.currency, amount, [
+      [null, "Trip creator", amount],
+    ]);
+    await openEditor(page, trip, expenseId);
+    await editorField(page, "Location").fill("Orchard");
+    await saveChanges(page);
+
+    await expect(fieldRow(page, "Location", "Orchard")).toHaveCount(1);
+    await expect(page.getByText(shown, { exact: true })).toBeVisible();
+  }
 });

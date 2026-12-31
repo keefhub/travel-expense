@@ -109,7 +109,7 @@ export async function POST(
         null,
         { shares: [], payers: [] }
       );
-      if (!money.ok) return moneyRefusal(money.reason, currency);
+      if (!money.ok) return moneyRefusal(money.reason, parsed.input);
 
       // Referential validation against this trip's participants.
       const people = await loadTripPeople(tx, access.trip);

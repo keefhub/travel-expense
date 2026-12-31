@@ -883,14 +883,26 @@ test("a member of a trip deleted while settling is told, and the device forgets 
   expect(await storedJoined(page)).toHaveLength(0);
 });
 
+const DAMAGED_LIST = "The list of trips saved on this device is damaged";
+
+/** The damaged texts kept beside a list that was started afresh. */
+const setAside = (page: Page, key: keyof typeof STORAGE_KEYS) =>
+  page.evaluate(
+    (prefix) =>
+      Object.entries({ ...window.localStorage })
+        .filter(([name]) => name.startsWith(prefix))
+        .map(([, text]) => text as string),
+    `${STORAGE_KEYS[key]}:damaged-`
+  );
+
 test("damaged lists of trips do not crash the home page, and their text is left alone", async ({
   page,
-  request,
 }) => {
-  const trip = await createTrip(request);
   const creates = countCreates(page);
   const damaged = { createdTrips: '{"not":"a list"', joinedTrips: '{"not":"a list"}' };
   await page.addInitScript((entries) => {
+    if (window.sessionStorage.getItem("seeded") !== null) return;
+    window.sessionStorage.setItem("seeded", "1");
     for (const [key, value] of entries) window.localStorage.setItem(key, value);
   }, [
     [STORAGE_KEYS.createdTrips, damaged.createdTrips],
@@ -902,11 +914,78 @@ test("damaged lists of trips do not crash the home page, and their text is left 
   await page.getByRole("button", { name: "Start tracking" }).click();
 
   // No trip is made that this device could not keep the token of.
-  await expect(page.getByRole("alert").filter({ hasText: "could not be saved" })).toBeVisible();
+  await expect(alertWith(page, DAMAGED_LIST)).toBeVisible();
   expect(creates).toEqual([]);
   expect(await stored(page, "createdTrips")).toBe(damaged.createdTrips);
+
+  // Only when asked is a new list started, and the damaged text is kept beside it.
+  await page.getByRole("button", { name: "Start a new list" }).click();
+  await expect(page).toHaveURL(/\/trips\/[^/]+$/, { timeout: 30_000 });
+  expect(creates).toHaveLength(1);
+  expect(await storedJson(page, "createdTrips")).toHaveLength(1);
+  expect(await setAside(page, "createdTrips")).toEqual([damaged.createdTrips]);
   expect(await stored(page, "joinedTrips")).toBe(damaged.joinedTrips);
-  expect(trip.id).toBeTruthy();
+});
+
+test("a friend with a damaged list of joined trips is told before joining", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const damaged = '{"not":"a list"}';
+  await page.addInitScript(
+    ([key, value]) => {
+      if (window.sessionStorage.getItem("seeded") !== null) return;
+      window.sessionStorage.setItem("seeded", "1");
+      window.localStorage.setItem(key, value);
+    },
+    [STORAGE_KEYS.joinedTrips, damaged]
+  );
+
+  await page.goto(`/join/${trip.shareToken}`);
+  await page.getByLabel("Your name").fill("Sam");
+  await page.getByRole("button", { name: "Join" }).click();
+  await expect(alertWith(page, DAMAGED_LIST)).toBeVisible();
+  expect(await participantNames(request, trip)).toEqual([]);
+  expect(await stored(page, "joinedTrips")).toBe(damaged);
+
+  await page.getByRole("button", { name: "Start a new list" }).click();
+  await expect(page.getByText("Joined as Sam.")).toBeVisible();
+  expect(await participantNames(request, trip)).toEqual(["Sam"]);
+  expect(await storedJoined(page)).toHaveLength(1);
+  expect(await setAside(page, "joinedTrips")).toEqual([damaged]);
+});
+
+test("a damaged old link does not trap the home page, and its text is left alone", async ({
+  page,
+}) => {
+  await seedDevice(page, { sharedTripLink: {} });
+
+  await page.goto("/");
+
+  await expect(heading(page, "Set up your trip")).toBeVisible();
+  await expect(page).toHaveURL("/");
+  expect(await storedJson(page, "sharedTripLink")).toEqual({});
+});
+
+test("a trip held under its old link opens, though this device replaced that link", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const sam = await join(request, trip, "Sam");
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, sam, "Sam")] });
+  // What "Generate new link" left here when this device was also the creator's.
+  await page.addInitScript(
+    ([from, to]) =>
+      window.localStorage.setItem("travel-expense:replaced-links", JSON.stringify({ [from]: to })),
+    [trip.shareToken, await newLink(request, trip)]
+  );
+
+  await page.goto("/");
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}`, { timeout: 30_000 });
+  await expect(page.getByText("Joined as Sam.")).toBeVisible({ timeout: 30_000 });
 });
 
 test("a damaged entry is passed over and kept beside the good ones", async ({ page, request }) => {

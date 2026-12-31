@@ -5,8 +5,11 @@ import {
   type ExpenseFormValues,
 } from "@/lib/expenses";
 import {
+  TOO_SMALL_MESSAGE,
+  amountProblem,
   formatAmount,
   formatMoney,
+  readDecimal,
   wholeAmountsMessage,
 } from "@/lib/money";
 import {
@@ -16,7 +19,6 @@ import {
   checkExpenseMoney,
   checkPaidMoney,
   fixedPayersOf,
-  isAmountTooFine,
   partitionShares,
   remainingAmount,
   sumCents,
@@ -255,7 +257,8 @@ function fixedMessage(
   ].join(" ");
 }
 
-// The form's field checks, then the whole-unit rule on an amount they accept.
+// The form's field checks, then what the currency allows of an amount they
+// accept. A stored amount left as it was is not judged again.
 function fieldErrors(
   draft: ExpenseDraft,
   amount: number,
@@ -267,9 +270,12 @@ function fieldErrors(
     trip,
     categoryNames,
   ).errors;
-  const next = { amount, currency: draft.currency };
-  if (errors.amount === undefined && isAmountTooFine(next, stored ?? null)) {
-    errors.amount = wholeAmountsMessage(draft.currency);
+  const { currency } = draft;
+  if (amount === stored?.amount && currency === stored.currency) {
+    delete errors.amount;
+  } else if (errors.amount === undefined) {
+    const problem = amountProblem(amount, currency);
+    if (problem !== null) errors.amount = problem;
   }
   return errors;
 }
@@ -299,7 +305,7 @@ function payersToSend(
     ...fixedPayers,
     ...draft.paidIds.map((id) => ({
       participantId: id === TRIP_CREATOR_ID ? null : id,
-      amount: Number((draft.paidAmounts[id] ?? "").trim()),
+      amount: readDecimal(draft.paidAmounts[id] ?? ""),
     })),
   ];
 }
@@ -363,6 +369,10 @@ function refusedErrors(
   };
 }
 
+// Nothing to divide yet: no amount, or digits beyond what can be counted.
+const countable = (amount: number): number =>
+  Number.isFinite(amount * 100) ? amount : 0;
+
 // What each ticked person owes under an even split: the stored shares when the
 // split is left as it was, else the remainder divided.
 function previewAmounts(
@@ -392,7 +402,7 @@ function checkSplit(
   stored: SharedExpense | undefined,
   amountRefused: boolean,
 ): { shares?: ShareInput[]; error?: string } {
-  const remainder = remainingAmount(amount || 0, fixedShares);
+  const remainder = remainingAmount(countable(amount), fixedShares);
   const { split } = validateAttribution(
     draft.selectedIds,
     draft.splitMethod,
@@ -432,6 +442,9 @@ function buildShares(
   // Only the split's reasons; the payers are judged by payerError.
   if (!money.ok && money.reason === "whole-share") {
     return { ok: false, error: wholeAmountsMessage(currency) };
+  }
+  if (!money.ok && money.reason === "tiny-share") {
+    return { ok: false, error: TOO_SMALL_MESSAGE };
   }
   if (!money.ok && money.reason === "sum") {
     return { ok: false, error: SUM_MISMATCH };
@@ -543,8 +556,8 @@ export function checkDraft(
   const amount =
     stored && draft.amount === seed!.amount
       ? stored.amount
-      : Number(draft.amount.trim());
-  const remainder = remainingAmount(amount || 0, fixedShares);
+      : readDecimal(draft.amount);
+  const remainder = remainingAmount(countable(amount), fixedShares);
   const { currency } = draft;
   const unsentSplit = seed !== null && sameSplit(draft, seed);
   // A split left as it was is not sent, so what is stored is what it previews.

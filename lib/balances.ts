@@ -6,11 +6,12 @@ import type {
   TripUnsettled,
 } from "@/lib/types";
 import {
-  COMMA_MESSAGE,
   amountProblem,
   apportion,
   formatMoney,
   isWholeUnitCurrency,
+  readDecimal,
+  writingProblem,
 } from "@/lib/money";
 import { usableRate } from "@/lib/currency";
 import { TRIP_CREATOR_ID } from "@/lib/sharedExpenses";
@@ -393,12 +394,12 @@ export function validateSettlementAmount(
   outstandingAmount: number,
   currency: string
 ): SettlementAmountValidation {
-  const trimmed = amountInput.trim();
-  const amount = Number(trimmed);
+  const writing = writingProblem(amountInput);
+  if (writing !== null) return { valid: false, error: writing };
 
-  if (trimmed.includes(",")) return { valid: false, error: COMMA_MESSAGE };
-
-  if (trimmed === "" || !Number.isFinite(amount) || amount <= 0) {
+  const amount = readDecimal(amountInput);
+  // Also refuses what rounds to nothing.
+  if (!(Math.round(amount * 100) > 0)) {
     return { valid: false, error: "Enter a valid amount greater than zero." };
   }
 

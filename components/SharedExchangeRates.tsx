@@ -6,6 +6,7 @@ import TripLoadState from "@/components/TripLoadState";
 import { useSharedTrip } from "@/hooks/useSharedTrip";
 import { validateExchangeRateInput } from "@/lib/currency";
 import type { TripViewer } from "@/lib/membership";
+import { decimalText, readDecimal } from "@/lib/money";
 import { fetchTripRates, saveTripRate } from "@/lib/sharedRates";
 import type { TripFailure, TripResult } from "@/lib/tripApi";
 import { TRIP_ERRORS } from "@/lib/tripErrors";
@@ -40,7 +41,7 @@ async function showNewerRate(
   const rate = rates.find((r) => r.currency === currency)?.rate;
   return rate === undefined || rate === null
     ? fallback
-    : `This rate has changed to 1 ${currency} = ${rate} ${tripCurrency}. Nothing was saved.`;
+    : `This rate has changed to 1 ${currency} = ${decimalText(rate)} ${tripCurrency}. Nothing was saved.`;
 }
 
 async function saveSharedRate(
@@ -56,7 +57,7 @@ async function saveSharedRate(
 
   const result = await saveTripRate(viewer.tripId, viewer.auth, {
     currency,
-    rate: Number(rateInput.trim()),
+    rate: readDecimal(rateInput),
     tripCurrency,
     previousRate: screen.shownRate(currency),
     confirmed,

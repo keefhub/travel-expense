@@ -57,7 +57,7 @@ export async function PATCH(
       if (!access.ok) return access.response;
       const { trip, member } = access;
 
-      const input = parseTripInput(body);
+      const input = parseTripInput(body, trip);
       const fromCurrency = readText(body.fromCurrency);
       if (input === null || fromCurrency === null) return invalidTrip();
 

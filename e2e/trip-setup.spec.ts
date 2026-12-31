@@ -96,6 +96,9 @@ test("the server refuses a new trip with an unsupported country, dates or budget
     { startDate: "2026-10-01", endDate: "2026-09-30" },
     { budget: 0 },
     { budget: -5 },
+    { budget: 0.4 },
+    { budget: 1000000000001 },
+    { budget: 1e308 },
     { destinationCountry: "Atlantis" },
   ]) {
     expect(await post({ ...J, ...wrong }), JSON.stringify(wrong)).toEqual({
@@ -216,6 +219,17 @@ test("invalid input shows a field message and creates nothing", async ({ page })
     await page.getByLabel("Budget (optional)").fill(budget);
     await startButton(page).click();
     await expect(page.getByText("Enter a budget greater than 0."), budget).toBeVisible();
+  }
+  for (const [budget, message] of [
+    ["0x10", "Use only digits and a point. Write the number like 1000 or 1.5."],
+    ["1e3", "Use only digits and a point. Write the number like 1000 or 1.5."],
+    ["0.4", "Enter a budget of at least 1."],
+    ["1000000000001", "Enter a budget of 1,000,000,000,000 or less."],
+    ["9".repeat(400), "Enter a budget of 1,000,000,000,000 or less."],
+  ]) {
+    await page.getByLabel("Budget (optional)").fill(budget);
+    await startButton(page).click();
+    await expect(page.getByText(message), budget).toBeVisible();
   }
 
   await expect(page).toHaveURL("/");

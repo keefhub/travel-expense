@@ -655,6 +655,9 @@ test("unusable amounts paid are refused", async ({ page, request }) => {
   await paidBox(page, "Alex").fill("100");
   await paidBox(page, "Ben").fill("-10.00");
   await refusedWith(aboveZero);
+  await paidBox(page, "Alex").fill("8e1");
+  await paidBox(page, "Ben").fill("0xA");
+  await refusedWith("Use only digits and a point. Write the number like 1000 or 1.5.");
 
   await paidTick(page, "Alex").uncheck();
   await paidTick(page, "Ben").uncheck();

@@ -1,4 +1,4 @@
-import { COMMA_MESSAGE } from "@/lib/money";
+import { readDecimal, writingProblem } from "@/lib/money";
 import type { Expense } from "@/lib/types";
 
 export interface CurrencyTotal {
@@ -18,8 +18,11 @@ export function getExpenseTotalsByCurrency(
     .sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
+export const MAX_EXCHANGE_RATE = 1_000_000;
+
 // The one rule for a usable rate: what an amount in `currency` is multiplied by
 // to be in the trip currency, or null when there is nothing to convert it with.
+// One stored before the limit and above it would make no sense of any amount.
 export function usableRate(
   rates: { currency: string; rate: number | null }[],
   currency: string,
@@ -27,7 +30,7 @@ export function usableRate(
 ): number | null {
   if (currency === tripCurrency) return 1;
   const rate = rates.find((r) => r.currency === currency)?.rate;
-  return typeof rate === "number" && Number.isFinite(rate) && rate > 0
+  return typeof rate === "number" && rate > 0 && rate <= MAX_EXCHANGE_RATE
     ? rate
     : null;
 }
@@ -50,13 +53,20 @@ export function validateExchangeRateInput(
     return { error: "Enter an exchange rate." };
   }
 
-  if (trimmed.includes(",")) {
-    return { error: COMMA_MESSAGE };
+  const writing = writingProblem(trimmed);
+  if (writing !== null) {
+    return { error: writing };
   }
 
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  const parsed = readDecimal(trimmed);
+  if (!(parsed > 0)) {
     return { error: "Enter an exchange rate greater than 0." };
+  }
+
+  if (parsed > MAX_EXCHANGE_RATE) {
+    return {
+      error: `Enter an exchange rate of ${MAX_EXCHANGE_RATE.toLocaleString("en-US")} or less.`,
+    };
   }
 
   return {};
