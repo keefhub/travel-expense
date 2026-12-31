@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { guardHistory, historyIndex, noteMoveStart } from "@/lib/historyGuard";
+import { guardHistory, historyIndex } from "@/lib/historyGuard";
 
 const DISCARD_QUESTION =
   "Leaving this page will discard your unsaved expense. Continue?";
@@ -91,9 +91,6 @@ export default function useUnsavedChangesWarning(
       if (confirmed) {
         isDiscardingRef.current = true;
         window.location.assign(destination.href);
-        // Not the router's move, so it has to be told here. Last, as starting it
-        // may give up an earlier one.
-        noteMoveStart(destination.href);
       }
     }
 
