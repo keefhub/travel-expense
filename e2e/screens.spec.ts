@@ -1,3 +1,4 @@
+// What every screen shares: size, contrast, dialogs, field errors and navigation.
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { STORAGE_KEYS } from "../lib/storage";
 import { createdEntry, createTrip, seedDevice } from "./support/sharedTrips";
@@ -29,9 +30,7 @@ const SEED = {
     expense("e1", 999999999, "JPY", "Food"),
     expense("e2", 45.5, "USD", "A category with a rather long name"),
   ],
-  [STORAGE_KEYS.categories]: [
-    { name: "A category with a rather long name", isDefault: false },
-  ],
+  [STORAGE_KEYS.categories]: [{ name: "A category with a rather long name", isDefault: false }],
 };
 
 async function seed(page: Page, data: Record<string, unknown> = SEED) {
@@ -56,24 +55,24 @@ const SCREENS = [
 ];
 
 for (const { path, heading } of SCREENS) {
-  test(`REDESIGN-01: ${path} fits a 375px phone and every control is at least 44px tall`, async ({
-    page,
-  }) => {
+  test(`${path} fits a 375px phone and every control is at least 44px tall`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 760 });
     await seed(page);
     await page.goto(path);
     await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
 
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-
-    const controls = page.locator("main, nav").locator(
-      "button, a, select, input:not([type=radio]):not([type=checkbox])",
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375
     );
+
+    const controls = page
+      .locator("main, nav")
+      .locator("button, a, select, input:not([type=radio]):not([type=checkbox])");
     const heights = await controls.evaluateAll((elements) =>
       elements.map((element) => ({
         name: element.getAttribute("aria-label") ?? element.id ?? element.textContent,
         height: element.getBoundingClientRect().height,
-      })),
+      }))
     );
     expect(heights.length).toBeGreaterThan(4);
     expect(heights.filter(({ height }) => height < 44)).toEqual([]);
@@ -81,7 +80,7 @@ for (const { path, heading } of SCREENS) {
 }
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`REDESIGN-02: text and control colours are readable in ${colorScheme}`, async ({ page }) => {
+  test(`text and control colours are readable in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     await page.goto("/");
 
@@ -105,7 +104,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       const pairs: [string, string, number][] = [
         ...texts.flatMap((t) => surfaces.map((s): [string, string, number] => [t, s, 4.5])),
         ...["accent", "border-strong"].flatMap((t) =>
-          surfaces.map((s): [string, string, number] => [t, s, 3]),
+          surfaces.map((s): [string, string, number] => [t, s, 3])
         ),
         ["accent-foreground", "accent", 4.5],
         ["accent-text", "accent-soft", 4.5],
@@ -121,7 +120,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
-test("REDESIGN-03: a dialog keeps typed text on a press outside, and Escape closes it and gives focus back", async ({
+test("a dialog keeps typed text on a press outside, and Escape closes it and gives focus back", async ({
   page,
   request,
 }) => {
@@ -140,8 +139,13 @@ test("REDESIGN-03: a dialog keeps typed text on a press outside, and Escape clos
 
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => document.activeElement?.closest("main, nav") !== null
-      && document.activeElement?.closest("dialog") === null)).toBe(false);
+    expect(
+      await page.evaluate(
+        () =>
+          document.activeElement?.closest("main, nav") !== null &&
+          document.activeElement?.closest("dialog") === null
+      )
+    ).toBe(false);
   }
 
   await page.keyboard.press("Escape");
@@ -150,7 +154,7 @@ test("REDESIGN-03: a dialog keeps typed text on a press outside, and Escape clos
   await expect(page.getByRole("option", { name: "Museums" })).toHaveCount(0);
 });
 
-test("REDESIGN-04: a field's error is tied to the field", async ({ page, request }) => {
+test("a field's error is tied to the field", async ({ page, request }) => {
   await openRecordForm(page, request);
   await page.getByRole("button", { name: "Save expense" }).click();
 
@@ -159,9 +163,7 @@ test("REDESIGN-04: a field's error is tied to the field", async ({ page, request
   await expect(amount).toHaveAccessibleDescription("Enter an amount.");
 });
 
-test("REDESIGN-05: the navigation is at the bottom on a phone and at the top on a desktop", async ({
-  page,
-}) => {
+test("the navigation is at the bottom on a phone and at the top on a desktop", async ({ page }) => {
   await seed(page);
   await page.setViewportSize({ width: 375, height: 760 });
   await page.goto("/");
@@ -177,7 +179,7 @@ test("REDESIGN-05: the navigation is at the bottom on a phone and at the top on 
   expect(title!.y).toBeGreaterThanOrEqual(desktop!.height);
 });
 
-test("REDESIGN-06: an unknown address says so and leads home", async ({ page }) => {
+test("an unknown address says so and leads home", async ({ page }) => {
   await seed(page);
   await page.goto("/nothing-here");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();

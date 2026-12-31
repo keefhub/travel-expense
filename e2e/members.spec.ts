@@ -1,15 +1,16 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
+// The people on a trip: their names, renaming, joining, leaving and being removed.
 import {
   test,
   expect,
   type APIRequestContext,
   type APIResponse,
+  type Locator,
   type Page,
 } from "@playwright/test";
-import type { PrismaClient } from "@prisma/client";
+import { type PrismaClient } from "@prisma/client";
 import { localDatabase } from "./support/database";
 import {
+  CREATOR,
   J,
   STORAGE_KEYS,
   addExpense,
@@ -30,11 +31,15 @@ import {
 
 // T is a trip whose creator sent a name; U is J alone, without one.
 const T = { ...J, creatorName: "Amira" };
+
 const SPACED = { ...J, creatorName: "  Amira  " };
+
 const LONG = { ...J, creatorName: "a".repeat(60) };
-const CREATOR = "__creator__";
+
 const NAME_NEEDED = { error: "Enter your name." };
+
 const NOT_AUTHORIZED = { error: "Not authorized." };
+
 const NOT_A_MEMBER = { error: "Not authorized.", code: "not-a-member" };
 
 interface Members {
@@ -77,9 +82,7 @@ function formerMemberRows(db: PrismaClient, participantId: string) {
     WHERE "participantId" = ${participantId}`;
 }
 
-test("E2E-01: a new creator is kept by name, trimmed and cut to 50 characters", async ({
-  request,
-}) => {
+test("a new creator is kept by name, trimmed and cut to 50 characters", async ({ request }) => {
   const spaced = await createTrip(request, SPACED);
   const long = await createTrip(request, LONG);
   const unnamed = await createTrip(request);
@@ -95,7 +98,7 @@ test("E2E-01: a new creator is kept by name, trimmed and cut to 50 characters", 
   });
 });
 
-test("E2E-02: a trip is not created with a blank creator name", async ({ request }) => {
+test("a trip is not created with a blank creator name", async ({ request }) => {
   // No other test uses this date, so a trip that starts on it was made here.
   const day = "1903-01-01";
   const startDate = new Date(day);
@@ -118,7 +121,7 @@ test("E2E-02: a trip is not created with a blank creator name", async ({ request
   }
 });
 
-test("E2E-03: a member and a creator change their own name", async ({ request }) => {
+test("a member and a creator change their own name", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
 
@@ -164,7 +167,7 @@ test("E2E-03: a member and a creator change their own name", async ({ request })
   }
 });
 
-test("E2E-04: nobody renames another person", async ({ request }) => {
+test("nobody renames another person", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   const chen = await join(request, trip, "Chen");
@@ -197,7 +200,7 @@ test("E2E-04: nobody renames another person", async ({ request }) => {
   });
 });
 
-test("E2E-05: a blank or unreadable name cannot be saved", async ({ request }) => {
+test("a blank or unreadable name cannot be saved", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
 
@@ -214,9 +217,7 @@ test("E2E-05: a blank or unreadable name cannot be saved", async ({ request }) =
   ]);
 });
 
-test("E2E-06: someone who is not a member can neither read nor change names", async ({
-  request,
-}) => {
+test("someone who is not a member can neither read nor change names", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   const chen = await join(request, trip, "Chen");
@@ -244,7 +245,7 @@ test("E2E-06: someone who is not a member can neither read nor change names", as
   });
 });
 
-test("E2E-07: the creator's record cannot be removed by anyone", async ({ request }) => {
+test("the creator's record cannot be removed by anyone", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   expect((await members(request, trip)).creatorName).toBe("Amira");
@@ -269,7 +270,7 @@ test("E2E-07: the creator's record cannot be removed by anyone", async ({ reques
   expect((await members(request, trip)).creatorName).toBe("Amira");
 });
 
-test("E2E-08: a member who leaves is remembered by their last name", async ({ request }) => {
+test("a member who leaves is remembered by their last name", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   const renamed = await rename(request, trip, ben.participantId, asMember(ben), {
@@ -288,62 +289,6 @@ test("E2E-08: a member who leaves is remembered by their last name", async ({ re
     expect(await formerMemberRows(db, ben.participantId)).toEqual([
       { participantId: ben.participantId, tripId: trip.id, name: "Benji" },
     ]);
-  } finally {
-    await db.$disconnect();
-  }
-});
-
-test("E2E-09: the migration remembers members who had already left", async ({ request }) => {
-  const trip = await createTrip(request);
-  const ben = await join(request, trip, "Ben");
-  // Ben paid and owes the whole of it.
-  const recorded = await request.post(`/api/trips/${trip.id}/expenses`, {
-    headers: asCreator(trip),
-    data: {
-      amount: 1000,
-      currency: "JPY",
-      category: "Food",
-      date: "2026-10-02",
-      paymentMethod: "Cash",
-      location: "Tokyo",
-      payerParticipantId: ben.participantId,
-      shares: [{ participantId: ben.participantId, amount: 1000 }],
-    },
-  });
-  expect(recorded.status()).toBe(201);
-  // A second expense, the creator's own, which names nobody who left.
-  await addExpense(request, trip);
-  await removeMember(request, trip, ben);
-
-  const migration = readFileSync(
-    path.resolve("prisma/migrations/20261230000000_add_member_names/migration.sql"),
-    "utf8"
-  );
-  const inserts = migration
-    .replace(/--.*$|\/\*[\s\S]*?\*\//gm, " ")
-    .split(";")
-    .map((statement) => statement.trim())
-    .filter((statement) => /\bINSERT\s+INTO\s+(?:"public"\.)?"FormerMember"/i.test(statement));
-  expect(inserts).toHaveLength(1);
-
-  const db = await localDatabase();
-  try {
-    // The state before this change: Ben left and nothing remembers him.
-    await db.$executeRaw`DELETE FROM "FormerMember" WHERE "participantId" = ${ben.participantId}`;
-    const stored = () =>
-      db.expense.findMany({
-        where: { tripId: trip.id },
-        include: { shares: { orderBy: { id: "asc" } } },
-        orderBy: { id: "asc" },
-      });
-    const before = await stored();
-
-    await db.$executeRawUnsafe(inserts[0]);
-
-    expect(await formerMemberRows(db, ben.participantId)).toEqual([
-      { participantId: ben.participantId, tripId: trip.id, name: "Ben" },
-    ]);
-    expect(await stored()).toEqual(before);
   } finally {
     await db.$disconnect();
   }
@@ -471,7 +416,7 @@ function namesOn(expense: ExpenseReply) {
   };
 }
 
-test("E2E-10: a renamed member shows by the new name on an expense and in balances", async ({
+test("a renamed member shows by the new name on an expense and in balances", async ({
   request,
 }) => {
   const trip = await createTrip(request, T);
@@ -501,7 +446,7 @@ test("E2E-10: a renamed member shows by the new name on an expense and in balanc
   expect(await balanceLines(request, trip)).toEqual(lines);
 });
 
-test("E2E-11: an older trip's creator takes a name everywhere and can be settled with", async ({
+test("an older trip's creator takes a name everywhere and can be settled with", async ({
   request,
 }) => {
   const trip = await createTrip(request);
@@ -532,7 +477,7 @@ test("E2E-11: an older trip's creator takes a name everywhere and can be settled
   expect(await balanceLines(request, trip)).toEqual([]);
 });
 
-test("E2E-12: a new expense stores the creator's name, or Trip creator when unnamed", async ({
+test("a new expense stores the creator's name, or Trip creator when unnamed", async ({
   request,
 }) => {
   const named = await createTrip(request, T);
@@ -562,7 +507,7 @@ test("E2E-12: a new expense stores the creator's name, or Trip creator when unna
   }
 });
 
-test("E2E-13: a member who left shows by their last name", async ({ request }) => {
+test("a member who left shows by their last name", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   const { id } = await record(request, trip, 1000, ben.participantId, [
@@ -584,7 +529,7 @@ test("E2E-13: a member who left shows by their last name", async ({ request }) =
   ]);
 });
 
-test("E2E-14: a rename does not change who owes whom", async ({ request }) => {
+test("a rename does not change who owes whom", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ann = await join(request, trip, "Ann");
   const bob = await join(request, trip, "Bob");
@@ -605,7 +550,7 @@ test("E2E-14: a rename does not change who owes whom", async ({ request }) => {
   ]);
 });
 
-test("E2E-15: someone only on a settlement is still named in balances", async ({ request }) => {
+test("someone only on a settlement is still named in balances", async ({ request }) => {
   const trip = await createTrip(request, T);
   const ana = await join(request, trip, "Ana");
   const ben = await join(request, trip, "Ben");
@@ -623,7 +568,7 @@ test("E2E-15: someone only on a settlement is still named in balances", async ({
   ]);
 });
 
-test("E2E-16: the creator's record cannot be a payer or a share", async ({ request }) => {
+test("the creator's record cannot be a payer or a share", async ({ request }) => {
   const trip = await createTrip(request, T);
   const db = await localDatabase();
   try {
@@ -642,9 +587,7 @@ test("E2E-16: the creator's record cannot be a payer or a share", async ({ reque
     }
     expect(await db.expense.count({ where: { tripId: trip.id } })).toBe(0);
 
-    const { id } = await record(request, trip, 1000, null, [
-      { participantId: null, amount: 1000 },
-    ]);
+    const { id } = await record(request, trip, 1000, null, [{ participantId: null, amount: 1000 }]);
     const stored = () =>
       db.expense.findUniqueOrThrow({
         where: { id },
@@ -684,9 +627,13 @@ const storedNames = async (page: Page) =>
   (await storedJoined(page)).map((entry) => entry.participantName);
 
 const rows = (page: Page) => page.getByRole("main").getByRole("listitem");
+
 const rowOf = (page: Page, name: string) => rows(page).filter({ hasText: name });
+
 const changeName = (page: Page) => page.getByRole("button", { name: "Change name" });
+
 const nameField = (page: Page) => page.getByLabel("Your name");
+
 const saveName = (page: Page) => page.getByRole("button", { name: "Save name" });
 
 async function openParticipants(page: Page, trip: CreatedSharedTrip): Promise<void> {
@@ -728,11 +675,7 @@ async function expectOneBalance(
 
 const isPatch = (method: string) => method === "PATCH";
 
-test("E2E-17: a member changes their name and sees it everywhere", async ({
-  page,
-  request,
-  browser,
-}) => {
+test("a member changes their name and sees it everywhere", async ({ page, request, browser }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   const { id } = await record(request, trip, 1000, ben.participantId, [
@@ -773,7 +716,7 @@ test("E2E-17: a member changes their name and sees it everywhere", async ({
   }
 });
 
-test("E2E-19: a blank name is not sent", async ({ page, request }) => {
+test("a blank name is not sent", async ({ page, request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   await memberDevice(page, trip, ben, "Ben");
@@ -798,7 +741,7 @@ test("E2E-19: a blank name is not sent", async ({ page, request }) => {
   expect(patches).toEqual([]);
 });
 
-test("E2E-20: a change that does not arrive keeps the form and can be sent again", async ({
+test("a change that does not arrive keeps the form and can be sent again", async ({
   page,
   request,
 }) => {
@@ -829,10 +772,7 @@ test("E2E-20: a change that does not arrive keeps the form and can be sent again
   await expect(rowOf(page, "Benji").getByText("Benji", { exact: true })).toBeVisible();
 });
 
-test("E2E-21: a member removed while changing their name is told so", async ({
-  page,
-  request,
-}) => {
+test("a member removed while changing their name is told so", async ({ page, request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   await memberDevice(page, trip, ben, "Ben");
@@ -858,7 +798,7 @@ test("E2E-21: a member removed while changing their name is told so", async ({
   }
 });
 
-test("E2E-22: only your own row offers a name change", async ({ page, request, browser }) => {
+test("only your own row offers a name change", async ({ page, request, browser }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   await join(request, trip, "Chen");
@@ -871,6 +811,7 @@ test("E2E-22: only your own row offers a name change", async ({ page, request, b
   await expect(changeName(page)).toHaveCount(1);
   await expect(rowOf(page, "Amira").getByRole("button", { name: "Change name" })).toBeVisible();
   await expect(rowOf(page, "Amira").getByRole("button", { name: "Remove" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Leave" })).toHaveCount(0);
 
   const memberContext = await browser.newContext();
   try {
@@ -892,7 +833,7 @@ test("E2E-22: only your own row offers a name change", async ({ page, request, b
   }
 });
 
-test("E2E-23: the creator of an older trip takes a name", async ({ page, request }) => {
+test("the creator of an older trip takes a name", async ({ page, request }) => {
   const trip = await createTrip(request);
   const alex = await join(request, trip, "Alex");
   const { id } = await record(request, trip, 1000, null, [
@@ -918,10 +859,7 @@ test("E2E-23: the creator of an older trip takes a name", async ({ page, request
   await expect(page.getByText("Trip creator")).toHaveCount(0);
 });
 
-test("E2E-24: a new creator is offered by name as payer and in the split", async ({
-  page,
-  request,
-}) => {
+test("a new creator is offered by name as payer and in the split", async ({ page, request }) => {
   const trip = await createTrip(request, T);
   await join(request, trip, "Ben");
   const expenseId = await addExpense(request, trip);
@@ -942,7 +880,7 @@ test("E2E-24: a new creator is offered by name as payer and in the split", async
   await expectPeople();
 });
 
-test("E2E-25: a long name is changed by keyboard without the screen widening", async ({
+test("a long name is changed by keyboard without the screen widening", async ({
   page,
   request,
 }) => {
@@ -967,10 +905,7 @@ test("E2E-25: a long name is changed by keyboard without the screen widening", a
   expect(await width()).toBeLessThanOrEqual(375);
 });
 
-test("E2E-26: the participants screen refreshes a member's saved name", async ({
-  page,
-  request,
-}) => {
+test("the participants screen refreshes a member's saved name", async ({ page, request }) => {
   const trip = await createTrip(request, T);
   const ben = await join(request, trip, "Ben");
   await renameOk(request, trip, ben.participantId, asMember(ben), "Benji");
@@ -982,7 +917,7 @@ test("E2E-26: the participants screen refreshes a member's saved name", async ({
   await expect.poll(() => storedNames(page)).toEqual(["Benji"]);
 });
 
-test("E2E-27: a removal made while a name is being saved is kept", async ({ page, request }) => {
+test("a removal made while a name is being saved is kept", async ({ page, request }) => {
   const trip = await createTrip(request, T);
   await join(request, trip, "Chen");
   await creatorDevice(page, trip);
@@ -1015,6 +950,7 @@ test("E2E-27: a removal made while a name is being saved is kept", async ({ page
 // Trip setup.
 
 const NAME_HINT = "Enter your name.";
+
 const startTracking = (page: Page) => page.getByRole("button", { name: "Start tracking" });
 
 /** Every POST that creates a shared trip, as sent by this page. */
@@ -1026,26 +962,7 @@ async function expectSetupHolds(page: Page, name: string): Promise<void> {
   await expect(page.getByLabel("Budget (optional)")).toHaveValue(String(J.budget));
 }
 
-test("E2E-28: a new creator is listed, pays and is split with by their name", async ({ page }) => {
-  await page.goto("/");
-  await fillTripSetup(page);
-  await nameField(page).fill("Amira");
-  await startTracking(page).click();
-  await expect(page).toHaveURL(/\/trips\/[^/]+$/);
-  const tripPath = new URL(page.url()).pathname;
-
-  await page.getByRole("main").getByRole("link", { name: "Manage participants" }).click();
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).getByText("Amira", { exact: true })).toBeVisible();
-  await expect(rows(page).getByText("Trip creator", { exact: true })).toBeVisible();
-
-  await page.goto(`${tripPath}/expenses/new`);
-  await expect(page.getByLabel("Payer").getByRole("option")).toHaveText(["Amira"]);
-  await expect(page.getByRole("checkbox")).toHaveCount(1);
-  await expect(page.getByRole("checkbox", { name: "Amira" })).toBeVisible();
-});
-
-test("E2E-29: a trip is not set up without a name", async ({ page, browser }) => {
+test("a trip is not set up without a name", async ({ page, browser }) => {
   const attempt = async (device: Page, blank: string) => {
     const creates = countCreates(device);
     await device.goto("/");
@@ -1075,15 +992,13 @@ test("E2E-29: a trip is not set up without a name", async ({ page, browser }) =>
   }
 });
 
-test("E2E-30: a second trip's name starts empty, stops at 50 and survives a failure", async ({
+test("a second trip's name starts empty, stops at 50 and survives a failure", async ({
   page,
   request,
 }) => {
   const first = await createTrip(request, T);
   await creatorDevice(page, first);
-  await page.route("**/api/trips", (route) =>
-    route.fulfill({ status: 500, json: { error: "x" } })
-  );
+  await page.route("**/api/trips", (route) => route.fulfill({ status: 500, json: { error: "x" } }));
 
   await page.goto("/trip/new");
   await expect(nameField(page)).toHaveValue("");
@@ -1108,29 +1023,85 @@ test("E2E-30: a second trip's name starts empty, stops at 50 and survives a fail
   await expectSetupHolds(page, "a".repeat(50));
 });
 
-test("E2E-31: the name is asked for with the trip fields and counts as unsaved input", async ({
+// Leaving and removing.
+
+const dialogButton = (page: Page, name: string) =>
+  page.getByRole("dialog").getByRole("button", { name, exact: true });
+
+/** The creator presses Remove on one row, and the confirmation opens. */
+async function askToRemove(page: Page, row: Locator): Promise<void> {
+  await row.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+}
+
+test("the creator removes one of two people with the same name, and nobody else", async ({
   page,
+  request,
 }) => {
-  const dialogs: string[] = [];
-  page.on("dialog", async (dialog) => {
-    dialogs.push(dialog.type());
-    await dialog.accept();
+  const trip = await createTrip(request);
+  const first = await join(request, trip, "Alex");
+  await join(request, trip, "Alex");
+  const cass = await join(request, trip, "Cass");
+  await creatorDevice(page, trip);
+  await openParticipants(page, trip);
+  await expect(rowOf(page, "Alex")).toHaveCount(2);
+
+  await askToRemove(page, rowOf(page, "Alex").nth(1));
+  await dialogButton(page, "Remove").click();
+
+  await expect(rowOf(page, "Alex")).toHaveCount(1);
+  for (const name of ["Alex", "Cass"]) {
+    await expect(rowOf(page, name).getByRole("button", { name: "Remove" })).toBeVisible();
+  }
+  await expect(rowOf(page, "Trip creator")).toBeVisible();
+  expect((await members(request, trip)).participants.map(({ id }) => id)).toEqual([
+    first.participantId,
+    cass.participantId,
+  ]);
+});
+
+test("a member leaves, lands on home and the device forgets the trip", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const alex = await join(request, trip, "Alex");
+  await memberDevice(page, trip, alex, "Alex");
+  await openParticipants(page, trip);
+
+  await rowOf(page, "Alex").getByRole("button", { name: "Leave" }).click();
+  await dialogButton(page, "Leave").click();
+
+  await expect(page).toHaveURL("/");
+  expect(await storedJoined(page)).toEqual([]);
+  expect((await members(request, trip)).participants).toEqual([]);
+});
+
+test("a removal that is cancelled sends nothing, and one that is lost says so", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  await join(request, trip, "Alex");
+  await creatorDevice(page, trip);
+  let deletes = 0;
+  await page.route("**/api/trips/*/participants/*", (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    deletes += 1;
+    return route.abort();
   });
-  await page.goto("/");
+  await openParticipants(page, trip);
 
-  await startTracking(page).click();
-  await expect(page.getByText("Enter a start date.")).toBeVisible();
-  await expect(page.getByText(NAME_HINT)).toBeVisible();
+  await askToRemove(page, rowOf(page, "Alex"));
+  await dialogButton(page, "Cancel").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(rowOf(page, "Alex")).toBeVisible();
+  expect(deletes).toBe(0);
 
-  // A reload of the untouched form asks nothing; then only a name is typed.
-  await page.reload();
-  await expect(nameField(page)).toHaveValue("");
-  expect(dialogs).toEqual([]);
-  // A click first: the browser only warns on a page the user has touched.
-  await nameField(page).click();
-  await nameField(page).pressSequentially("Amira");
-  await page.reload();
-
-  await expect(nameField(page)).toHaveValue("");
-  expect(dialogs).toEqual(["beforeunload"]);
+  await askToRemove(page, rowOf(page, "Alex"));
+  await dialogButton(page, "Remove").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "Could not reach the server"
+  );
+  await expect(rowOf(page, "Alex")).toBeVisible();
 });

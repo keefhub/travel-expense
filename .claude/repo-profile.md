@@ -28,7 +28,8 @@ Two traps, both hit in practice:
 
 ## Behavioral gate
 
-**Playwright** (`@playwright/test`), config at `playwright.config.ts`, specs in `e2e/`.
+**Playwright** (`@playwright/test`), config at `playwright.config.ts`, specs in `e2e/`, one file per area
+of the app, with shared helpers in `e2e/support/`.
 
 There is **no unit-test runner** in this repo, and none is planned. Do not write plan steps that
 invoke `jest`, `vitest`, or `npm test` — they do not exist. Behavior a compiler cannot see is

@@ -1,6 +1,14 @@
+// Recording an expense: the form, unsaved input, and saves that fail.
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import {
+  createTrip,
+  join,
+  joinedEntry,
+  seedDevice,
+  type CreatedSharedTrip,
+  type Participant,
+} from "./support/sharedTrips";
 
-// Keys and shapes come from lib/storage.ts and lib/types.ts.
 const TRIP = {
   destinationCountry: "Singapore",
   currency: "SGD",
@@ -8,70 +16,21 @@ const TRIP = {
   endDate: "2027-03-31",
 };
 
-interface SharedTripWithAna {
-  id: string;
-  shareToken: string;
-  creatorToken: string;
-  participantId: string;
-  participantToken: string;
+type SharedTripWithAna = CreatedSharedTrip & Participant;
+
+async function createSharedTripWithAna(request: APIRequestContext): Promise<SharedTripWithAna> {
+  const trip = await createTrip(request, TRIP);
+  return { ...trip, ...(await join(request, trip, "Ana")) };
 }
 
-// Creates a shared trip on the server and joins it as Ana.
-async function createSharedTripWithAna(
-  request: APIRequestContext
-): Promise<SharedTripWithAna> {
-  const created = await request.post("/api/trips", { data: TRIP });
-  expect(created.status()).toBe(201);
-  const trip = (await created.json()) as {
-    id: string;
-    shareToken: string;
-    creatorToken: string;
-  };
-
-  const joined = await request.post(`/api/join/${trip.shareToken}`, {
-    data: { name: "Ana" },
-  });
-  expect(joined.status()).toBe(201);
-  const ana = (await joined.json()) as {
-    participantId: string;
-    participantToken: string;
-  };
-
-  return {
-    id: trip.id,
-    shareToken: trip.shareToken,
-    creatorToken: trip.creatorToken,
-    participantId: ana.participantId,
-    participantToken: ana.participantToken,
-  };
-}
-
-// Creates a shared trip with member Ana and seeds Ana's device. Answers the
-// path of her "Record an expense" screen.
-async function seedSharedTripAsAna(
-  page: Page,
-  request: APIRequestContext
-): Promise<string> {
-  return seedAnaDevice(page, await createSharedTripWithAna(request));
-}
+// A trip with member Ana on her device. Answers the path of her "Record an expense" screen.
+const seedSharedTripAsAna = async (page: Page, request: APIRequestContext) =>
+  seedAnaDevice(page, await createSharedTripWithAna(request));
 
 // Seeds Ana's device with a trip she has joined. Answers the path of her
 // "Record an expense" screen.
 async function seedAnaDevice(page: Page, trip: SharedTripWithAna): Promise<string> {
-  await page.addInitScript(
-    (entry) => {
-      window.localStorage.setItem("travel-expense:joined-trips", JSON.stringify([entry]));
-    },
-    {
-      tripId: trip.id,
-      shareToken: trip.shareToken,
-      participantId: trip.participantId,
-      participantToken: trip.participantToken,
-      participantName: "Ana",
-      trip: { id: trip.id, ...TRIP },
-    }
-  );
-
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, trip, "Ana", TRIP)] });
   return `/trips/${trip.shareToken}/expenses/new`;
 }
 
@@ -98,10 +57,11 @@ function watchDialogs(page: Page): string[] {
 test.describe("in Asia/Singapore", () => {
   test.use({ timezoneId: "Asia/Singapore" });
 
-  test("E2E-02: a new shared expense starts with the local date and the untouched form leaves without a dialog", async ({
+  test("a new expense starts with the local date, keeps it past midnight, and leaves without a question while untouched", async ({
     page,
     request,
   }) => {
+    // Still the day before in UTC.
     await page.clock.setFixedTime(new Date("2027-03-15T07:00:00+08:00"));
     const path = await seedSharedTripAsAna(page, request);
     const dialogs = watchDialogs(page);
@@ -109,24 +69,10 @@ test.describe("in Asia/Singapore", () => {
     await openForm(page, path);
     await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
     await bottomBarLink(page, "Home").click();
-
     await expect(page).toHaveURL(path.replace("/expenses/new", ""));
     expect(dialogs).toEqual([]);
-  });
 
-  test("E2E-05 [guard]: an untouched shared form is not unsaved and the date stays as it was when the form opened", async ({
-    page,
-    request,
-  }) => {
     await page.clock.setFixedTime(new Date("2027-03-15T23:59:00+08:00"));
-    const path = await seedSharedTripAsAna(page, request);
-    const dialogs = watchDialogs(page);
-
-    await openForm(page, path);
-    await bottomBarLink(page, "Home").click();
-    await expect(page).toHaveURL(path.replace("/expenses/new", ""));
-    expect(dialogs).toEqual([]);
-
     await bottomBarLink(page, "Add Expense").click();
     await expect(page.getByLabel("Date")).toHaveValue("2027-03-15");
     await page.clock.setFixedTime(new Date("2027-03-16T00:01:00+08:00"));
@@ -140,7 +86,7 @@ test.describe("in Asia/Singapore", () => {
 test.describe("in America/New_York", () => {
   test.use({ timezoneId: "America/New_York" });
 
-  test("E2E-04: a new shared expense starts with the local date late in the evening", async ({
+  test("a new expense starts with the local date late in the evening", async ({
     page,
     request,
   }) => {
@@ -155,7 +101,7 @@ test.describe("in America/New_York", () => {
 
 const LIMIT_MESSAGE = "Enter an amount of 999,999,999 or less.";
 
-// Fills either expense form with the "Filled" values, an amount of 1000000000
+// Fills the expense form with the "Filled" values, an amount of 1000000000
 // VND and the description "Boat".
 async function fillAboveLimit(page: Page): Promise<void> {
   await page.getByLabel("Amount", { exact: true }).fill("1000000000");
@@ -178,7 +124,7 @@ async function expectRefused(page: Page, amount: string): Promise<void> {
   await expect(page.getByLabel("Description (optional)")).toHaveValue("Boat");
 }
 
-test("E2E-08: the shared form refuses an amount above the limit without sending it", async ({
+test("the shared form refuses an amount above the limit without sending it", async ({
   page,
   request,
 }) => {
@@ -213,7 +159,7 @@ test("E2E-08: the shared form refuses an amount above the limit without sending 
   expect(sent).toHaveLength(1);
 });
 
-test("E2E-09: the shared trip refuses an amount above the limit sent without the form", async ({
+test("the shared trip refuses an amount above the limit sent without the form", async ({
   request,
 }) => {
   const trip = await createSharedTripWithAna(request);
@@ -254,7 +200,7 @@ test("E2E-09: the shared trip refuses an amount above the limit sent without the
   expect((await record(999999999)).status()).toBe(201);
 });
 
-// Fills either expense form with the "Filled" values and an amount of 30 SGD.
+// Fills the expense form with the "Filled" values and an amount of 30 SGD.
 async function fillThirty(page: Page): Promise<void> {
   await page.getByLabel("Amount", { exact: true }).fill("30");
   await page.getByLabel("Currency").selectOption("SGD");
@@ -265,15 +211,13 @@ async function fillThirty(page: Page): Promise<void> {
 
 // Clicks "Save expense" twice before the page can re-render.
 async function clickTwiceAtOnce(page: Page): Promise<void> {
-  await page
-    .getByRole("button", { name: "Save expense" })
-    .evaluate((button: HTMLButtonElement) => {
-      button.click();
-      button.click();
-    });
+  await page.getByRole("button", { name: "Save expense" }).evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
 }
 
-test("E2E-12: tapping Save expense twice on the shared form records one expense", async ({
+test("tapping Save expense twice on the shared form records one expense", async ({
   page,
   request,
 }) => {
@@ -313,8 +257,7 @@ test("E2E-12: tapping Save expense twice on the shared form records one expense"
 
   const answered = page.waitForResponse(
     (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname === expensesApi
+      response.request().method() === "POST" && new URL(response.url()).pathname === expensesApi
   );
   await clickTwiceAtOnce(page);
   expect((await answered).status()).toBe(201);

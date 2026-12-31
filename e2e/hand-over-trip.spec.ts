@@ -1,6 +1,10 @@
+// The owner of a trip: handing it over, and what the former owner keeps.
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { localDatabase } from "./support/database";
 import {
+  CREATOR,
+  alertWith,
+  reply,
   J,
   STORAGE_KEYS,
   asCreator,
@@ -22,25 +26,29 @@ import {
   type TripData,
 } from "./support/sharedTrips";
 
-const CREATOR = "__creator__";
 const OWNER_ONLY = { error: "Only the trip owner can do this.", code: "owner-only" };
+
 const NOT_A_MEMBER = { error: "Not authorized.", code: "not-a-member" };
+
 const OWNER_STAYS = {
   error: "The trip owner cannot leave. Make someone else the owner first.",
   code: "owner-stays",
 };
+
 const CREATOR_LEFT = { error: "Not authorized.", code: "creator-left" };
+
 const MEMBERS_CHANGED = {
-  error:
-    "The people on this trip have changed. Nothing was saved. Check the split and save again.",
+  error: "The people on this trip have changed. Nothing was saved. Check the split and save again.",
   code: "members-changed",
 };
+
 const NEW_OWNER_LEFT = {
   error: "The people on this trip have changed. Nothing was saved.",
   code: "new-owner-left",
 };
 
 type Headers = Record<string, string>;
+
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 // F: a trip Ana created, joined by Ben then Chloe.
@@ -59,8 +67,7 @@ async function createF(request: APIRequestContext): Promise<Trip> {
   return { trip, ben, chloe };
 }
 
-// The status and body of one call to the trip. A body that is not JSON is kept as
-// text, so a missing route shows up in the diff instead of as a parse error.
+/** One call to the trip: its status and body. */
 async function call(
   request: APIRequestContext,
   trip: CreatedSharedTrip,
@@ -69,15 +76,12 @@ async function call(
   headers: Headers,
   data?: unknown
 ): Promise<{ status: number; body: unknown }> {
-  const response = await request.fetch(`/api/trips/${trip.id}${path}`, { method, headers, data });
-  const text = await response.text();
-  let body: unknown = text;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    // Not JSON: keep the text.
-  }
-  return { status: response.status(), body };
+  // The dev server closes a connection left idle for 5 seconds. A read that meets the closing
+  // socket is sent again; a write never is, and every answer is reported as it came.
+  const maxRetries = method === "GET" ? 1 : 0;
+  return reply(
+    await request.fetch(`/api/trips/${trip.id}${path}`, { method, headers, data, maxRetries })
+  );
 }
 
 /** The body of a read that must answer 200. */
@@ -87,9 +91,9 @@ async function read(
   path: "" | "/participants" | "/balances" | "/expenses" | "/invite",
   headers: Headers = asCreator(trip)
 ): Promise<Record<string, unknown>> {
-  const reply = await call(request, trip, "GET", path, headers);
-  expect(reply.status, `GET ${path}`).toBe(200);
-  return reply.body as Record<string, unknown>;
+  const answer = await call(request, trip, "GET", path, headers);
+  expect(answer.status, `GET ${path}`).toBe(200);
+  return answer.body as Record<string, unknown>;
 }
 
 async function regenerate(
@@ -97,9 +101,9 @@ async function regenerate(
   trip: CreatedSharedTrip,
   headers: Headers
 ): Promise<string> {
-  const reply = await call(request, trip, "POST", "/regenerate", headers);
-  expect(reply.status, "regenerate").toBe(200);
-  return (reply.body as { shareToken: string }).shareToken;
+  const answer = await call(request, trip, "POST", "/regenerate", headers);
+  expect(answer.status, "regenerate").toBe(200);
+  return (answer.body as { shareToken: string }).shareToken;
 }
 
 const changeTo = (endDate: string) => ({
@@ -133,9 +137,7 @@ async function chloePaidForDana(
   expect(response.status()).toBe(201);
 }
 
-test("E2E-01: every owner power moves to the new owner and leaves the former one", async ({
-  request,
-}) => {
+test("every owner power moves to the new owner and leaves the former one", async ({ request }) => {
   const { trip, ben, chloe } = await createF(request);
   const dana = await join(request, trip, "Dana");
   await chloePaidForDana(request, trip, chloe, dana);
@@ -194,7 +196,7 @@ test("E2E-01: every owner power moves to the new owner and leaves the former one
   expect(await state()).toEqual(before);
 });
 
-test("E2E-02: nobody but the owner can hand the trip over", async ({ request }) => {
+test("nobody but the owner can hand the trip over", async ({ request }) => {
   const { trip, chloe } = await createF(request);
   const other = await createTrip(request);
 
@@ -222,7 +224,7 @@ test("E2E-02: nobody but the owner can hand the trip over", async ({ request }) 
   }
 });
 
-test("E2E-03: handing over changes no money and no history", async ({ request }) => {
+test("handing over changes no money and no history", async ({ request }) => {
   const { trip, ben, chloe } = await createF(request);
   const added = await request.post(`/api/trips/${trip.id}/expenses`, {
     headers: asCreator(trip),
@@ -273,17 +275,15 @@ test("E2E-03: handing over changes no money and no history", async ({ request })
   expect(await read(request, trip, "")).not.toHaveProperty("editedByName");
 });
 
-test("E2E-04: a hand-over sent again succeeds, and a bad one changes nothing", async ({
-  request,
-}) => {
+test("a hand-over sent again succeeds, and a bad one changes nothing", async ({ request }) => {
   const handed = await createF(request);
   const toBen = () =>
     call(request, handed.trip, "PUT", "/owner", asCreator(handed.trip), {
       ownerId: handed.ben.participantId,
     });
-  for (const reply of [await toBen(), await toBen()]) {
-    expect(reply.status).toBe(200);
-    expect(reply.body).toMatchObject({ ownerId: handed.ben.participantId });
+  for (const answer of [await toBen(), await toBen()]) {
+    expect(answer.status).toBe(200);
+    expect(answer.body).toMatchObject({ ownerId: handed.ben.participantId });
   }
 
   const fresh = await createF(request);
@@ -305,19 +305,27 @@ test("E2E-04: a hand-over sent again succeeds, and a bad one changes nothing", a
   expect(await read(request, handed.trip, "")).not.toHaveProperty("ownerId");
 });
 
-test("E2E-05 [guard]: a trip never handed over replies with no owner and no departed creator", async ({
+test("two hand-overs at once leave one owner, and an outsider never becomes one", async ({
   request,
 }) => {
-  const { trip } = await createF(request);
+  const { trip, ben, chloe } = await createF(request);
+  const eve = await join(request, await createTrip(request), "Eve");
+  const handTo = (member: Participant) =>
+    call(request, trip, "PUT", "/owner", asCreator(trip), { ownerId: member.participantId });
 
-  for (const path of ["", "/participants", "/balances"] as const) {
-    const body = await read(request, trip, path);
-    expect(body, `GET ${path}`).not.toHaveProperty("ownerId");
-    expect(body, `GET ${path}`).not.toHaveProperty("creatorLeft");
-  }
+  expect(await handTo(eve)).toEqual({ status: 409, body: NEW_OWNER_LEFT });
+  expect(await read(request, trip, "/participants")).not.toHaveProperty("ownerId");
+
+  const [toBen, toChloe] = await Promise.all([handTo(ben), handTo(chloe)]);
+
+  expect([toBen.status, toChloe.status].sort()).toEqual([200, 403]);
+  const winner = toBen.status === 200 ? ben : chloe;
+  expect(await read(request, trip, "/participants")).toMatchObject({
+    ownerId: winner.participantId,
+  });
 });
 
-test("E2E-06: the new owner cannot leave, and every member reads the current invite", async ({
+test("the new owner cannot leave, and every member reads the current invite", async ({
   request,
 }) => {
   const { trip, ben, chloe } = await createF(request);
@@ -336,6 +344,7 @@ test("E2E-06: the new owner cannot leave, and every member reads the current inv
 
 const balancesHeading = (page: Page) =>
   page.getByRole("heading", { name: "Balances", exact: true });
+
 const balanceRows = (page: Page) => balancesHeading(page).locator("..").getByRole("listitem");
 
 async function openBalances(page: Page, trip: CreatedSharedTrip): Promise<void> {
@@ -343,7 +352,7 @@ async function openBalances(page: Page, trip: CreatedSharedTrip): Promise<void> 
   await expect(balanceRows(page)).toContainText("Dana owes Chloe", { timeout: 30_000 });
 }
 
-test("E2E-07: the new owner settles another pair's balance and the former owner cannot", async ({
+test("the new owner settles another pair's balance and the former owner cannot", async ({
   page,
   request,
   browser,
@@ -373,10 +382,7 @@ test("E2E-07: the new owner settles another pair's balance and the former owner 
   await expect(page.getByText("Everyone is settled up.")).toBeVisible();
 });
 
-test("E2E-20: the former owner saving from an open edit screen is refused", async ({
-  page,
-  request,
-}) => {
+test("the former owner saving from an open edit screen is refused", async ({ page, request }) => {
   const { trip, ben } = await createF(request);
   await seedDevice(page, { createdTrips: [createdEntry(trip)] });
   await page.goto(`/trips/${trip.shareToken}/edit`);
@@ -426,7 +432,7 @@ async function createHandedWithExpense(
   return { ...f, expenseId: (added.body as { expense: { id: string } }).expense.id };
 }
 
-test("E2E-08: the former owner who leaves is shut out and their records keep their name", async ({
+test("the server shuts out a former owner who leaves, and their records keep their name", async ({
   request,
 }) => {
   const handed = await createHandedWithExpense(request);
@@ -455,7 +461,7 @@ test("E2E-08: the former owner who leaves is shut out and their records keep the
   expect(again).toEqual({ status: 404, body: { error: "Participant not found." } });
 });
 
-test("E2E-09: the removed founder's device is told so and forgets only that trip", async ({
+test("the removed founder's device is told so and forgets only that trip", async ({
   page,
   request,
 }) => {
@@ -487,7 +493,7 @@ test("E2E-09: the removed founder's device is told so and forgets only that trip
   await expect.poll(stored).toEqual({ link: null, created: [other.id] });
 });
 
-test("E2E-10: a founder who left is offered nowhere and keeps their payment and share", async ({
+test("a founder who left is offered nowhere and keeps their payment and share", async ({
   page,
   request,
 }) => {
@@ -528,9 +534,7 @@ test("E2E-10: a founder who left is offered nowhere and keeps their payment and 
   expect(nullShare).toEqual({ status: 409, body: MEMBERS_CHANGED });
 });
 
-test("E2E-11: the founder who still owns the trip cannot leave or be removed", async ({
-  request,
-}) => {
+test("the founder who still owns the trip cannot leave or be removed", async ({ request }) => {
   const { trip, ben } = await createF(request);
   const creatorPath = `/participants/${CREATOR}`;
 
@@ -548,24 +552,24 @@ test("E2E-11: the founder who still owns the trip cannot leave or be removed", a
 
 const participantsScreen = (page: Page) =>
   page.getByRole("heading", { name: "Participants", exact: true }).locator("..");
+
 const rows = (page: Page) => participantsScreen(page).getByRole("listitem");
+
 const rowOf = (page: Page, name: string) =>
   rows(page).filter({ has: page.getByText(name, { exact: true }) });
+
 const ownerMarks = (scope: ReturnType<typeof rows>) => scope.getByText("Owner", { exact: true });
+
 const rowButton = (page: Page, person: string, name: string) =>
   rowOf(page, person).getByRole("button", { name, exact: true });
+
 const dialogButton = (page: Page, name: string) =>
   page.getByRole("dialog").getByRole("button", { name, exact: true });
+
 const handOverDialog = (page: Page) =>
   page.getByRole("dialog", { name: "Make Ben the owner?", exact: true });
-const alertWith = (page: Page, text: string) =>
-  page.getByRole("alert").filter({ hasText: text });
 
-async function openParticipants(
-  page: Page,
-  trip: CreatedSharedTrip,
-  count: number
-): Promise<void> {
+async function openParticipants(page: Page, trip: CreatedSharedTrip, count: number): Promise<void> {
   await page.goto(`/trips/${trip.shareToken}/participants`);
   await expect(rows(page)).toHaveCount(count, { timeout: 30_000 });
 }
@@ -586,10 +590,7 @@ const SOLO_TRIP = {
   endDate: "2026-05-03",
 };
 
-test("E2E-12: a trip saved on a phone before this change keeps its owner", async ({
-  page,
-  request,
-}) => {
+test("a trip saved on a phone before this change keeps its owner", async ({ page, request }) => {
   const { trip } = await createF(request);
   await seedDevice(page, { trip: SOLO_TRIP, sharedTripLink: linkOf(trip) });
   await openParticipants(page, trip, 3);
@@ -604,7 +605,7 @@ test("E2E-12: a trip saved on a phone before this change keeps its owner", async
   await expect(button(page, "Leave")).toHaveCount(0);
 });
 
-test("E2E-13: the owner hands the trip to a member", async ({ page, request }) => {
+test("the owner hands the trip to a member", async ({ page, request }) => {
   const { trip } = await createF(request);
   await page.setViewportSize({ width: 375, height: 812 });
   await seedDevice(page, { createdTrips: [createdEntry(trip)] });
@@ -644,7 +645,7 @@ test("E2E-13: the owner hands the trip to a member", async ({ page, request }) =
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
-test("E2E-14: nobody but the owner can hand the trip over", async ({ page, request }) => {
+test("only the owner is offered to hand the trip over", async ({ page, request }) => {
   const { trip, chloe } = await createF(request);
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, chloe, "Chloe")] });
   await openParticipants(page, trip, 3);
@@ -654,7 +655,7 @@ test("E2E-14: nobody but the owner can hand the trip over", async ({ page, reque
   await expect(button(page, "Make owner")).toHaveCount(0);
 });
 
-test("E2E-15: the former owner leaves and their records keep their name", async ({
+test("the former owner leaves and their records keep their name", async ({
   page,
   request,
   browser,
@@ -689,7 +690,7 @@ test("E2E-15: the former owner leaves and their records keep their name", async 
   }
 });
 
-test("E2E-16: the chosen member leaves before the owner confirms", async ({ page, request }) => {
+test("the chosen member leaves before the owner confirms", async ({ page, request }) => {
   // Two trips.
   test.slow();
   const { trip, ben } = await createF(request);
@@ -717,7 +718,7 @@ test("E2E-16: the chosen member leaves before the owner confirms", async ({ page
   await expect(button(page, "Make owner")).toHaveCount(0);
 });
 
-test("E2E-17: the reply to a hand-over is lost", async ({ page, request }) => {
+test("the reply to a hand-over is lost", async ({ page, request }) => {
   const { trip } = await createF(request);
   await seedDevice(page, { createdTrips: [createdEntry(trip)] });
   let lost = 0;
@@ -745,7 +746,7 @@ test("E2E-17: the reply to a hand-over is lost", async ({ page, request }) => {
   expect(await storedCreatedIds(page)).toEqual([trip.id]);
 });
 
-test("E2E-18: the former owner acts from a screen opened before the hand-over", async ({
+test("the former owner acts from a screen opened before the hand-over", async ({
   page,
   request,
 }) => {
@@ -764,10 +765,7 @@ test("E2E-18: the former owner acts from a screen opened before the hand-over", 
   await expect(rowOf(page, "Chloe")).toBeVisible();
 });
 
-test("E2E-24: the former owner leaves and their records keep their name", async ({
-  page,
-  request,
-}) => {
+test("the new owner removes the founder", async ({ page, request }) => {
   const { trip, ben } = await createF(request);
   await handOver(request, trip, ben);
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, ben, "Ben")] });
@@ -786,13 +784,15 @@ test("E2E-24: the former owner leaves and their records keep their name", async 
 // The invite, the trip page, the edit screen and Settings.
 
 const inviteLink = (page: Page) => page.getByText(/\/join\//);
+
 const tripLink = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
+
 const joinPath = (shareToken: string) => new RegExp(`/join/${shareToken}$`);
 
 const storedJoinedTokens = async (page: Page) =>
   (await storedJoined(page)).map((entry) => entry.shareToken);
 
-test("E2E-19: the owner's actions follow the new owner and the former owner keeps only the invite", async ({
+test("the owner's actions follow the new owner and the former owner keeps only the invite", async ({
   page,
   request,
   browser,
@@ -849,7 +849,7 @@ test("E2E-19: the owner's actions follow the new owner and the former owner keep
   }
 });
 
-test("E2E-21: an invite that cannot be loaded shows no link and can be tried again", async ({
+test("an invite that cannot be loaded shows no link and can be tried again", async ({
   page,
   request,
 }) => {
@@ -861,9 +861,9 @@ test("E2E-21: an invite that cannot be loaded shows no link and can be tried aga
   );
   await page.goto(`/trips/${trip.shareToken}`);
 
-  await expect(
-    page.getByText("The invite link could not be loaded.", { exact: true })
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("The invite link could not be loaded.", { exact: true })).toBeVisible(
+    { timeout: 30_000 }
+  );
   await expect(inviteLink(page)).toHaveCount(0);
 
   blocked = false;
@@ -871,4 +871,26 @@ test("E2E-21: an invite that cannot be loaded shows no link and can be tried aga
   await expect(inviteLink(page)).toHaveText(joinPath(trip.shareToken));
   await expect(button(page, "Copy link")).toBeVisible();
   await expect(button(page, "Generate new link")).toBeVisible();
+});
+
+test("a former owner's open trip page drops the owner controls after a refusal", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, J_BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(button(page, "Generate new link")).toBeVisible({ timeout: 20_000 });
+  await expect(button(page, "Delete trip")).toBeVisible();
+
+  await handOver(request, trip, ben);
+  await button(page, "Generate new link").click();
+
+  await expect(
+    page.getByRole("main").getByRole("alert").filter({ hasText: OWNER_ONLY.error })
+  ).toBeVisible();
+  await expect(button(page, "Generate new link")).toHaveCount(0);
+  await expect(button(page, "Delete trip")).toHaveCount(0);
+  await expect(button(page, "Copy link")).toBeVisible();
 });

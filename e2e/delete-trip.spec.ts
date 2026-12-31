@@ -1,13 +1,9 @@
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type APIResponse,
-  type Browser,
-  type Page,
-} from "@playwright/test";
+// Deleting a trip: who can, what is asked first, and what every device is told.
+import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { localDatabase } from "./support/database";
 import {
+  CREATOR,
+  reply,
   J,
   STORAGE_KEYS,
   addExpense,
@@ -27,8 +23,6 @@ import {
   type Participant,
   type TripData,
 } from "./support/sharedTrips";
-
-const CREATOR = "__creator__";
 
 const SGD_BY_ANA: TripData & { creatorName: string } = {
   destinationCountry: "Singapore",
@@ -106,24 +100,10 @@ async function undo(
   trip: CreatedSharedTrip,
   settlementId: string
 ): Promise<void> {
-  const response = await request.post(
-    `/api/trips/${trip.id}/settlements/${settlementId}/undo`,
-    { headers: asCreator(trip) }
-  );
+  const response = await request.post(`/api/trips/${trip.id}/settlements/${settlementId}/undo`, {
+    headers: asCreator(trip),
+  });
   expect(response.status()).toBe(200);
-}
-
-// The status and body of a reply. A body that is not JSON is kept as text, so a
-// missing route shows up in the diff instead of as a parse error.
-async function reply(response: APIResponse): Promise<{ status: number; body: unknown }> {
-  const text = await response.text();
-  let body: unknown = text;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    // Not JSON: keep the text.
-  }
-  return { status: response.status(), body };
 }
 
 const readUnsettled = async (
@@ -151,13 +131,24 @@ const line = (
   amount,
 });
 
-test("E2E-03 [guard]: deleting a trip leaves no row of it and no other trip changed", async ({
-  request,
-}) => {
+test("deleting a trip leaves no row of it and no other trip changed", async ({ request }) => {
   const trip = await createTrip(request, SGD_BY_ANA);
   const ben = await join(request, trip, "Ben");
   const chen = await join(request, trip, "Chen");
-  await spend(request, trip, 60, "SGD", [[null, 40], [ben, 20]], [[ben, 30], [chen, 30]]);
+  await spend(
+    request,
+    trip,
+    60,
+    "SGD",
+    [
+      [null, 40],
+      [ben, 20],
+    ],
+    [
+      [ben, 30],
+      [chen, 30],
+    ]
+  );
   await spend(request, trip, 1000, "JPY", [[null, 1000]], [[ben, 1000]]);
   await saveRate(request, trip, "JPY", 0.009);
   await pay(request, trip, chen, 5);
@@ -219,7 +210,7 @@ test("E2E-03 [guard]: deleting a trip leaves no row of it and no other trip chan
   }
 });
 
-test("E2E-06: the warning groups what is unsettled by trip currency and missing rate", async ({
+test("the warning groups what is unsettled by trip currency and missing rate", async ({
   request,
 }) => {
   const trip = await createTrip(request, SGD_BY_ANA);
@@ -249,9 +240,7 @@ test("E2E-06: the warning groups what is unsettled by trip currency and missing 
   });
 });
 
-test("E2E-07: the warning names balances after payments, an undo and a removal", async ({
-  request,
-}) => {
+test("the warning names balances after payments, an undo and a removal", async ({ request }) => {
   const trip = await createTrip(request, SGD_BY_ANA);
   const ben = await join(request, trip, "Ben");
   await spend(request, trip, 20, "SGD", [[null, 20]], [[ben, 20]]);
@@ -275,7 +264,7 @@ test("E2E-07: the warning names balances after payments, an undo and a removal",
   expect(await readUnsettled(request, trip), "after the removal").toEqual(owed);
 });
 
-test("E2E-11: someone who is not the owner can neither read what is unsettled nor delete", async ({
+test("someone who is not the owner can neither read what is unsettled nor delete", async ({
   request,
 }) => {
   const trip = await createTrip(request, J);
@@ -342,7 +331,7 @@ const storedValue = (page: Page, key: keyof typeof STORAGE_KEYS): Promise<unknow
     STORAGE_KEYS[key]
   );
 
-test("E2E-02: a device told that the trip is gone forgets every access to it", async ({
+test("a device told that the trip is gone forgets every access to it", async ({
   browser,
   request,
 }) => {
@@ -393,8 +382,10 @@ async function openTripPage(
 }
 
 const warning = (page: Page) => page.getByRole("dialog", { name: "Delete this trip?" });
+
 const confirmDelete = (page: Page) =>
   warning(page).getByRole("button", { name: "Delete trip", exact: true });
+
 const cancel = (page: Page) => warning(page).getByRole("button", { name: "Cancel", exact: true });
 
 /** Presses the page's "Delete trip" button. */
@@ -411,6 +402,7 @@ async function openReadWarning(page: Page): Promise<void> {
 
 const PERMANENT =
   "Deleting is permanent. The trip, its expenses and its balances are removed for everyone, and nobody can get them back.";
+
 const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
 
 const pathOf = (page: Page) => new URL(page.url()).pathname;
@@ -420,19 +412,27 @@ async function unsettledTrip(request: APIRequestContext) {
   const trip = await createTrip(request, SGD_BY_ANA);
   const ben = await join(request, trip, "Ben");
   const chen = await join(request, trip, "Chen");
-  await spend(request, trip, 42.5, "SGD", [[null, 42.5]], [[ben, 30], [chen, 12.5]]);
+  await spend(
+    request,
+    trip,
+    42.5,
+    "SGD",
+    [[null, 42.5]],
+    [
+      [ben, 30],
+      [chen, 12.5],
+    ]
+  );
   return { trip, ben, chen };
 }
 
 const UNSETTLED_LINES = ["Ben owes Ana SGD 30.00", "Chen owes Ana SGD 12.50"];
 
 const J_BY_ANA: TripData & { creatorName: string } = { ...J, creatorName: "Ana" };
+
 const J_BY_BEN: TripData & { creatorName: string } = { ...J, creatorName: "Ben" };
 
-test("E2E-01: the owner deletes a trip and lands on the device's other trip", async ({
-  page,
-  request,
-}) => {
+test("the owner deletes a trip and lands on the device's other trip", async ({ page, request }) => {
   const trip = await createTrip(request, J_BY_BEN);
   await join(request, trip, "Chen");
   const ana = await join(request, trip, "Ana");
@@ -457,7 +457,7 @@ test("E2E-01: the owner deletes a trip and lands on the device's other trip", as
   ).toMatchObject({ status: 404, body: { code: "trip-gone" } });
 });
 
-test("E2E-04: the warning names the balances still unsettled", async ({ page, request }) => {
+test("the warning names the balances still unsettled", async ({ page, request }) => {
   const { trip } = await unsettledTrip(request);
   await openTripPage(page, trip, { createdTrips: [createdEntry(trip, SGD_BY_ANA)] });
 
@@ -469,10 +469,7 @@ test("E2E-04: the warning names the balances still unsettled", async ({ page, re
   await expect(cancel(page)).toBeFocused();
 });
 
-test("E2E-05: the warning still names what it can when a rate is missing", async ({
-  page,
-  request,
-}) => {
+test("the warning still names what it can when a rate is missing", async ({ page, request }) => {
   const trip = await createTrip(request, SGD_BY_ANA);
   const ben = await join(request, trip, "Ben");
   const chen = await join(request, trip, "Chen");
@@ -491,10 +488,7 @@ test("E2E-05: the warning still names what it can when a rate is missing", async
   await expect(cancel(page)).toBeEnabled();
 });
 
-test("E2E-08: the owner cancels at the warning and nothing is deleted", async ({
-  page,
-  request,
-}) => {
+test("the owner cancels at the warning and nothing is deleted", async ({ page, request }) => {
   const { trip, ben } = await unsettledTrip(request);
   const created = [createdEntry(trip, SGD_BY_ANA)];
   await openTripPage(page, trip, { createdTrips: created });
@@ -526,7 +520,7 @@ test("E2E-08: the owner cancels at the warning and nothing is deleted", async ({
   expect(membership.status()).toBe(200);
 });
 
-test("E2E-09: someone who is not the owner is not offered to delete the trip", async ({
+test("someone who is not the owner is not offered to delete the trip", async ({
   browser,
   request,
 }) => {
@@ -548,7 +542,7 @@ test("E2E-09: someone who is not the owner is not offered to delete the trip", a
   await expect(button(benPage, "Delete trip")).toHaveCount(0);
 });
 
-test("E2E-10: someone who is no longer the owner is refused at the confirmation", async ({
+test("someone who is no longer the owner is refused at the confirmation", async ({
   page,
   request,
 }) => {
@@ -570,10 +564,7 @@ test("E2E-10: someone who is no longer the owner is refused at the confirmation"
   await expect(button(page, "Delete trip")).toHaveCount(0);
 });
 
-test("E2E-12: the server cannot be reached, and the owner tries again", async ({
-  page,
-  request,
-}) => {
+test("the server cannot be reached, and the owner tries again", async ({ page, request }) => {
   const trip = await createTrip(request, J_BY_ANA);
   let mode: "abort" | "error" | "pass" = "abort";
   await page.route(`**/api/trips/${trip.id}`, (route) => {
@@ -606,10 +597,7 @@ test("E2E-12: the server cannot be reached, and the owner tries again", async ({
   expect(await storedValue(page, "createdTrips")).toEqual([]);
 });
 
-test("E2E-13: the owner confirms again after the reply to a delete was lost", async ({
-  page,
-  request,
-}) => {
+test("the owner confirms again after the reply to a delete was lost", async ({ page, request }) => {
   const trip = await createTrip(request, J_BY_ANA);
   const other = await createTrip(request);
   const solo = {
@@ -645,10 +633,7 @@ test("E2E-13: the owner confirms again after the reply to a delete was lost", as
   expect(await storedValue(page, "trip")).toEqual(solo);
 });
 
-test("E2E-14: the warning names the balances only once they have been read", async ({
-  page,
-  request,
-}) => {
+test("the warning names the balances only once they have been read", async ({ page, request }) => {
   const { trip } = await unsettledTrip(request);
   let blocked = true;
   let release = () => {};
@@ -676,7 +661,7 @@ test("E2E-14: the warning names the balances only once they have been read", asy
   await expect(confirmDelete(page)).toBeEnabled();
 });
 
-test("E2E-15: a long warning scrolls and keeps both buttons on a phone screen", async ({
+test("a long warning scrolls and keeps both buttons on a phone screen", async ({
   page,
   request,
 }) => {
@@ -704,7 +689,7 @@ test("E2E-15: a long warning scrolls and keeps both buttons on a phone screen", 
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("E2E-16: the owner deletes a trip with one request however often it is pressed", async ({
+test("the owner deletes a trip with one request however often it is pressed", async ({
   page,
   request,
 }) => {

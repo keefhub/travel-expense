@@ -1,7 +1,9 @@
-// Old solo data on a device: offered for download and confirmed erasing.
+// The old solo trip left on a device: it can only be downloaded or erased.
 import { readFile } from "node:fs/promises";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
+  barLink,
+  newDevice,
   STORAGE_KEYS,
   button,
   createTrip,
@@ -49,19 +51,26 @@ const O = {
 };
 
 const SOLO = ["trip", "expenses", "categories", "exchangeRates"] as const;
+
 type SoloData = Partial<Record<(typeof SOLO)[number], unknown>>;
 
 const HEADER = "Date,Category,Currency,Amount,Payment Method,Location,Description";
+
 const csvFile = (...lines: string[]) => `\uFEFF${[HEADER, ...lines].join("\r\n")}`;
+
 const FILE = csvFile(
   "2026-03-02,Food,JPY,1200,Cash,Tokyo,",
   "2026-03-03,Food,SGD,12.50,Cash,Changi,"
 );
 
 const TRIP_LINE = "Japan, 2026-03-01 to 2026-03-10";
+
 const UNREADABLE = "The old trip on this device cannot be read. Nothing has been erased.";
+
 const NO_EXPENSES = "It has no expenses to download.";
+
 const ERASE_FAILED = "The old trip could not be erased. Try again.";
+
 const PARAGRAPHS = [
   "The old trip and its expenses are erased from this device and cannot be recovered.",
   "Its budget, exchange rates and categories are erased too, and are not in the CSV file.",
@@ -70,6 +79,7 @@ const PARAGRAPHS = [
 
 const cardHeading = (page: Page) =>
   page.getByRole("heading", { level: 2, name: "Old trip", exact: true });
+
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Erase old trip?" });
 
 /** The four solo values as stored, in the order of SOLO. */
@@ -121,17 +131,7 @@ async function expectCardGone(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
-test("E2E-01: a stored old trip is shown on Settings and downloads as expenses.csv", async ({
-  page,
-}) => {
-  await openSettings(page);
-  await expect(page.getByText(TRIP_LINE)).toBeVisible();
-
-  expect(await download(page)).toEqual({ name: "expenses.csv", text: FILE });
-  expect(await soloStrings(page)).toEqual(stringsOf(O));
-});
-
-test("E2E-02: the CSV guards a formula and shows a large yen amount whole", async ({ page }) => {
+test("the CSV guards a formula and shows a large yen amount whole", async ({ page }) => {
   const data = { ...O, expenses: [{ ...E1, amount: 2000000000, location: "=x" }] };
   await openSettings(page, data);
   await expect(page.getByText(TRIP_LINE)).toBeVisible();
@@ -143,9 +143,7 @@ test("E2E-02: the CSV guards a formula and shows a large yen amount whole", asyn
   expect(await soloStrings(page)).toEqual(stringsOf(data));
 });
 
-test("E2E-03: erasing after a confirmation removes the four solo values for good", async ({
-  page,
-}) => {
+test("erasing after a confirmation removes the four solo values for good", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await openSettings(page);
   await openDialog(page);
@@ -174,7 +172,7 @@ test("E2E-03: erasing after a confirmation removes the four solo values for good
   await expect(cardHeading(page)).toHaveCount(0);
 });
 
-test("E2E-04: the old trip is kept when the erase is not confirmed", async ({ page }) => {
+test("the old trip is kept when the erase is not confirmed", async ({ page }) => {
   await openSettings(page);
 
   const expectKept = async () => {
@@ -202,19 +200,20 @@ test("E2E-04: the old trip is kept when the erase is not confirmed", async ({ pa
   await expectKept();
 });
 
-const DAMAGED: { name: string; data: SoloData; key: "expenses" | "exchangeRates"; raw: string }[] = [
-  { name: "expenses that do not parse", data: {}, key: "expenses", raw: "{bad" },
-  { name: "expenses of the wrong shape", data: {}, key: "expenses", raw: '{"a":1}' },
-  {
-    name: "damaged rates beside an old trip",
-    data: O,
-    key: "exchangeRates",
-    raw: '[{"currency":1}]',
-  },
-];
+const DAMAGED: { name: string; data: SoloData; key: "expenses" | "exchangeRates"; raw: string }[] =
+  [
+    { name: "expenses that do not parse", data: {}, key: "expenses", raw: "{bad" },
+    { name: "expenses of the wrong shape", data: {}, key: "expenses", raw: '{"a":1}' },
+    {
+      name: "damaged rates beside an old trip",
+      data: O,
+      key: "exchangeRates",
+      raw: '[{"currency":1}]',
+    },
+  ];
 
 for (const { name, data, key, raw } of DAMAGED) {
-  test(`E2E-05: ${name} are reported and not erased`, async ({ page }) => {
+  test(`${name} are reported and not erased`, async ({ page }) => {
     await seedDevice(page, data);
     await page.addInitScript(
       ([storageKey, value]) => window.localStorage.setItem(storageKey, value),
@@ -233,7 +232,7 @@ for (const { name, data, key, raw } of DAMAGED) {
   });
 }
 
-test("E2E-06: a failed erase keeps everything and can be tried again", async ({ page }) => {
+test("a failed erase keeps everything and can be tried again", async ({ page }) => {
   await openSettings(page);
   await page.evaluate((expensesKey) => {
     const original = Storage.prototype.removeItem;
@@ -257,7 +256,7 @@ test("E2E-06: a failed erase keeps everything and can be tried again", async ({ 
   expect(await soloStrings(page)).toEqual(ABSENT);
 });
 
-test("E2E-07: values damaged while the dialog is open are not erased", async ({ page }) => {
+test("values damaged while the dialog is open are not erased", async ({ page }) => {
   await openSettings(page);
   await openDialog(page);
   await page.evaluate((key) => window.localStorage.setItem(key, "{bad"), STORAGE_KEYS.expenses);
@@ -270,7 +269,7 @@ test("E2E-07: values damaged while the dialog is open are not erased", async ({ 
   expect(await soloStrings(page)).toEqual(expected);
 });
 
-test("E2E-08: a full device still offers download and erase", async ({ page }) => {
+test("a full device still offers download and erase", async ({ page }) => {
   await seedDevice(page, O);
   await page.addInitScript(() => {
     Storage.prototype.setItem = () => {
@@ -283,16 +282,14 @@ test("E2E-08: a full device still offers download and erase", async ({ page }) =
   await expect(button(page, "Erase old trip")).toBeVisible();
 });
 
-test("E2E-09: expenses without a trip can be downloaded", async ({ page }) => {
+test("expenses without a trip can be downloaded", async ({ page }) => {
   await openSettings(page, { expenses: [E1] });
 
   await expect(button(page, "Download CSV")).toBeVisible();
   await expect(page.getByText(/Japan,/)).toHaveCount(0);
 });
 
-test("E2E-09: a trip without expenses has nothing to download and can be erased", async ({
-  page,
-}) => {
+test("a trip without expenses has nothing to download and can be erased", async ({ page }) => {
   await openSettings(page, { trip: TRIP });
 
   await expect(page.getByText(NO_EXPENSES)).toBeVisible();
@@ -304,7 +301,7 @@ test("E2E-09: a trip without expenses has nothing to download and can be erased"
   expect(await soloStrings(page)).toEqual(ABSENT);
 });
 
-test("E2E-10: a trip erased in another tab leaves this tab without a card or a file", async ({
+test("a trip erased in another tab leaves this tab without a card or a file", async ({
   page,
   context,
 }) => {
@@ -340,7 +337,7 @@ test("E2E-10: a trip erased in another tab leaves this tab without a card or a f
   expect(errors).toEqual([]);
 });
 
-test("E2E-25 [guard]: erasing the old trip keeps the access to shared trips", async ({ page, request }) => {
+test("erasing the old trip keeps the access to shared trips", async ({ page, request }) => {
   const linked = await createTrip(request);
   const korea = {
     destinationCountry: "South Korea",
@@ -392,19 +389,14 @@ async function joinedKorea(request: APIRequestContext) {
   return { trip, entry: joinedEntry(trip, sam, "Sam", KOREA) };
 }
 
-const barLink = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true });
-
 const link = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
 
-const tripLink = (page: Page, name: string) =>
-  page.getByRole("main").getByRole("link", { name });
+const tripLink = (page: Page, name: string) => page.getByRole("main").getByRole("link", { name });
 
 const setupTitle = (page: Page) =>
   page.getByRole("heading", { name: "Set up your trip", exact: true });
 
-const tripHeading = (page: Page, name: string) =>
-  page.getByRole("heading", { name, exact: true });
+const tripHeading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
 
 const atPath = (page: Page, path: string) =>
   expect.poll(() => new URL(page.url()).pathname).toBe(path);
@@ -428,7 +420,7 @@ async function seedRaw(page: Page, key: string, raw: string) {
   );
 }
 
-test("E2E-20: / offers the old trip for download above the setup form", async ({ page }) => {
+test("/ offers the old trip for download above the setup form", async ({ page }) => {
   await seedDevice(page, O);
   await page.goto("/");
 
@@ -439,7 +431,7 @@ test("E2E-20: / offers the old trip for download above the setup form", async ({
   expect(await soloStrings(page)).toEqual(stringsOf(O));
 });
 
-test("E2E-21: / with an old trip and a joined trip stays put and links no solo screen", async ({
+test("/ with an old trip and a joined trip stays put and links no solo screen", async ({
   page,
   request,
 }) => {
@@ -466,7 +458,7 @@ test("E2E-21: / with an old trip and a joined trip stays put and links no solo s
   await atPath(page, "/");
 });
 
-test("E2E-22: an empty device is offered only a shared trip", async ({ page }) => {
+test("an empty device is offered only a shared trip", async ({ page }) => {
   await page.goto("/");
   await expect(setupTitle(page)).toBeVisible();
   await expect(cardHeading(page)).toHaveCount(0);
@@ -480,10 +472,7 @@ test("E2E-22: an empty device is offered only a shared trip", async ({ page }) =
   await expect(page.getByText("Export expenses")).toHaveCount(0);
 });
 
-test("E2E-23: Settings on a device with a created trip holds only the theme", async ({
-  page,
-  request,
-}) => {
+test("Settings on a device with a created trip holds only the theme", async ({ page, request }) => {
   const trip = await createTrip(request, THAILAND);
   await seedDevice(page, { createdTrips: [createdEntry(trip, THAILAND)] });
   await page.goto(`/trips/${trip.shareToken}`);
@@ -499,7 +488,7 @@ test("E2E-23: Settings on a device with a created trip holds only the theme", as
   }
 });
 
-test("E2E-24: erasing on / leaves only the setup form", async ({ page }) => {
+test("erasing on / leaves only the setup form", async ({ page }) => {
   await seedDevice(page, O);
   await page.goto("/");
   await expectHomeWithCard(page);
@@ -512,7 +501,7 @@ test("E2E-24: erasing on / leaves only the setup form", async ({ page }) => {
   await expect(cardHeading(page)).toHaveCount(0);
 });
 
-test("E2E-26: after erasing on / the shared trips open and the old link keeps its creator", async ({
+test("after erasing on / the shared trips open and the old link keeps its creator", async ({
   page,
   request,
 }) => {
@@ -549,7 +538,7 @@ test("E2E-26: after erasing on / the shared trips open and the old link keeps it
   ).toBeVisible();
 });
 
-test("E2E-27: the old link is listed as Shared trip and its join address opens it", async ({
+test("the old link is listed as Shared trip and its join address opens it", async ({
   page,
   request,
 }) => {
@@ -575,7 +564,7 @@ test("E2E-27: the old link is listed as Shared trip and its join address opens i
   await expect(tripHeading(page, "Japan")).toBeVisible();
 });
 
-test("E2E-28: an unreadable old trip does not block a joined trip", async ({ page, request }) => {
+test("an unreadable old trip does not block a joined trip", async ({ page, request }) => {
   const korea = await joinedKorea(request);
   await seedDevice(page, { trip: {}, joinedTrips: [korea.entry] });
   await seedRaw(page, STORAGE_KEYS.expenses, "{bad");
@@ -592,7 +581,7 @@ test("E2E-28: an unreadable old trip does not block a joined trip", async ({ pag
   ).toBe("{bad");
 });
 
-test("E2E-29: Home leads to the old trip except while a shared trip is on screen", async ({
+test("Home leads to the old trip except while a shared trip is on screen", async ({
   page,
   request,
 }) => {
@@ -612,30 +601,30 @@ test("E2E-29: Home leads to the old trip except while a shared trip is on screen
   await expectHomeWithCard(page);
 });
 
-for (const [id, address] of [
-  ["E2E-30", "/expenses/new"],
-  ["E2E-31", "/expenses/e1"],
-  ["E2E-32", "/categories"],
-  ["E2E-33", "/trip/edit"],
-]) {
-  test(`${id}: the old address ${address} leads to the old trip card`, async ({
-    page,
-    request,
-  }) => {
-    const korea = await joinedKorea(request);
-    await seedDevice(page, { ...O, joinedTrips: [korea.entry] });
-    await page.goto(address);
+test("the old solo addresses lead to the old trip card, or to setup on an empty device", async ({
+  page,
+  request,
+  browser,
+}) => {
+  const korea = await joinedKorea(request);
+  const empty = await newDevice(browser);
+  await seedDevice(page, { ...O, joinedTrips: [korea.entry] });
 
+  for (const address of ["/expenses/new", "/expenses/e1", "/categories", "/trip/edit"]) {
+    await page.goto(address);
     await atPath(page, "/");
     await expect(cardHeading(page)).toBeVisible();
     await expect(button(page, "Download CSV")).toBeVisible();
-  });
-}
 
-test("E2E-34: the old new-expense address opens the held trip, not its form", async ({
-  page,
-  request,
-}) => {
+    await empty.goto(address);
+    await atPath(empty, "/");
+    await expect(empty.getByLabel("Your name")).toBeVisible();
+    await expect(button(empty, "Save expense")).toHaveCount(0);
+  }
+  await empty.context().close();
+});
+
+test("the old new-expense address opens the held trip, not its form", async ({ page, request }) => {
   const trip = await createTrip(request, THAILAND);
   await seedDevice(page, { createdTrips: [createdEntry(trip, THAILAND)] });
   await page.goto("/expenses/new");
@@ -645,9 +634,7 @@ test("E2E-34: the old new-expense address opens the held trip, not its form", as
   await expect(page.getByLabel("Amount", { exact: true })).toHaveCount(0);
 });
 
-test("E2E-35 [guard]: a browser that refuses reads is offered setup and no old trip", async ({
-  page,
-}) => {
+test("a browser that refuses reads is offered setup and no old trip", async ({ page }) => {
   await seedDevice(page, O);
   await page.addInitScript(() => {
     Storage.prototype.getItem = () => {
@@ -660,7 +647,7 @@ test("E2E-35 [guard]: a browser that refuses reads is offered setup and no old t
   await expect(cardHeading(page)).toHaveCount(0);
 });
 
-test("E2E-36: the old app's data is offered on / and Settings and left unchanged", async ({
+test("the old app's data is offered on / and Settings and left unchanged", async ({
   page,
   request,
 }) => {

@@ -1,3 +1,4 @@
+// A trip's own categories: adding, renaming and deleting them, and what that does to expenses.
 import {
   test,
   expect,
@@ -8,6 +9,9 @@ import {
 } from "@playwright/test";
 import { localDatabase } from "./support/database";
 import {
+  REMOVED,
+  addExpense,
+  reply,
   J,
   asCreator,
   asMember,
@@ -19,7 +23,6 @@ import {
   openEditor,
   removeMember,
   seedDevice,
-  storedJoined,
   type CreatedSharedTrip,
   type Participant,
   type TripData,
@@ -31,10 +34,12 @@ const EXISTS = {
   status: 409,
   body: { error: "This category already exists.", code: "category-exists" },
 };
+
 const IN_USE = {
   status: 409,
   body: { error: "Past expenses already use this name.", code: "category-in-use" },
 };
+
 const CHANGED = {
   status: 409,
   body: {
@@ -42,34 +47,18 @@ const CHANGED = {
     code: "category-changed",
   },
 };
+
 const EXPENSE_CHANGED = {
   status: 409,
   body: {
-    error:
-      "The categories have changed. Nothing was saved. Choose a category and save again.",
+    error: "The categories have changed. Nothing was saved. Choose a category and save again.",
     code: "expense-category-changed",
   },
 };
+
 const INVALID = { status: 400, body: { error: "Invalid category data." } };
-const NOT_A_MEMBER = {
-  status: 403,
-  body: { error: "Not authorized.", code: "not-a-member" },
-};
 
 const listed = (...categories: string[]) => ({ status: 200, body: { categories } });
-
-// The status and body of a reply. A body that is not JSON is kept as text, so a
-// missing route shows up in the diff instead of as a parse error.
-async function reply(response: APIResponse): Promise<{ status: number; body: unknown }> {
-  const text = await response.text();
-  let body: unknown = text;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    // Not JSON: keep the text.
-  }
-  return { status: response.status(), body };
-}
 
 /** The category calls of one trip, by the creator unless other headers are given. */
 function categoriesOf(
@@ -84,8 +73,7 @@ function categoriesOf(
       reply(await request.post(url, { headers, data: { name, retryKey } })),
     rename: async (from: string, to: string) =>
       reply(await request.patch(url, { headers, data: { from, to } })),
-    remove: async (name: string) =>
-      reply(await request.delete(url, { headers, data: { name } })),
+    remove: async (name: string) => reply(await request.delete(url, { headers, data: { name } })),
   };
 }
 
@@ -166,7 +154,7 @@ async function readBalances(request: APIRequestContext, trip: CreatedSharedTrip)
   return result.body;
 }
 
-test("E2E-01: a member adds a category that only that trip lists", async ({ request }) => {
+test("a member adds a category that only that trip lists", async ({ request }) => {
   const trip = await createTrip(request, BY_ANA);
   const ben = await join(request, trip, "Ben");
   const other = await createTrip(request);
@@ -180,15 +168,7 @@ test("E2E-01: a member adds a category that only that trip lists", async ({ requ
   expect(await categoriesOf(request, other).list()).toEqual(listed());
 });
 
-test("E2E-02: an add sent again with its retry key is applied once", async ({ request }) => {
-  const ana = categoriesOf(request, await createTrip(request, BY_ANA));
-
-  expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
-  expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
-  expect(await ana.add("Ski pass", "k2")).toEqual(EXISTS);
-});
-
-test("E2E-03: a blank, taken or too long name is refused", async ({ request }) => {
+test("a blank, taken or too long name is refused", async ({ request }) => {
   const ana = categoriesOf(request, await createTrip(request, BY_ANA));
   expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
 
@@ -206,9 +186,7 @@ test("E2E-03: a blank, taken or too long name is refused", async ({ request }) =
   expect(await ana.list()).toEqual(listed("a".repeat(50), "Ski pass"));
 });
 
-test("E2E-04: names already on expenses are listed without being stored", async ({
-  request,
-}) => {
+test("names already on expenses are listed without being stored", async ({ request }) => {
   const trip = await createTrip(request, BY_ANA);
   await spendOn(request, trip, "Souvenirs");
   await spendOn(request, trip, "souvenirs");
@@ -231,9 +209,7 @@ test("E2E-04: names already on expenses are listed without being stored", async 
   }
 });
 
-test("E2E-05: a rename rewrites every spelling on the expenses and nothing else", async ({
-  request,
-}) => {
+test("a rename rewrites every spelling on the expenses and nothing else", async ({ request }) => {
   const trip = await createTrip(request, BY_ANA);
   const ben = await join(request, trip, "Ben");
   const ana = categoriesOf(request, trip);
@@ -259,7 +235,7 @@ test("E2E-05: a rename rewrites every spelling on the expenses and nothing else"
   expect(await readBalances(request, trip)).toEqual(balances);
 });
 
-test("E2E-06: a rename or delete that cannot apply is refused", async ({ request }) => {
+test("a rename or delete that cannot apply is refused", async ({ request }) => {
   const trip = await createTrip(request, BY_ANA);
   const ana = categoriesOf(request, trip);
   expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
@@ -278,9 +254,7 @@ test("E2E-06: a rename or delete that cannot apply is refused", async ({ request
   expect(await ana.list()).toEqual(listed("Lift tickets"));
 });
 
-test("E2E-07: a deleted category stays on its expense and can come back", async ({
-  request,
-}) => {
+test("a deleted category stays on its expense and can come back", async ({ request }) => {
   const trip = await createTrip(request, BY_ANA);
   const ana = categoriesOf(request, trip);
   expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
@@ -298,43 +272,7 @@ test("E2E-07: a deleted category stays on its expense and can come back", async 
   expect(await ana.remove("ski pass")).toEqual(CHANGED);
 });
 
-test("E2E-08: a change of capitals alone renames the category", async ({ request }) => {
-  const trip = await createTrip(request, BY_ANA);
-  const expenseId = await spendOn(request, trip, "ski pass");
-
-  expect(await categoriesOf(request, trip).rename("ski pass", "Ski Pass")).toEqual(
-    listed("Ski Pass")
-  );
-  const [expense] = await readExpenses(request, trip);
-  expect(expense).toMatchObject({ id: expenseId, category: "Ski Pass" });
-});
-
-test("E2E-09: a removed person and a stranger can neither read nor change categories", async ({
-  request,
-}) => {
-  const trip = await createTrip(request, BY_ANA);
-  const other = await createTrip(request);
-  const ana = categoriesOf(request, trip);
-  expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
-  const cara = await join(request, trip, "Cara");
-  await removeMember(request, trip, cara);
-
-  const asCara = categoriesOf(request, trip, asMember(cara));
-  const refused = [
-    await asCara.list(),
-    await asCara.add("Boat", "k2"),
-    await asCara.rename("Ski pass", "Boat"),
-    await asCara.remove("Ski pass"),
-    await categoriesOf(request, trip, asCreator(other)).list(),
-  ];
-  for (const result of refused) {
-    expect(result).toEqual(NOT_A_MEMBER);
-    expect(JSON.stringify(result.body)).not.toContain("Ski pass");
-  }
-  expect(await ana.list()).toEqual(listed("Ski pass"));
-});
-
-test("E2E-10: a deleted category is refused on a save that does not already hold it", async ({
+test("a deleted category is refused on a save that does not already hold it", async ({
   request,
 }) => {
   const trip = await createTrip(request, BY_ANA);
@@ -344,9 +282,7 @@ test("E2E-10: a deleted category is refused on a save that does not already hold
   const f = await spendOn(request, trip, "Food");
   expect(await ana.remove("Ski pass")).toEqual(listed());
 
-  expect(await reply(await postExpense(request, trip, "Ski pass"))).toEqual(
-    EXPENSE_CHANGED
-  );
+  expect(await reply(await postExpense(request, trip, "Ski pass"))).toEqual(EXPENSE_CHANGED);
   expect(await readExpenses(request, trip)).toHaveLength(2);
 
   expect((await patchExpense(request, trip, e, { location: "Osaka" })).status).toBe(200);
@@ -355,54 +291,40 @@ test("E2E-10: a deleted category is refused on a save that does not already hold
     location: "Osaka",
   });
 
-  expect(await patchExpense(request, trip, f, { category: "Ski pass" })).toEqual(
-    EXPENSE_CHANGED
-  );
+  expect(await patchExpense(request, trip, f, { category: "Ski pass" })).toEqual(EXPENSE_CHANGED);
   expect((await readExpenses(request, trip)).find((x) => x.id === f)).toMatchObject({
     category: "Food",
   });
 });
 
-test("E2E-11: a renamed category's old name is refused in any spelling", async ({
-  request,
-}) => {
+test("a renamed category's old name is refused in any spelling", async ({ request }) => {
   const trip = await createTrip(request, BY_ANA);
   const ana = categoriesOf(request, trip);
   expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
   expect(await ana.rename("Ski pass", "Lift tickets")).toEqual(listed("Lift tickets"));
 
-  expect(await reply(await postExpense(request, trip, "Ski pass"))).toEqual(
-    EXPENSE_CHANGED
-  );
-  expect(await reply(await postExpense(request, trip, "SKI PASS"))).toEqual(
-    EXPENSE_CHANGED
-  );
+  expect(await reply(await postExpense(request, trip, "Ski pass"))).toEqual(EXPENSE_CHANGED);
+  expect(await reply(await postExpense(request, trip, "SKI PASS"))).toEqual(EXPENSE_CHANGED);
   expect((await postExpense(request, trip, "Lift tickets")).status()).toBe(201);
   expect((await postExpense(request, trip, "Paddle")).status()).toBe(201);
   expect(await ana.list()).toEqual(listed("Lift tickets", "Paddle"));
 });
 
-test("E2E-12: an edit keeps a name that was only on the edited expense", async ({
-  request,
-}) => {
+test("an edit keeps a name that was only on the edited expense", async ({ request }) => {
   const trip = await createTrip(request, BY_ANA);
   const expenseId = await spendOn(request, trip, "Souvenirs");
 
-  expect((await patchExpense(request, trip, expenseId, { category: "Food" })).status).toBe(
-    200
-  );
+  expect((await patchExpense(request, trip, expenseId, { category: "Food" })).status).toBe(200);
   expect(await categoriesOf(request, trip).list()).toEqual(listed("Souvenirs"));
 });
 
 const DEFAULTS = ["Food", "Transport", "Accommodation", "Shopping", "Activities", "Others"];
-const NONE_OF_ITS_OWN =
-  "No custom categories yet. Add one from the record-expense page.";
-const UNREACHABLE =
-  "Could not reach the server. Check your connection and try again.";
-const REMOVED = "You have been removed from this trip.";
 
-const categoriesPath = (trip: CreatedSharedTrip) =>
-  `/trips/${trip.shareToken}/categories`;
+const NONE_OF_ITS_OWN = "No custom categories yet. Add one from the record-expense page.";
+
+const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
+
+const categoriesPath = (trip: CreatedSharedTrip) => `/trips/${trip.shareToken}/categories`;
 
 const screenHeading = (page: Page) =>
   page.getByRole("heading", { name: "Categories", exact: true });
@@ -415,8 +337,7 @@ const categoryItem = (page: Page, name: string) =>
     .filter({ has: page.getByText(name, { exact: true }) });
 
 /** The names of the listed categories, in order, without their buttons. */
-const categoryNames = (page: Page) =>
-  page.getByRole("main").getByRole("listitem").locator("span");
+const categoryNames = (page: Page) => page.getByRole("main").getByRole("listitem").locator("span");
 
 const nameField = (page: Page) => page.getByLabel("Category name");
 
@@ -448,7 +369,7 @@ async function addOnScreen(page: Page, name: string): Promise<void> {
   await button(page, "Add").click();
 }
 
-test("E2E-13: the owner and a member open the trip's Categories screen", async ({
+test("the owner and a member open the trip's Categories screen", async ({
   page,
   request,
   browser,
@@ -477,7 +398,7 @@ test("E2E-13: the owner and a member open the trip's Categories screen", async (
   await context.close();
 });
 
-test("E2E-14: a member adds a category, and a taken or blank name is refused", async ({
+test("a member adds a category, and a taken or blank name is refused", async ({
   page,
   request,
 }) => {
@@ -502,7 +423,7 @@ test("E2E-14: a member adds a category, and a taken or blank name is refused", a
   expect(await categoriesOf(request, trip).list()).toEqual(listed("Ski pass"));
 });
 
-test("E2E-15: a member renames a category, and a name past expenses use is refused", async ({
+test("a member renames a category, and a name past expenses use is refused", async ({
   page,
   request,
 }) => {
@@ -527,19 +448,15 @@ test("E2E-15: a member renames a category, and a name past expenses use is refus
   await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Lift tickets"]);
 });
 
-test("E2E-16: a member deletes a category after confirming", async ({ page, request }) => {
+test("a member deletes a category after confirming", async ({ page, request }) => {
   const trip = await createTrip(request, BY_ANA);
-  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
-    listed("Ski pass")
-  );
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(listed("Ski pass"));
   await openAsAna(page, trip);
   const remove = categoryItem(page, "Ski pass").getByRole("button", { name: "Delete" });
   const dialog = page.getByRole("dialog");
 
   await remove.click();
-  await expect(
-    dialog.getByRole("heading", { name: "Delete this category?" })
-  ).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Delete this category?" })).toBeVisible();
   await expect(
     dialog.getByText(
       '"Ski pass" is deleted for everyone on this trip. Past expenses still show it.'
@@ -558,10 +475,7 @@ test("E2E-16: a member deletes a category after confirming", async ({ page, requ
   await expect(categoryNames(page)).toHaveText(DEFAULTS);
 });
 
-test("E2E-17: an add whose reply was lost is applied once when sent again", async ({
-  page,
-  request,
-}) => {
+test("an add whose reply was lost is applied once when sent again", async ({ page, request }) => {
   const trip = await createTrip(request, BY_ANA);
   await openAsAna(page, trip);
   let dropped = false;
@@ -584,15 +498,10 @@ test("E2E-17: an add whose reply was lost is applied once when sent again", asyn
   expect(await categoriesOf(request, trip).list()).toEqual(listed("Ski pass"));
 });
 
-test("E2E-18: deleting a category someone else renamed changes nothing", async ({
-  page,
-  request,
-}) => {
+test("deleting a category someone else renamed changes nothing", async ({ page, request }) => {
   const trip = await createTrip(request, BY_ANA);
   const ben = await join(request, trip, "Ben");
-  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
-    listed("Ski pass")
-  );
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(listed("Ski pass"));
   await openAsAna(page, trip);
   await expect(categoryItem(page, "Ski pass")).toBeVisible();
   expect(
@@ -603,27 +512,20 @@ test("E2E-18: deleting a category someone else renamed changes nothing", async (
   await button(page, "Delete for everyone").click();
 
   await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: "The categories have changed. Nothing was saved." })
+    page.getByRole("alert").filter({ hasText: "The categories have changed. Nothing was saved." })
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Lift tickets"]);
   expect(await categoriesOf(request, trip).list()).toEqual(listed("Lift tickets"));
 });
 
-test("E2E-19: a removed person is told, whatever they try to change", async ({
-  request,
-  browser,
-}) => {
+test("a removed person is told, whatever they try to change", async ({ request, browser }) => {
   const trip = await createTrip(request, BY_ANA);
   const members: [Participant, string][] = [];
   for (const name of ["Ben", "Cara", "Dev"]) {
     members.push([await join(request, trip, name), name]);
   }
-  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
-    listed("Ski pass")
-  );
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(listed("Ski pass"));
   const pages: Page[] = [];
   for (const [member, name] of members) {
     const device = await memberDevice(browser, trip, member, name);
@@ -651,35 +553,7 @@ test("E2E-19: a removed person is told, whatever they try to change", async ({
   for (const device of pages) await device.context().close();
 });
 
-test("E2E-20: a screen that cannot load offers Retry and keeps the membership", async ({
-  page,
-  request,
-}) => {
-  const trip = await createTrip(request, BY_ANA);
-  const ben = await join(request, trip, "Ben");
-  await seedDevice(page, { joinedTrips: [joinedEntry(trip, ben, "Ben")] });
-  const url = `**/api/trips/${trip.id}/categories`;
-  await page.route(url, (route) =>
-    route.request().method() === "GET" ? route.abort() : route.continue()
-  );
-
-  await page.goto(categoriesPath(trip));
-  await expect(
-    page.getByRole("alert").filter({
-      hasText:
-        "This trip could not be loaded. Could not reach the server. Check your internet connection and try again.",
-    })
-  ).toBeVisible();
-  await expect(screenHeading(page)).toBeVisible();
-  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(0);
-  expect(await storedJoined(page)).toStrictEqual([joinedEntry(trip, ben, "Ben")]);
-
-  await page.unroute(url);
-  await button(page, "Retry").click();
-  await expect(categoryNames(page)).toHaveText(DEFAULTS);
-});
-
-test("E2E-21: a name already on expenses is renamed without changing any money", async ({
+test("a name already on expenses is renamed without changing any money", async ({
   page,
   request,
 }) => {
@@ -719,13 +593,11 @@ test("E2E-21: a name already on expenses is renamed without changing any money",
   await button(page, "Save").click();
 
   await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Gifts"]);
-  expect(await readExpenses(request, trip)).toEqual([
-    { ...before[0], category: "Gifts" },
-  ]);
+  expect(await readExpenses(request, trip)).toEqual([{ ...before[0], category: "Gifts" }]);
   expect(await readBalances(request, trip)).toEqual(balances);
 });
 
-test("E2E-28: a category someone else deleted can be added again from the same screen", async ({
+test("a category someone else deleted can be added again from the same screen", async ({
   page,
   request,
 }) => {
@@ -735,9 +607,7 @@ test("E2E-28: a category someone else deleted can be added again from the same s
   await addOnScreen(page, "Ski pass");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(categoryItem(page, "Ski pass")).toBeVisible();
-  expect(await categoriesOf(request, trip, asMember(ben)).remove("Ski pass")).toEqual(
-    listed()
-  );
+  expect(await categoriesOf(request, trip, asMember(ben)).remove("Ski pass")).toEqual(listed());
 
   await addOnScreen(page, "Ski pass");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -749,7 +619,9 @@ test("E2E-28: a category someone else deleted can be added again from the same s
 });
 
 const ADD_NEW = "+ Add New";
+
 const SELECT_ONE = "Select a category";
+
 const CHOOSE_AGAIN = EXPENSE_CHANGED.body.error;
 
 /** The category choices of the record form or of the editor. */
@@ -780,7 +652,7 @@ async function fillRest(page: Page): Promise<void> {
   await page.getByLabel("Location").fill("Hanoi");
 }
 
-test("E2E-22: a category a member adds while recording is offered to everyone", async ({
+test("a category a member adds while recording is offered to everyone", async ({
   page,
   request,
   browser,
@@ -815,7 +687,7 @@ test("E2E-22: a category a member adds while recording is offered to everyone", 
   await context.close();
 });
 
-test("E2E-23: a renamed or deleted category leaves the choices and stays on its expense", async ({
+test("a renamed or deleted category leaves the choices and stays on its expense", async ({
   page,
   request,
 }) => {
@@ -847,22 +719,18 @@ test("E2E-23: a renamed or deleted category leaves the choices and stays on its 
   ]);
 });
 
-test("E2E-24: a category deleted while recording is refused, and what was typed stays", async ({
+test("a category deleted while recording is refused, and what was typed stays", async ({
   page,
   request,
 }) => {
   const trip = await createTrip(request, BY_ANA);
   const ben = await join(request, trip, "Ben");
-  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
-    listed("Ski pass")
-  );
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(listed("Ski pass"));
   await seedDevice(page, { createdTrips: [createdEntry(trip)] });
   await openRecordForm(page, trip);
   await categorySelect(page).selectOption("Ski pass");
   await fillRest(page);
-  expect(await categoriesOf(request, trip, asMember(ben)).remove("Ski pass")).toEqual(
-    listed()
-  );
+  expect(await categoriesOf(request, trip, asMember(ben)).remove("Ski pass")).toEqual(listed());
 
   await button(page, "Save expense").click();
 
@@ -883,15 +751,13 @@ test("E2E-24: a category deleted while recording is refused, and what was typed 
   ]);
 });
 
-test("E2E-25: a re-save after a category change cannot overwrite another member's edit", async ({
+test("a re-save after a category change cannot overwrite another member's edit", async ({
   page,
   request,
 }) => {
   const trip = await createTrip(request, BY_ANA);
   const ben = await join(request, trip, "Ben");
-  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(
-    listed("Ski pass")
-  );
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(listed("Ski pass"));
   const e = await spendOn(request, trip, "Food");
   await seedDevice(page, { createdTrips: [createdEntry(trip)] });
   await openEditor(page, trip, e);
@@ -927,19 +793,14 @@ test("E2E-25: a re-save after a category change cannot overwrite another member'
   await button(page, "Save changes").click();
 
   await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: "This expense has changed. Nothing was saved." })
+    page.getByRole("alert").filter({ hasText: "This expense has changed. Nothing was saved." })
   ).toBeVisible();
   expect(await readExpenses(request, trip)).toMatchObject([
     { id: e, category: "Food", location: "Hue" },
   ]);
 });
 
-test("E2E-26: a form whose categories cannot load offers Retry", async ({
-  page,
-  request,
-}) => {
+test("a form whose categories cannot load offers Retry", async ({ page, request }) => {
   const trip = await createTrip(request, BY_ANA);
   await seedDevice(page, { createdTrips: [createdEntry(trip)] });
   const url = `**/api/trips/${trip.id}/categories`;
@@ -961,7 +822,7 @@ test("E2E-26: a form whose categories cannot load offers Retry", async ({
   await expect(categoryOptions(page)).toHaveText(choices());
 });
 
-test("E2E-27: two spellings on expenses are one choice, and the editor keeps its own", async ({
+test("two spellings on expenses are one choice, and the editor keeps its own", async ({
   page,
   request,
 }) => {
@@ -1016,12 +877,8 @@ test("an edit open while its category is renamed and the old name added again ke
   const e = await spendOn(request, trip, "Ski pass");
   await seedDevice(page, { createdTrips: [createdEntry(trip)] });
   await openEditor(page, trip, e);
-  expect(await categories.rename("Ski pass", "Lift tickets")).toEqual(
-    listed("Lift tickets")
-  );
-  expect(await categories.add("Ski pass", "k2")).toEqual(
-    listed("Lift tickets", "Ski pass")
-  );
+  expect(await categories.rename("Ski pass", "Lift tickets")).toEqual(listed("Lift tickets"));
+  expect(await categories.add("Ski pass", "k2")).toEqual(listed("Lift tickets", "Ski pass"));
 
   await page.getByLabel("Location").fill("Osaka");
   await button(page, "Save changes").click();
@@ -1031,4 +888,147 @@ test("an edit open while its category is renamed and the old name added again ke
   expect(await readExpenses(request, trip)).toMatchObject([
     { id: e, category: "Lift tickets", location: "Osaka" },
   ]);
+});
+
+// What a refused save keeps when the categories cannot be read again.
+
+const CHOICES = ["+ Add New", "Select a category", ...DEFAULTS];
+
+const categoriesUrl = (trip: CreatedSharedTrip) => `/api/trips/${trip.id}/categories`;
+
+async function addSkiPass(request: APIRequestContext, trip: CreatedSharedTrip): Promise<void> {
+  const response = await request.post(categoriesUrl(trip), {
+    headers: asCreator(trip),
+    data: { name: "Ski pass", retryKey: "k1" },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function deleteSkiPass(request: APIRequestContext, trip: CreatedSharedTrip): Promise<void> {
+  const response = await request.delete(categoriesUrl(trip), {
+    headers: asCreator(trip),
+    data: { name: "Ski pass" },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function listCategories(
+  request: APIRequestContext,
+  trip: CreatedSharedTrip
+): Promise<string[]> {
+  const response = await request.get(categoriesUrl(trip), { headers: asCreator(trip) });
+  expect(response.status()).toBe(200);
+  return ((await response.json()) as { categories: string[] }).categories;
+}
+
+const category = (page: Page) => page.getByLabel("Category", { exact: true });
+
+const mainAlert = (page: Page, text: string) =>
+  page.getByRole("main").getByRole("alert").filter({ hasText: text });
+
+/** Aborts this page's category reads until the returned function is called. */
+async function blockCategoryReads(page: Page, trip: CreatedSharedTrip): Promise<() => void> {
+  let blocked = true;
+  await page.route(`**${categoriesUrl(trip)}`, (route) =>
+    blocked && route.request().method() === "GET" ? route.abort() : route.continue()
+  );
+  return () => {
+    blocked = false;
+  };
+}
+
+/** Presses a save button and waits for the category re-read it causes to fail. */
+async function saveWithFailingReread(
+  page: Page,
+  trip: CreatedSharedTrip,
+  label: string
+): Promise<void> {
+  const failed = page.waitForEvent("requestfailed", (sent) =>
+    sent.url().endsWith(categoriesUrl(trip))
+  );
+  await button(page, label).click();
+  await failed;
+  // Nothing visible marks the end of a failed re-read: give a wrong reaction time to show.
+  await page.waitForTimeout(1_000);
+}
+
+async function expectTypedInput(page: Page, location: string): Promise<void> {
+  await expect(mainAlert(page, CHOOSE_AGAIN)).toBeVisible();
+  await expect(page.getByText(/This trip could not be loaded/)).toHaveCount(0);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("1000");
+  await expect(page.getByLabel("Date")).toHaveValue("2026-10-02");
+  await expect(page.getByLabel("Payment method")).toHaveValue("Cash");
+  await expect(page.getByLabel("Location")).toHaveValue(location);
+}
+
+test("a refused new expense stays typed when the category re-read fails", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  await addSkiPass(request, trip);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+  await expect(button(page, "Save expense")).toBeVisible({ timeout: 20_000 });
+  await category(page).selectOption("Ski pass");
+  await page.getByLabel("Amount", { exact: true }).fill("1000");
+  await page.getByLabel("Date").fill("2026-10-02");
+  await page.getByLabel("Payment method").selectOption("Cash");
+  await page.getByLabel("Location").fill("Hanoi");
+  await deleteSkiPass(request, trip);
+  const unblock = await blockCategoryReads(page, trip);
+
+  await saveWithFailingReread(page, trip, "Save expense");
+
+  await expectTypedInput(page, "Hanoi");
+  await expect(category(page)).toHaveValue("Ski pass");
+
+  unblock();
+  await button(page, "Save expense").click();
+
+  await expect(category(page).locator("option")).toHaveText(CHOICES);
+  await expect(category(page)).toHaveValue("");
+  await expectTypedInput(page, "Hanoi");
+});
+
+test("a refused edit stays typed when the category re-read fails", async ({ page, request }) => {
+  const trip = await createTrip(request, BY_ANA);
+  await addSkiPass(request, trip);
+  const expenseId = await addExpense(request, trip);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openEditor(page, trip, expenseId);
+  await category(page).selectOption("Ski pass");
+  await page.getByLabel("Location").fill("Hanoi");
+  await deleteSkiPass(request, trip);
+  const unblock = await blockCategoryReads(page, trip);
+
+  await saveWithFailingReread(page, trip, "Save changes");
+
+  await expectTypedInput(page, "Hanoi");
+  await expect(category(page)).toHaveValue("Ski pass");
+
+  unblock();
+  await button(page, "Save changes").click();
+
+  await expect(category(page).locator("option")).toHaveText(CHOICES);
+  await expect(category(page)).toHaveValue("");
+  await expectTypedInput(page, "Hanoi");
+});
+
+test("a category retry key longer than 100 characters is refused", async ({ request }) => {
+  const trip = await createTrip(request, BY_ANA);
+  const add = (retryKey: string) =>
+    request.post(categoriesUrl(trip), {
+      headers: asCreator(trip),
+      data: { name: "Ski pass", retryKey },
+    });
+
+  const tooLong = await add("k".repeat(101));
+
+  expect(tooLong.status()).toBe(400);
+  expect(await tooLong.json()).toEqual({ error: "Invalid category data." });
+  expect(await listCategories(request, trip)).toEqual([]);
+
+  expect((await add("k".repeat(100))).status()).toBe(200);
+  expect(await listCategories(request, trip)).toEqual(["Ski pass"]);
 });

@@ -1,6 +1,8 @@
+// Expenses that more than one person paid.
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { localDatabase, writeOldExpense } from "./support/database";
 import {
+  setRate,
   asCreator,
   asMember,
   button,
@@ -122,39 +124,10 @@ async function expectRefused(
   expect(((await response.json()) as { code: string }).code).toBe(code);
 }
 
-async function setRate(
-  request: APIRequestContext,
-  trip: CreatedSharedTrip,
-  currency: string,
-  rate: number
-): Promise<void> {
-  const response = await request.put(`/api/trips/${trip.id}/exchange-rates`, {
-    headers: asCreator(trip),
-    data: { currency, rate },
-  });
-  expect(response.status()).toBe(200);
-}
-
-/** Trip S with E2E-10's stored expense and payment, and Alex's device. */
-async function oldExpense(page: Page, request: APIRequestContext) {
-  const trip = await createTrip(request, S);
-  const alex = await join(request, trip, "Alex");
-  const id = await writeOldExpense(trip, "SGD", 30, [
-    [null, "Trip creator", 15],
-    [alex, "Alex", 15],
-  ], { fromId: alex.participantId, amount: 5 });
-  await seedDevice(page, { joinedTrips: [joinedEntry(trip, alex, "Alex", S)] });
-  return { trip, id };
-}
-
 const balanceLines = (page: Page) => page.getByRole("listitem").filter({ hasText: /\bowes\b/ });
 
 /** Opens the balances and expects exactly these lines, in any order. */
-async function expectBalances(
-  page: Page,
-  trip: CreatedSharedTrip,
-  lines: string[]
-): Promise<void> {
+async function expectBalances(page: Page, trip: CreatedSharedTrip, lines: string[]): Promise<void> {
   await page.goto(`/trips/${trip.shareToken}/balances`);
   for (const line of lines) {
     const pattern = new RegExp(`${line.replace(/\./g, "\\.")}(?![\\d.])`);
@@ -171,7 +144,7 @@ const detailRow = (page: Page, label: string, value: string) =>
     .getByRole("listitem")
     .filter({ hasText: new RegExp(`^${label}\\s*${value.replace(/\./g, "\\.")}$`) });
 
-test("E2E-01: several people pay in another currency", async ({ page, request }) => {
+test("several people pay in another currency", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   const alex = await join(request, trip, "Alex");
   const ben = await join(request, trip, "Ben");
@@ -181,8 +154,14 @@ test("E2E-01: several people pay in another currency", async ({ page, request })
     trip,
     100,
     "MYR",
-    [[alex, 60], [ben, 40]],
-    [[alex, 50], [ben, 50]]
+    [
+      [alex, 60],
+      [ben, 40],
+    ],
+    [
+      [alex, 50],
+      [ben, 50],
+    ]
   );
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, alex, "Alex", S)] });
 
@@ -200,7 +179,7 @@ test("E2E-01: several people pay in another currency", async ({ page, request })
   await expectBalances(page, trip, ["Ben owes Alex SGD 3.00"]);
 });
 
-test("E2E-02: the server refuses payers that do not add up", async ({ request }) => {
+test("the server refuses payers that do not add up", async ({ request }) => {
   const trip = await createTrip(request, S);
   const alex = await join(request, trip, "Alex");
   const ben = await join(request, trip, "Ben");
@@ -209,13 +188,31 @@ test("E2E-02: the server refuses payers that do not add up", async ({ request })
   const yenBen = await join(request, yen, "Ben");
 
   const cases: Record<string, { participantId: string | null; amount: number }[]> = {
-    "short of the total": entries([[alex, 60], [ben, 20]]),
-    "a zero amount": entries([[alex, 90], [ben, 0]]),
-    "a negative amount": entries([[alex, 100], [ben, -10]]),
+    "short of the total": entries([
+      [alex, 60],
+      [ben, 20],
+    ]),
+    "a zero amount": entries([
+      [alex, 90],
+      [ben, 0],
+    ]),
+    "a negative amount": entries([
+      [alex, 100],
+      [ben, -10],
+    ]),
     "no payers": [],
-    "one person twice": entries([[alex, 45], [alex, 45]]),
-    "three decimals adding up": entries([[alex, 60.004], [ben, 29.996]]),
-    "three decimals": entries([[alex, 60.001], [ben, 30]]),
+    "one person twice": entries([
+      [alex, 45],
+      [alex, 45],
+    ]),
+    "three decimals adding up": entries([
+      [alex, 60.004],
+      [ben, 29.996],
+    ]),
+    "three decimals": entries([
+      [alex, 60.001],
+      [ben, 30],
+    ]),
     "someone not on the trip": [{ participantId: "nobody", amount: 90 }],
   };
   for (const [name, payers] of Object.entries(cases)) {
@@ -229,7 +226,10 @@ test("E2E-02: the server refuses payers that do not add up", async ({ request })
     yen,
     1000,
     "JPY",
-    entries([[yenAlex, 500.5], [yenBen, 499.5]]),
+    entries([
+      [yenAlex, 500.5],
+      [yenBen, 499.5],
+    ]),
     [[null, 1000]]
   );
   expect(response.status()).toBe(400);
@@ -244,14 +244,22 @@ test("E2E-02: the server refuses payers that do not add up", async ({ request })
   }
 });
 
-test("E2E-03: a change sent twice is saved once and an old page is told", async ({
-  request,
-}) => {
+test("a change sent twice is saved once and an old page is told", async ({ request }) => {
   const trip = await createTrip(request, S);
   const alex = await join(request, trip, "Alex");
   const ben = await join(request, trip, "Ben");
   const cara = await join(request, trip, "Cara");
-  const id = await makeExpense(request, trip, 90, "SGD", [[alex, 60], [ben, 30]], [[cara, 90]]);
+  const id = await makeExpense(
+    request,
+    trip,
+    90,
+    "SGD",
+    [
+      [alex, 60],
+      [ben, 30],
+    ],
+    [[cara, 90]]
+  );
   const before = await readExpense(request, trip, id);
 
   await expectRefused(
@@ -260,7 +268,13 @@ test("E2E-03: a change sent twice is saved once and an old page is told", async 
   );
   expect(await readExpense(request, trip, id)).toEqual(before);
 
-  const change = { payers: entries([[alex, 50], [ben, 40]]), version: 0 };
+  const change = {
+    payers: entries([
+      [alex, 50],
+      [ben, 40],
+    ]),
+    version: 0,
+  };
   for (let sent = 0; sent < 2; sent += 1) {
     const response = await patchExpense(request, trip, id, change);
     expect(response.status()).toBe(200);
@@ -269,15 +283,23 @@ test("E2E-03: a change sent twice is saved once and an old page is told", async 
 
   await expectRefused(
     await patchExpense(request, trip, id, {
-      payers: entries([[alex, 40], [ben, 50]]),
+      payers: entries([
+        [alex, 40],
+        [ben, 50],
+      ]),
       version: 0,
     }),
     "expense-changed"
   );
-  expect(paidOf(await readExpense(request, trip, id))).toEqual(entries([[alex, 50], [ben, 40]]));
+  expect(paidOf(await readExpense(request, trip, id))).toEqual(
+    entries([
+      [alex, 50],
+      [ben, 40],
+    ])
+  );
 });
 
-test("E2E-04: converted credits add up to what the shares owe", async ({ page, request }) => {
+test("converted credits add up to what the shares owe", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
@@ -287,7 +309,11 @@ test("E2E-04: converted credits add up to what the shares owe", async ({ page, r
     trip,
     10,
     "USD",
-    [[alex, 3.33], [blair, 3.33], [null, 3.34]],
+    [
+      [alex, 3.33],
+      [blair, 3.33],
+      [null, 3.34],
+    ],
     [[null, 10]]
   );
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
@@ -298,7 +324,7 @@ test("E2E-04: converted credits add up to what the shares owe", async ({ page, r
   ]);
 });
 
-test("E2E-05: a payer who left keeps their converted credit", async ({ page, request }) => {
+test("a payer who left keeps their converted credit", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
@@ -308,7 +334,11 @@ test("E2E-05: a payer who left keeps their converted credit", async ({ page, req
     trip,
     10,
     "USD",
-    [[blair, 3.33], [null, 3.34], [alex, 3.33]],
+    [
+      [blair, 3.33],
+      [null, 3.34],
+      [alex, 3.33],
+    ],
     [[null, 10]]
   );
   await removeMember(request, trip, alex);
@@ -320,7 +350,7 @@ test("E2E-05: a payer who left keeps their converted credit", async ({ page, req
   ]);
 });
 
-test("E2E-06: credits stand when every payer has left", async ({ page, request }) => {
+test("credits stand when every payer has left", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const ben = await join(request, trip, "Ben");
@@ -331,7 +361,11 @@ test("E2E-06: credits stand when every payer has left", async ({ page, request }
     trip,
     10,
     "USD",
-    [[alex, 3.33], [ben, 3.33], [cara, 3.34]],
+    [
+      [alex, 3.33],
+      [ben, 3.33],
+      [cara, 3.34],
+    ],
     [[null, 10]]
   );
   for (const member of [alex, ben, cara]) await removeMember(request, trip, member);
@@ -344,7 +378,7 @@ test("E2E-06: credits stand when every payer has left", async ({ page, request }
   ]);
 });
 
-test("E2E-07: the server keeps a departed payment", async ({ request }) => {
+test("the server keeps a departed payment", async ({ request }) => {
   const trip = await createTrip(request, S);
   const alex = await join(request, trip, "Alex");
   const ben = await join(request, trip, "Ben");
@@ -355,7 +389,10 @@ test("E2E-07: the server keeps a departed payment", async ({ request }) => {
     trip,
     90,
     "SGD",
-    [[alex, 60], [ben, 30]],
+    [
+      [alex, 60],
+      [ben, 30],
+    ],
     [[cara, 90]]
   );
   await removeMember(request, trip, alex);
@@ -365,10 +402,35 @@ test("E2E-07: the server keeps a departed payment", async ({ request }) => {
 
   const refused: [string, Record<string, unknown>][] = [
     [first, { payers: entries([[ben, 90]]) }],
-    [first, { payers: entries([[alex, 50], [ben, 40]]) }],
-    [first, { payers: entries([[alex, 60], [ben, 30]]), currency: "MYR" }],
+    [
+      first,
+      {
+        payers: entries([
+          [alex, 50],
+          [ben, 40],
+        ]),
+      },
+    ],
+    [
+      first,
+      {
+        payers: entries([
+          [alex, 60],
+          [ben, 30],
+        ]),
+        currency: "MYR",
+      },
+    ],
     [first, { amount: 50, payers: entries([[alex, 50]]), shares: entries([[cara, 50]]) }],
-    [second, { payers: entries([[alex, 10], [ben, 10]]) }],
+    [
+      second,
+      {
+        payers: entries([
+          [alex, 10],
+          [ben, 10],
+        ]),
+      },
+    ],
   ];
   for (const [id, data] of refused) {
     await expectRefused(await patchExpense(request, trip, id, data), "members-changed");
@@ -378,16 +440,22 @@ test("E2E-07: the server keeps a departed payment", async ({ request }) => {
 
   const saved = await patchExpense(request, trip, first, {
     amount: 100,
-    payers: entries([[alex, 60], [cara, 40]]),
+    payers: entries([
+      [alex, 60],
+      [cara, 40],
+    ]),
     shares: entries([[cara, 100]]),
   });
   expect(saved.status()).toBe(200);
   expect(paidOf(await readExpense(request, trip, first))).toEqual(
-    entries([[alex, 60], [cara, 40]])
+    entries([
+      [alex, 60],
+      [cara, 40],
+    ])
   );
 });
 
-test("E2E-08: payers changed after a settlement move the balance", async ({ page, request }) => {
+test("payers changed after a settlement move the balance", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   const alex = await join(request, trip, "Alex");
   const ben = await join(request, trip, "Ben");
@@ -400,7 +468,10 @@ test("E2E-08: payers changed after a settlement move the balance", async ({ page
   expect(settled.status()).toBe(200);
 
   const changed = await patchExpense(request, trip, id, {
-    payers: entries([[alex, 50], [ben, 40]]),
+    payers: entries([
+      [alex, 50],
+      [ben, 40],
+    ]),
   });
   expect(changed.status()).toBe(200);
   await seedDevice(page, { createdTrips: [createdEntry(trip, S)] });
@@ -408,10 +479,7 @@ test("E2E-08: payers changed after a settlement move the balance", async ({ page
   await expectBalances(page, trip, ["Alex owes Ben SGD 40.00"]);
 });
 
-test("E2E-09: a change of payers alone keeps the calculation rule", async ({
-  page,
-  request,
-}) => {
+test("a change of payers alone keeps the calculation rule", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
@@ -423,7 +491,10 @@ test("E2E-09: a change of payers alone keeps the calculation rule", async ({
   ]);
 
   const changed = await patchExpense(request, trip, id, {
-    payers: entries([[null, 5], [alex, 5]]),
+    payers: entries([
+      [null, 5],
+      [alex, 5],
+    ]),
   });
   expect(changed.status()).toBe(200);
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
@@ -440,32 +511,6 @@ test("E2E-09: a change of payers alone keeps the calculation rule", async ({
   } finally {
     await database.$disconnect();
   }
-});
-
-test("E2E-10 [guard]: an expense with no payer rows reads the same", async ({
-  page,
-  request,
-}) => {
-  const { trip, id } = await oldExpense(page, request);
-
-  await page.goto(`/trips/${trip.shareToken}/expenses/${id}`);
-  await expect(detailRow(page, "Payer", "Trip creator")).toHaveCount(1);
-  await expect(page.getByText("Paid by", { exact: true })).toHaveCount(0);
-
-  await page.goto(`/trips/${trip.shareToken}/expenses`);
-  await expect(expenseItems(page)).toHaveCount(1);
-  await expect(expenseItems(page)).toContainText("Paid by Trip creator");
-
-  await expectBalances(page, trip, ["Alex owes Trip creator SGD 10.00"]);
-});
-
-test("E2E-11: an old expense is reported with one payer", async ({ page, request }) => {
-  const { trip, id } = await oldExpense(page, request);
-
-  const expense = await readExpense(request, trip, id);
-
-  expect(expense.payers).toEqual([{ participantId: null, name: "Trip creator", amount: 30 }]);
-  expect(expense.payerName).toBe("Trip creator");
 });
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
@@ -524,7 +569,7 @@ async function openRecordScreen(
   await expect(page.getByRole("heading", { name: "Record an expense" })).toBeVisible();
 }
 
-test("E2E-12: two people pay for one bill", async ({ page, request }) => {
+test("two people pay for one bill", async ({ page, request }) => {
   const { trip, alex } = await threeMembers(request);
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, alex, "Alex", S)] });
   await page.goto(`/trips/${trip.shareToken}/expenses/new`);
@@ -548,7 +593,7 @@ test("E2E-12: two people pay for one bill", async ({ page, request }) => {
   await expectBalances(page, trip, ["Cara owes Alex SGD 30.00"]);
 });
 
-test("E2E-13: one person paid is the default", async ({ page, request }) => {
+test("one person paid is the default", async ({ page, request }) => {
   const { trip, ben } = await threeMembers(request);
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, ben, "Ben", S)] });
   await page.goto(`/trips/${trip.shareToken}/expenses/new`);
@@ -564,7 +609,7 @@ test("E2E-13: one person paid is the default", async ({ page, request }) => {
   expect(paidOf(await readExpense(request, trip, id))).toEqual(entries([[ben, 90]]));
 });
 
-test("E2E-14: amounts that do not add up are refused", async ({ page, request }) => {
+test("amounts that do not add up are refused", async ({ page, request }) => {
   const { trip } = await threeMembers(request);
   const posts = countPosts(page);
   await openRecordScreen(page, trip);
@@ -588,7 +633,7 @@ test("E2E-14: amounts that do not add up are refused", async ({ page, request })
   expect(posts).toHaveLength(0);
 });
 
-test("E2E-15: unusable amounts paid are refused", async ({ page, request }) => {
+test("unusable amounts paid are refused", async ({ page, request }) => {
   const { trip } = await threeMembers(request);
   const posts = countPosts(page);
   await openRecordScreen(page, trip);
@@ -623,7 +668,7 @@ test("E2E-15: unusable amounts paid are refused", async ({ page, request }) => {
   expect(posts).toHaveLength(0);
 });
 
-test("E2E-16: yen amounts paid are whole", async ({ page, request }) => {
+test("yen amounts paid are whole", async ({ page, request }) => {
   const { trip } = await threeMembers(request, Y);
   const posts = countPosts(page);
   await openRecordScreen(page, trip, Y);
@@ -644,10 +689,7 @@ test("E2E-16: yen amounts paid are whole", async ({ page, request }) => {
   await expect(detailRow(page, "Ben", "JPY 400")).toHaveCount(1);
 });
 
-test("E2E-17: an older yen fraction can be divided between two payers", async ({
-  page,
-  request,
-}) => {
+test("an older yen fraction can be divided between two payers", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   await join(request, trip, "Alex");
   const id = await writeOldExpense(trip, "JPY", 1000.5, [[null, "Trip creator", 1000.5]]);
@@ -669,7 +711,7 @@ test("E2E-17: an older yen fraction can be divided between two payers", async ({
   expect((await readExpense(request, trip, id)).amount).toBe(1000.5);
 });
 
-test("E2E-18: a payer need not share, with an exact split", async ({ page, request }) => {
+test("a payer need not share, with an exact split", async ({ page, request }) => {
   const { trip } = await threeMembers(request);
   await openRecordScreen(page, trip);
   await fillRecordForm(page, "90");
@@ -687,9 +729,19 @@ test("E2E-18: a payer need not share, with an exact split", async ({ page, reque
   await expectBalances(page, trip, ["Cara owes Alex SGD 60.00", "Cara owes Ben SGD 30.00"]);
 });
 
-test("E2E-19: a new total must match the amounts paid", async ({ page, request }) => {
+test("a new total must match the amounts paid", async ({ page, request }) => {
   const { trip, alex, ben, cara } = await threeMembers(request);
-  const id = await makeExpense(request, trip, 90, "SGD", [[alex, 60], [ben, 30]], [[cara, 90]]);
+  const id = await makeExpense(
+    request,
+    trip,
+    90,
+    "SGD",
+    [
+      [alex, 60],
+      [ben, 30],
+    ],
+    [[cara, 90]]
+  );
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, cara, "Cara", S)] });
 
   await openEditor(page, trip, id);
@@ -700,10 +752,15 @@ test("E2E-19: a new total must match the amounts paid", async ({ page, request }
   await expect(page.getByText("The amounts paid must add up to SGD 100.00")).toBeVisible();
   const stored = await readExpense(request, trip, id);
   expect(stored).toMatchObject({ amount: 90, version: 0 });
-  expect(paidOf(stored)).toEqual(entries([[alex, 60], [ben, 30]]));
+  expect(paidOf(stored)).toEqual(
+    entries([
+      [alex, 60],
+      [ben, 30],
+    ])
+  );
 });
 
-test("E2E-20: a member corrects who paid", async ({ page, request }) => {
+test("a member corrects who paid", async ({ page, request }) => {
   const { trip, alex, cara } = await threeMembers(request);
   const id = await makeExpense(request, trip, 90, "SGD", [[alex, 90]], [[cara, 90]]);
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, cara, "Cara", S)] });
@@ -723,9 +780,19 @@ test("E2E-20: a member corrects who paid", async ({ page, request }) => {
   await expectBalances(page, trip, ["Cara owes Alex SGD 50.00", "Cara owes Ben SGD 40.00"]);
 });
 
-test("E2E-21: several payers can go back to one", async ({ page, request }) => {
+test("several payers can go back to one", async ({ page, request }) => {
   const { trip, alex, ben, cara } = await threeMembers(request);
-  const id = await makeExpense(request, trip, 90, "SGD", [[alex, 60], [ben, 30]], [[cara, 90]]);
+  const id = await makeExpense(
+    request,
+    trip,
+    90,
+    "SGD",
+    [
+      [alex, 60],
+      [ben, 30],
+    ],
+    [[cara, 90]]
+  );
   await seedDevice(page, { createdTrips: [createdEntry(trip, S)] });
 
   await openEditor(page, trip, id);
@@ -753,7 +820,7 @@ test("E2E-21: several payers can go back to one", async ({ page, request }) => {
   }
 });
 
-test("E2E-22: changing the currency clears the amounts paid", async ({ page, request }) => {
+test("changing the currency clears the amounts paid", async ({ page, request }) => {
   const { trip } = await threeMembers(request);
   await setRate(request, trip, "MYR", 0.3);
   const posts = countPosts(page);
@@ -772,9 +839,7 @@ test("E2E-22: changing the currency clears the amounts paid", async ({ page, req
   }
   await expect(paidGroup(page)).not.toContainText(/60|30/);
   await button(page, "Save expense").click();
-  await expect(
-    page.getByText("Enter an amount above zero for each person who paid")
-  ).toBeVisible();
+  await expect(page.getByText("Enter an amount above zero for each person who paid")).toBeVisible();
   expect(posts).toHaveLength(0);
 
   await radio(page, "One person paid").check();
@@ -784,9 +849,19 @@ test("E2E-22: changing the currency clears the amounts paid", async ({ page, req
   }
 });
 
-test("E2E-23: a removed member cannot change who paid", async ({ page, request }) => {
+test("a removed member cannot change who paid", async ({ page, request }) => {
   const { trip, alex, ben, cara } = await threeMembers(request);
-  const id = await makeExpense(request, trip, 90, "SGD", [[alex, 60], [ben, 30]], [[cara, 90]]);
+  const id = await makeExpense(
+    request,
+    trip,
+    90,
+    "SGD",
+    [
+      [alex, 60],
+      [ben, 30],
+    ],
+    [[cara, 90]]
+  );
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, ben, "Ben", S)] });
 
   await openEditor(page, trip, id);
@@ -797,7 +872,12 @@ test("E2E-23: a removed member cannot change who paid", async ({ page, request }
   await button(page, "Save changes").click();
 
   await expect(page.getByText("You have been removed from this trip.")).toBeVisible();
-  expect(paidOf(await readExpense(request, trip, id))).toEqual(entries([[alex, 60], [ben, 30]]));
+  expect(paidOf(await readExpense(request, trip, id))).toEqual(
+    entries([
+      [alex, 60],
+      [ben, 30],
+    ])
+  );
   for (const path of ["expenses", `expenses/${id}`]) {
     const response = await request.get(`/api/trips/${trip.id}/${path}`, {
       headers: asMember(ben),
@@ -818,8 +898,14 @@ async function departedPayment(page: Page, request: APIRequestContext) {
     trip,
     90,
     "SGD",
-    entries([[alex, 60], [ben, 30]]),
-    [[ben, 45], [cara, 45]],
+    entries([
+      [alex, 60],
+      [ben, 30],
+    ]),
+    [
+      [ben, 45],
+      [cara, 45],
+    ],
     true
   );
   expect(response.status()).toBe(201);
@@ -829,7 +915,7 @@ async function departedPayment(page: Page, request: APIRequestContext) {
   return { trip, id, alex, ben };
 }
 
-test("E2E-24: a departed payment stays on the form", async ({ page, request }) => {
+test("a departed payment stays on the form", async ({ page, request }) => {
   const { trip, id, alex, ben } = await departedPayment(page, request);
 
   await openEditor(page, trip, id);
@@ -861,10 +947,15 @@ test("E2E-24: a departed payment stays on the form", async ({ page, request }) =
 
   const stored = await readExpense(request, trip, id);
   expect(stored.category).toBe("Shopping");
-  expect(paidOf(stored)).toEqual(entries([[alex, 60], [ben, 30]]));
+  expect(paidOf(stored)).toEqual(
+    entries([
+      [alex, 60],
+      [ben, 30],
+    ])
+  );
 });
 
-test("E2E-25: the total changes beside a departed payment", async ({ page, request }) => {
+test("the total changes beside a departed payment", async ({ page, request }) => {
   const { trip, id, alex } = await departedPayment(page, request);
 
   await openEditor(page, trip, id);
@@ -885,7 +976,7 @@ test("E2E-25: the total changes beside a departed payment", async ({ page, reque
   expect(paidOf(await readExpense(request, trip, id))).toEqual(entries([[alex, 60]]));
 });
 
-test("E2E-26: an only payer who left can be replaced", async ({ page, request }) => {
+test("an only payer who left can be replaced", async ({ page, request }) => {
   const { trip, alex, cara } = await threeMembers(request);
   const id = await makeExpense(request, trip, 90, "SGD", [[alex, 90]], [[cara, 90]]);
   await removeMember(request, trip, alex);
@@ -901,10 +992,7 @@ test("E2E-26: an only payer who left can be replaced", async ({ page, request })
   await expect(detailRow(page, "Payer", "Cara")).toHaveCount(1);
 });
 
-test("E2E-27: a save that cannot reach the server keeps the amounts paid", async ({
-  page,
-  request,
-}) => {
+test("a save that cannot reach the server keeps the amounts paid", async ({ page, request }) => {
   const { trip } = await threeMembers(request);
   await page.route(
     (url) => url.pathname === `/api/trips/${trip.id}/expenses`,
@@ -932,7 +1020,7 @@ test("E2E-27: a save that cannot reach the server keeps the amounts paid", async
   await expect(page.getByText("No expenses yet.")).toBeVisible();
 });
 
-test("E2E-28: a long name fits a phone", async ({ page, request }) => {
+test("a long name fits a phone", async ({ page, request }) => {
   const name = "W".repeat(50);
   const trip = await createTrip(request, S);
   await join(request, trip, name);

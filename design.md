@@ -64,7 +64,7 @@ don't hardcode hex values in components.
 | `--panel` (`-foreground`, `-muted`, `-warning`) | `#0c4a45` | `#123f3a` | the trip-total panel only |
 
 Each token is one `light-dark()` pair; `color-scheme` picks the half. The lowest measured contrast is
-4.8:1 for text and 3.2:1 for control edges. `e2e/redesign.spec.ts` checks every pair in both themes.
+4.8:1 for text and 3.2:1 for control edges. `e2e/screens.spec.ts` checks every pair in both themes.
 
 Rules:
 

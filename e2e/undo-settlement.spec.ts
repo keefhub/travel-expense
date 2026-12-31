@@ -1,3 +1,4 @@
+// The settlement history, and undoing a payment.
 import {
   test,
   expect,
@@ -9,7 +10,9 @@ import {
 } from "@playwright/test";
 import { localDatabase } from "./support/database";
 import {
+  REMOVED,
   J,
+  holdRequests,
   asCreator,
   asMember,
   createTrip,
@@ -29,11 +32,12 @@ const S = {
   startDate: "2026-10-01",
   endDate: "2026-10-10",
 };
-const CREATOR = "__creator__";
+
 const NOT_YOURS = {
   error: "Only the two people involved or the trip owner can do this.",
   code: "not-your-settlement",
 };
+
 const NOT_FOUND = { error: "Settlement not found." };
 
 type Headers = Record<string, string>;
@@ -182,50 +186,7 @@ function entry(data: Balances, amount: number): SharedSettlement {
   return found!;
 }
 
-test("E2E-01: one of the two people undoes a payment and the history keeps it", async ({
-  request,
-}) => {
-  const debt = await createDebt(request);
-  await pay(request, debt, 20);
-  const paid = await pay(request, debt, 5);
-  expect(paid.balances.lines).toEqual([benOwesAna(debt, 25)]);
-
-  const undone = await ok(
-    undo(request, debt.trip, entry(paid, 20).id, asMember(debt.ben))
-  );
-
-  expect(undone.balances.lines).toEqual([benOwesAna(debt, 45)]);
-  expect(undone.settlements.map((s) => s.amount)).toEqual([5, 20]);
-  expect(undone.settlements.map((s) => s.recordedByName)).toEqual(["Ben", "Ben"]);
-  expect(entry(undone, 20).undoneByName).toBe("Ben");
-  expect(entry(undone, 20).undoneAt).toEqual(expect.any(String));
-  expect(entry(undone, 5)).not.toHaveProperty("undoneByName");
-  expect(entry(undone, 5)).not.toHaveProperty("undoneAt");
-  expect(await read(request, debt.trip, asMember(debt.ana))).toEqual(undone);
-});
-
-test("E2E-02: the two people and the trip creator may settle and undo", async ({ request }) => {
-  for (const person of ["Ben", "Ana", "Cara"] as const) {
-    const debt = await createDebt(request, 30, { ...S, creatorName: "Cara" });
-    const headers = {
-      Ben: asMember(debt.ben),
-      Ana: asMember(debt.ana),
-      Cara: asCreator(debt.trip),
-    }[person];
-
-    const paid = await pay(request, debt, 30, headers);
-    expect(paid.balances.lines, person).toEqual([]);
-    expect(entry(paid, 30).recordedByName).toBe(person);
-
-    const undone = await ok(undo(request, debt.trip, entry(paid, 30).id, headers));
-    expect(undone.balances.lines, person).toEqual([benOwesAna(debt, 30)]);
-    expect(undone.settlements).toHaveLength(1);
-    expect(entry(undone, 30).recordedByName).toBe(person);
-    expect(entry(undone, 30).undoneByName).toBe(person);
-  }
-});
-
-test("E2E-03: a third member may read but not settle or undo another pair's payment", async ({
+test("a third member may read but not settle or undo another pair's payment", async ({
   request,
 }) => {
   const debt = await createDebt(request, 30);
@@ -261,44 +222,26 @@ test("E2E-03: a third member may read but not settle or undo another pair's paym
   expect(own.settlements[0].recordedByName).toBe("Dev");
 });
 
-test("E2E-04: a person who is not on the trip, and an unknown settlement, change nothing", async ({
-  request,
-}) => {
+test("an unknown settlement and one of another trip cannot be undone", async ({ request }) => {
   const debt = await createDebt(request);
-  const paid = await pay(request, debt, 20);
-  const dev = await join(request, debt.trip, "Dev");
-  await removeMember(request, debt.trip, dev);
+  await pay(request, debt, 20);
   const other = await createDebt(request);
   const otherPaid = await pay(request, other, 20);
-  const twenty = entry(paid, 20);
   const otherId = entry(otherPaid, 20).id;
   const before = await read(request, debt.trip);
   const otherBefore = await read(request, other.trip);
 
-  const strangers = [
-    await request.get(`/api/trips/${debt.trip.id}/balances`, { headers: asMember(dev) }),
-    await undo(request, debt.trip, twenty.id, asMember(dev)),
-    await undo(request, debt.trip, twenty.id, {}),
-    await undo(request, debt.trip, twenty.id, asCreator(other.trip)),
-  ];
-  for (const reply of strangers) {
-    expect(reply.status()).toBe(403);
-    const body = (await reply.json()) as Record<string, unknown>;
-    expect(body.code).toBe("not-a-member");
-    expect(body).not.toHaveProperty("settlements");
-  }
-
   for (const id of [otherId, "nope"]) {
-    const reply = await undo(request, debt.trip, id, asCreator(debt.trip));
-    expect(reply.status(), id).toBe(404);
-    expect(await reply.json()).toEqual(NOT_FOUND);
+    const refused = await undo(request, debt.trip, id, asCreator(debt.trip));
+    expect(refused.status(), id).toBe(404);
+    expect(await refused.json()).toEqual(NOT_FOUND);
   }
 
   expect(await read(request, debt.trip)).toEqual(before);
   expect(await read(request, other.trip)).toEqual(otherBefore);
 });
 
-test("E2E-05: an undo sent twice keeps who undid it first", async ({ request }) => {
+test("an undo sent twice keeps who undid it first", async ({ request }) => {
   const debt = await createDebt(request);
   const paid = await pay(request, debt, 20);
   expect(paid.balances.lines).toEqual([benOwesAna(debt, 30)]);
@@ -321,9 +264,7 @@ test("E2E-05: an undo sent twice keeps who undid it first", async ({ request }) 
   }
 });
 
-test("E2E-06: an undone payment sent again with its retry key records nothing", async ({
-  request,
-}) => {
+test("an undone payment sent again with its retry key records nothing", async ({ request }) => {
   const debt = await createDebt(request);
   const send = (retryKey: string) =>
     ok(settle(request, debt.trip, asMember(debt.ben), payment(debt, 20, retryKey)));
@@ -342,44 +283,7 @@ test("E2E-06: an undone payment sent again with its retry key records nothing", 
   expect(fresh.balances.lines).toEqual([benOwesAna(debt, 30)]);
 });
 
-test("E2E-07: a settlement recorded before the history reads and undoes", async ({
-  request,
-}) => {
-  const debt = await createDebt(request);
-  const db = await localDatabase();
-  try {
-    await db.settlement.create({
-      data: {
-        tripId: debt.trip.id,
-        fromId: debt.ben.participantId,
-        toId: debt.ana.participantId,
-        amount: 20,
-        createdAt: new Date("2026-01-05T12:00:00.000Z"),
-      },
-    });
-  } finally {
-    await db.$disconnect();
-  }
-
-  const before = await read(request, debt.trip);
-  expect(before.balances.lines).toEqual([benOwesAna(debt, 30)]);
-  const old = entry(before, 20);
-  expect(old).toMatchObject({
-    fromName: "Ben",
-    toName: "Ana",
-    recordedAt: "2026-01-05T12:00:00.000Z",
-  });
-  expect(old).not.toHaveProperty("recordedByName");
-  expect(old).not.toHaveProperty("undoneAt");
-  expect(old).not.toHaveProperty("undoneByName");
-
-  const undone = await ok(undo(request, debt.trip, old.id, asMember(debt.ana)));
-  expect(undone.balances.lines).toEqual([benOwesAna(debt, 50)]);
-  expect(entry(undone, 20).undoneByName).toBe("Ana");
-  expect(entry(undone, 20)).not.toHaveProperty("recordedByName");
-});
-
-test("E2E-08: the history names a renamed and removed person, and the unnamed creator", async ({
+test("the history names a renamed and removed person, and the unnamed creator", async ({
   request,
 }) => {
   const debt = await createDebt(request);
@@ -395,22 +299,18 @@ test("E2E-08: the history names a renamed and removed person, and the unnamed cr
   const names = { fromName: "Benji", recordedByName: "Benji" };
   expect(entry(before, 20)).toMatchObject(names);
 
-  const undone = await ok(
-    undo(request, debt.trip, entry(before, 20).id, asCreator(debt.trip))
-  );
+  const undone = await ok(undo(request, debt.trip, entry(before, 20).id, asCreator(debt.trip)));
   expect(entry(undone, 20)).toMatchObject({ ...names, undoneByName: "Trip creator" });
   expect(undone.balances.lines).toEqual([benOwesAna(debt, 50, "Benji")]);
 });
 
-test("E2E-09: undoing after the expense was lowered leaves what is now owed", async ({
-  request,
-}) => {
+test("undoing after the expense was lowered leaves what is now owed", async ({ request }) => {
   const debt = await createDebt(request);
   const paid = await pay(request, debt, 50);
-  const edited = await request.patch(
-    `/api/trips/${debt.trip.id}/expenses/${debt.expenseId}`,
-    { headers: asCreator(debt.trip), data: expenseOf(debt.ana, debt.ben, 10) }
-  );
+  const edited = await request.patch(`/api/trips/${debt.trip.id}/expenses/${debt.expenseId}`, {
+    headers: asCreator(debt.trip),
+    data: expenseOf(debt.ana, debt.ben, 10),
+  });
   expect(edited.status()).toBe(200);
   expect((await read(request, debt.trip)).balances.lines).toEqual([
     {
@@ -422,22 +322,20 @@ test("E2E-09: undoing after the expense was lowered leaves what is now owed", as
     },
   ]);
 
-  const undone = await ok(
-    undo(request, debt.trip, entry(paid, 50).id, asMember(debt.ben))
-  );
+  const undone = await ok(undo(request, debt.trip, entry(paid, 50).id, asMember(debt.ben)));
   expect(undone.balances.lines).toEqual([benOwesAna(debt, 10)]);
 });
 
-test("E2E-10: an undone settlement still keeps the trip from moving under another currency", async ({
+test("an undone settlement still keeps the trip from moving under another currency", async ({
+  page,
   request,
 }) => {
   const debt = await createDebt(request);
   const paid = await pay(request, debt, 20);
   await ok(undo(request, debt.trip, entry(paid, 20).id, asMember(debt.ben)));
-  const deleted = await request.delete(
-    `/api/trips/${debt.trip.id}/expenses/${debt.expenseId}`,
-    { headers: asCreator(debt.trip) }
-  );
+  const deleted = await request.delete(`/api/trips/${debt.trip.id}/expenses/${debt.expenseId}`, {
+    headers: asCreator(debt.trip),
+  });
   expect(deleted.status()).toBe(200);
 
   const moved = await request.patch(`/api/trips/${debt.trip.id}`, {
@@ -457,13 +355,20 @@ test("E2E-10: an undone settlement still keeps the trip from moving under anothe
   expect(after.balances.lines).toEqual([]);
   expect(after.settlements).toHaveLength(1);
   expect(entry(after, 20).undoneAt).toEqual(expect.any(String));
+
+  await creatorDevice(page, debt.trip);
+  await openBalances(page, debt.trip);
+  await expect(historyRows(page)).toHaveCount(1);
+  await expect(historyRows(page)).toContainText("SGD 20.00");
+  await expect(page.getByText(/JPY/)).toHaveCount(0);
 });
 
 // The Balances screen.
 
 const HISTORY = "Settlement history";
-const REMOVED = "You have been removed from this trip.";
+
 const BALANCE_CHANGED = "This balance has changed. Nothing was recorded.";
+
 const UNCONFIRMED = "The undo could not be confirmed. Check your connection and try again.";
 
 function memberDevice(
@@ -496,22 +401,31 @@ async function onDevice(
 
 const balancesHeading = (page: Page) =>
   page.getByRole("heading", { name: "Balances", exact: true });
+
 /** The element that directly holds the "Balances" heading: the history is not in it. */
 const balanceRows = (page: Page) => balancesHeading(page).locator("..").getByRole("listitem");
+
 const rowOwing = (page: Page, debtor: string) =>
   balanceRows(page).filter({ hasText: `${debtor} owes` });
+
 /** History entries say "paid"; balance lines say "owes". */
 const historyRows = (page: Page) =>
   page.getByRole("main").getByRole("listitem").filter({ hasText: " paid " });
+
 const historyRow = (page: Page, amount: string) => historyRows(page).filter({ hasText: amount });
+
 const historyHeading = (page: Page) =>
   page.getByRole("heading", { level: 2, name: HISTORY, exact: true });
+
 const undoButtons = (scope: Page | Locator) =>
   scope.getByRole("button", { name: "Undo", exact: true });
+
 const settleButtons = (scope: Page | Locator) =>
   scope.getByRole("button", { name: "Settle", exact: true });
+
 const confirmHeading = (page: Page) =>
   page.getByRole("heading", { level: 3, name: "Undo this settlement?" });
+
 const yesUndo = (page: Page) => page.getByRole("button", { name: "Yes, undo" });
 
 async function openBalances(page: Page, trip: CreatedSharedTrip): Promise<void> {
@@ -540,7 +454,7 @@ async function storeSettlement(
   }
 }
 
-test("E2E-11: one of the two people undoes a payment on screen and both see it", async ({
+test("one of the two people undoes a payment on screen and both see it", async ({
   page,
   request,
   browser,
@@ -601,7 +515,7 @@ test("E2E-11: one of the two people undoes a payment on screen and both see it",
   });
 });
 
-test("E2E-12: the two people and the trip creator settle and undo on screen", async ({
+test("the two people and the trip creator settle and undo on screen", async ({
   request,
   browser,
 }) => {
@@ -630,7 +544,7 @@ test("E2E-12: the two people and the trip creator settle and undo on screen", as
   }
 });
 
-test("E2E-13: a third member is offered neither Settle nor Undo for another pair", async ({
+test("a third member is offered neither Settle nor Undo for another pair", async ({
   page,
   request,
 }) => {
@@ -653,11 +567,7 @@ test("E2E-13: a third member is offered neither Settle nor Undo for another pair
   await expect(undoButtons(page)).toHaveCount(0);
 });
 
-test("E2E-14: a removed member sees no history and cannot undo", async ({
-  page,
-  request,
-  browser,
-}) => {
+test("a removed member sees no history and cannot undo", async ({ page, request, browser }) => {
   const debt = await createDebt(request);
   const dev = await join(request, debt.trip, "Dev");
   await pay(request, debt, 20);
@@ -691,7 +601,7 @@ test("E2E-14: a removed member sees no history and cannot undo", async ({
   expect(entry(after, 20)).not.toHaveProperty("undoneAt");
 });
 
-test("E2E-15: an undo already made by the other person closes the confirmation", async ({
+test("an undo already made by the other person closes the confirmation", async ({
   page,
   request,
 }) => {
@@ -712,7 +622,7 @@ test("E2E-15: an undo already made by the other person closes the confirmation",
   await expect(balanceRows(page)).toContainText("Ben owes Ana SGD 50.00");
 });
 
-test("E2E-16: an undo that is not confirmed keeps the confirmation to send again", async ({
+test("an undo that is not confirmed keeps the confirmation to send again", async ({
   page,
   request,
 }) => {
@@ -768,7 +678,7 @@ test("E2E-16: an undo that is not confirmed keeps the confirmation to send again
   await expect(balanceRows(page)).toContainText("Ben owes Ana SGD 50.00");
 });
 
-test("E2E-17: Undo waits with Settle while a stale screen reloads", async ({ page, request }) => {
+test("Undo waits with Settle while a stale screen reloads", async ({ page, request }) => {
   const debt = await createDebt(request);
   await pay(request, debt, 5);
   await memberDevice(page, debt.trip, debt.ben, "Ben");
@@ -806,7 +716,7 @@ test("E2E-17: Undo waits with Settle while a stale screen reloads", async ({ pag
   for (const button of await undoButtons(page).all()) await expect(button).toBeEnabled();
 });
 
-test("E2E-18: the history shows after a retry and while balances are incomplete", async ({
+test("the history shows after a retry and while balances are incomplete", async ({
   page,
   request,
 }) => {
@@ -846,7 +756,7 @@ test("E2E-18: the history shows after a retry and while balances are incomplete"
   await expect(undoButtons(historyRows(page))).toHaveCount(1);
 });
 
-test("E2E-19: an older settlement shows on the viewer's own date with no recorder", async ({
+test("a settlement from before the history shows on the viewer's own date with no recorder, and can be undone", async ({
   request,
   browser,
 }) => {
@@ -870,45 +780,17 @@ test("E2E-19: an older settlement shows on the viewer's own date with no recorde
       await expect(historyRows(page)).toContainText("SGD 20.00");
       await expect(historyRows(page)).toContainText("2026-01-06");
       await expect(historyRows(page)).not.toContainText("Recorded by");
-      await expect(undoButtons(historyRows(page))).toBeEnabled();
+      await undoButtons(historyRows(page)).click();
+      await yesUndo(page).click();
+      await expect(balanceRows(page)).toContainText("Ben owes Ana SGD 50.00");
+      await expect(historyRows(page)).toContainText("Undone by Ana");
+      await expect(historyRows(page)).not.toContainText("Recorded by");
     },
     { timezoneId: "Asia/Singapore" }
   );
 });
 
-test("E2E-20: the history stays in the trip currency after a refused country change", async ({
-  page,
-  request,
-}) => {
-  const debt = await createDebt(request);
-  await pay(request, debt, 20);
-  const deleted = await request.delete(
-    `/api/trips/${debt.trip.id}/expenses/${debt.expenseId}`,
-    { headers: asCreator(debt.trip) }
-  );
-  expect(deleted.status()).toBe(200);
-  await creatorDevice(page, debt.trip);
-
-  const moved = await request.patch(`/api/trips/${debt.trip.id}`, {
-    headers: asCreator(debt.trip),
-    data: {
-      destinationCountry: "Japan",
-      startDate: S.startDate,
-      endDate: S.endDate,
-      fromCurrency: "SGD",
-    },
-  });
-  expect(moved.status()).toBe(409);
-  expect(((await moved.json()) as { code: string }).code).toBe("trip-currency-fixed");
-
-  await openBalances(page, debt.trip);
-
-  await expect(historyRows(page)).toHaveCount(1);
-  await expect(historyRows(page)).toContainText("SGD 20.00");
-  await expect(page.getByText(/JPY/)).toHaveCount(0);
-});
-
-test("E2E-21: the history writes a whole-unit currency as stored", async ({ page, request }) => {
+test("the history writes a whole-unit currency as stored", async ({ page, request }) => {
   const trip = await createTrip(request, J);
   const ana = await join(request, trip, "Ana");
   const ben = await join(request, trip, "Ben");
@@ -929,7 +811,7 @@ test("E2E-21: the history writes a whole-unit currency as stored", async ({ page
   await expect(historyRow(page, "JPY 333.33")).toHaveCount(1);
 });
 
-test("E2E-22: long names in the history do not widen the screen", async ({ page, request }) => {
+test("long names in the history do not widen the screen", async ({ page, request }) => {
   const anaName = "A".repeat(50);
   const trip = await createTrip(request, S);
   const ana = await join(request, trip, anaName);
@@ -948,4 +830,69 @@ test("E2E-22: long names in the history do not widen the screen", async ({ page,
   await expect(row).toBeVisible();
   await expect(row).toContainText("Undone by");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+/** The "Settle" button of a balance line, not the dialog's. */
+const lineSettle = (page: Page) =>
+  balanceRows(page).getByRole("button", { name: "Settle", exact: true });
+
+const settleDialogButton = (page: Page, name: string) =>
+  page.getByRole("dialog").getByRole("button", { name, exact: true });
+
+// The confirming button reads "Working..." while a write is being sent.
+const confirmUndo = (page: Page) =>
+  page.getByRole("main").getByRole("button", { name: /^(Yes, undo|Working\.\.\.)$/ });
+
+test("the Settle dialog cannot send a payment while an undo is being sent", async ({
+  page,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  await pay(request, debt, 20);
+  await memberDevice(page, debt.trip, debt.ben, "Ben");
+  await openBalances(page, debt.trip);
+  await expect(historyRows(page)).toHaveCount(1);
+  const undo = await holdRequests(page, "**/api/trips/*/settlements/*/undo");
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await confirmUndo(page).click();
+  await expect.poll(undo.held).toBe(1);
+  await lineSettle(page).click();
+
+  await expect(settleDialogButton(page, "Settle")).toBeDisabled();
+
+  undo.release();
+  await expect(historyRows(page)).toContainText("Undone by Ben");
+  // The dialog was opened on the balances the undo has just replaced.
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("an undo cannot be confirmed while a settlement is being sent", async ({ page, request }) => {
+  const debt = await createDebt(request);
+  await pay(request, debt, 20);
+  await pay(request, debt, 5);
+  await memberDevice(page, debt.trip, debt.ben, "Ben");
+  await openBalances(page, debt.trip);
+  await expect(historyRows(page)).toHaveCount(2);
+  const settlement = await holdRequests(page, "**/api/trips/*/settlements");
+  const undoSent: string[] = [];
+  page.on("request", (sent) => {
+    if (new URL(sent.url()).pathname.endsWith("/undo")) undoSent.push(sent.url());
+  });
+
+  // Newest first: the confirmation takes the place of the payment of 5.
+  await historyRows(page).nth(0).getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(confirmUndo(page)).toBeEnabled();
+  await lineSettle(page).click();
+  await settleDialogButton(page, "Settle").click();
+  await expect.poll(settlement.held).toBe(1);
+  await settleDialogButton(page, "Cancel").click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  await expect(confirmUndo(page)).toBeDisabled();
+  await expect(historyRows(page).getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+
+  settlement.release();
+  await expect(historyRows(page)).toHaveCount(3);
+  expect(undoSent).toEqual([]);
 });

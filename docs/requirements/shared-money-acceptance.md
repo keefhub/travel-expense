@@ -1,7 +1,8 @@
 # Make a shared trip the place where the group's money is recorded and corrected: intent acceptance
 
 - **Intent:** `docs/requirements/shared-money-intent.md`
-- **Tests:** `e2e/shared-money-acceptance.spec.ts`
+- **Tests:** `e2e/shared-money-acceptance.spec.ts`, since replaced by the files that
+  `docs/test-consolidation.md` lists for each test id
 
 §5 and §6 lines are numbered in the order they appear in the intent, and so are the §7 items. The tests that write or
 read rows directly need `DATABASE_URL` to name a local database.

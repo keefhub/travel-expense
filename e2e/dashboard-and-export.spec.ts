@@ -1,7 +1,8 @@
+// The spending summary on the trip page, and the CSV file of its expenses.
 import { readFile } from "node:fs/promises";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
-  addExpense,
+  setRate,
   asCreator,
   button,
   createdEntry,
@@ -52,19 +53,6 @@ async function spend(
   return ids;
 }
 
-async function setRate(
-  request: APIRequestContext,
-  trip: CreatedSharedTrip,
-  currency: string,
-  rate: number
-): Promise<void> {
-  const response = await request.put(`/api/trips/${trip.id}/exchange-rates`, {
-    headers: asCreator(trip),
-    data: { currency, rate },
-  });
-  expect(response.status()).toBe(200);
-}
-
 /** Puts a joined member's membership on this device. */
 async function asJoinedMember(
   page: Page,
@@ -88,7 +76,7 @@ async function openAsMember(
   await page.goto(`/trips/${trip.shareToken}`);
 }
 
-/** E2E-01's trip: a JPY rate and six expenses. Returns the expense ids by date. */
+/** A trip with a JPY rate and six expenses. Returns the expense ids by date. */
 async function sixExpenses(request: APIRequestContext) {
   const trip = await createTrip(request, S);
   await setRate(request, trip, "JPY", 0.009);
@@ -131,11 +119,11 @@ async function expectRows(rows: ReturnType<Page["getByRole"]>, expected: string[
   }
 }
 
-const categoryItems = (page: Page) =>
-  section(page, "Spending by category").getByRole("listitem");
+const categoryItems = (page: Page) => section(page, "Spending by category").getByRole("listitem");
+
 const recentLinks = (page: Page) => section(page, "Recent transactions").getByRole("link");
 
-test("E2E-01: a member sees the total, budget, categories and recent expenses", async ({
+test("a member sees the total, budget, categories and recent expenses", async ({
   page,
   request,
 }) => {
@@ -175,10 +163,7 @@ test("E2E-01: a member sees the total, budget, categories and recent expenses", 
   }
 });
 
-test("E2E-02: recent expenses show more, show less and open an expense", async ({
-  page,
-  request,
-}) => {
+test("recent expenses show more, show less and open an expense", async ({ page, request }) => {
   const { trip, ids } = await sixExpenses(request);
   await openAsMember(page, request, trip);
   await expect(recentLinks(page)).toHaveCount(5);
@@ -192,15 +177,10 @@ test("E2E-02: recent expenses show more, show less and open an expense", async (
   await expect(recentLinks(page)).toHaveCount(5);
 
   await recentLinks(page).first().click();
-  await expect(page).toHaveURL(
-    new RegExp(`/trips/${trip.shareToken}/expenses/${ids[5]}$`)
-  );
+  await expect(page).toHaveURL(new RegExp(`/trips/${trip.shareToken}/expenses/${ids[5]}$`));
 });
 
-test("E2E-03: a trip with no expenses shows zero and no categories", async ({
-  page,
-  request,
-}) => {
+test("a trip with no expenses shows zero and no categories", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await openAsMember(page, request, trip);
 
@@ -213,10 +193,7 @@ test("E2E-03: a trip with no expenses shows zero and no categories", async ({
   await expect(page.getByRole("main").getByText(/incomplete/i)).toHaveCount(0);
 });
 
-test("E2E-04: an expense without a rate marks the figures incomplete", async ({
-  page,
-  request,
-}) => {
+test("an expense without a rate marks the figures incomplete", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await spend(
     request,
@@ -248,17 +225,9 @@ test("E2E-04: an expense without a rate marks the figures incomplete", async ({
   await expectRows(recentLinks(page), [["USD 20.00"], ["SGD 50.00"]]);
 });
 
-test("E2E-05: when nothing converts the total is zero and no category shows", async ({
-  page,
-  request,
-}) => {
+test("when nothing converts the total is zero and no category shows", async ({ page, request }) => {
   const trip = await createTrip(request, S);
-  await spend(
-    request,
-    trip,
-    ["2026-03-01", "Food", "USD", 20],
-    ["2026-03-02", "Food", "THB", 30]
-  );
+  await spend(request, trip, ["2026-03-01", "Food", "USD", 20], ["2026-03-02", "Food", "THB", 30]);
   await openAsMember(page, request, trip);
 
   await expect(total(page, "SGD 0.00")).toBeVisible();
@@ -266,13 +235,11 @@ test("E2E-05: when nothing converts the total is zero and no category shows", as
     "Converted total is incomplete. Missing a rate for THB, USD."
   );
   await expect(section(page, "Budget").getByText("Remaining: SGD 1000.00")).toBeVisible();
-  await expect(
-    section(page, "Budget").getByText("Remaining budget is incomplete.")
-  ).toBeVisible();
+  await expect(section(page, "Budget").getByText("Remaining budget is incomplete.")).toBeVisible();
   await expect(heading(page, "Spending by category")).toHaveCount(0);
 });
 
-test("E2E-06: each expense is rounded before it is added", async ({ page, request }) => {
+test("each expense is rounded before it is added", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await setRate(request, trip, "JPY", 0.009);
   await spend(
@@ -290,7 +257,7 @@ test("E2E-06: each expense is rounded before it is added", async ({ page, reques
   await expect(items.filter({ hasText: "Transport" })).toContainText("SGD 9.05");
 });
 
-test("E2E-07: a yen trip rounds each expense to whole yen", async ({ page, request }) => {
+test("a yen trip rounds each expense to whole yen", async ({ page, request }) => {
   const data: TripData = { ...S, destinationCountry: "Japan", currency: "JPY" };
   const trip = await createTrip(request, data);
   await setRate(request, trip, "USD", 150.4);
@@ -311,10 +278,7 @@ test("E2E-07: a yen trip rounds each expense to whole yen", async ({ page, reque
   await expectRows(categoryItems(page), [["Food", "JPY 450"]]);
 });
 
-test("E2E-08: spending over the budget shows a negative remainder", async ({
-  page,
-  request,
-}) => {
+test("spending over the budget shows a negative remainder", async ({ page, request }) => {
   const data: TripData = { ...S, budget: 100 };
   const trip = await createTrip(request, data);
   await spend(request, trip, ["2026-03-01", "Food", "SGD", 150]);
@@ -324,7 +288,7 @@ test("E2E-08: spending over the budget shows a negative remainder", async ({
   await expect(section(page, "Budget").getByText("Over budget.")).toBeVisible();
 });
 
-test("E2E-09: a trip with no budget has no Budget section", async ({ page, request }) => {
+test("a trip with no budget has no Budget section", async ({ page, request }) => {
   const data: TripData = { ...S, budget: undefined };
   const trip = await createTrip(request, data);
   await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
@@ -336,10 +300,7 @@ test("E2E-09: a trip with no budget has no Budget section", async ({ page, reque
   await expect(page.getByRole("main").getByText(/^Remaining:/)).toHaveCount(0);
 });
 
-test("E2E-10: categories are grouped under their current spelling", async ({
-  page,
-  request,
-}) => {
+test("categories are grouped under their current spelling", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   const url = `/api/trips/${trip.id}/categories`;
   const headers = asCreator(trip);
@@ -374,10 +335,7 @@ test("E2E-10: categories are grouped under their current spelling", async ({
   await expectRows(recentLinks(page), [["Gifts"], ["dives"], ["Dives"]]);
 });
 
-test("E2E-11: a failed read shows no figure and Retry loads the dashboard", async ({
-  page,
-  request,
-}) => {
+test("a failed read shows no figure and Retry loads the dashboard", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
   await page.route("**/api/trips/*/expenses", (route) => route.abort());
@@ -400,44 +358,10 @@ test("E2E-11: a failed read shows no figure and Retry loads the dashboard", asyn
   await expect(page.locator("body")).toHaveAttribute("data-e2e-same-load", "1");
 });
 
-test("E2E-12: a member who has just joined sees the dashboard", async ({
-  page,
-  request,
-}) => {
-  const trip = await createTrip(request, S);
-  await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
-  await page.goto(`/join/${trip.shareToken}`);
-  await page.getByLabel("Your name").fill("Ben");
-  await button(page, "Join").click();
-
-  await expect(page.getByText("Joined as Ben.")).toBeVisible();
-  await expect(total(page, "SGD 5.00")).toBeVisible();
-  await expect(
-    page.getByRole("main").getByText("Budget: SGD 1000.00", { exact: true })
-  ).toBeVisible();
-});
-
-test("E2E-13 [guard]: a removed member sees no dashboard and no download", async ({
-  page,
-  request,
-}) => {
-  const trip = await createTrip(request, S);
-  await addExpense(request, trip, 5, "SGD");
-  const member = await asJoinedMember(page, request, trip);
-  await removeMember(request, trip, member);
-  await page.goto(`/trips/${trip.shareToken}`);
-
-  await expect(page.getByText("You have been removed from this trip.")).toBeVisible();
-  for (const name of ["Total spending", "Spending by category", "Recent transactions"]) {
-    await expect(page.getByRole("heading", { name })).toHaveCount(0);
-  }
-  await expect(button(page, "Export expenses")).toHaveCount(0);
-});
-
 const CSV_HEADER =
   "Date,Category,Currency,Amount,Payment Method,Location,Description,Paid by,Split among";
-const EXPORT_FAILED =
-  "The expenses could not be downloaded. Check your connection and try again.";
+
+const EXPORT_FAILED = "The expenses could not be downloaded. Check your connection and try again.";
 
 /** Presses "Export expenses" and reads the file it downloads. */
 async function exportFile(page: Page): Promise<string> {
@@ -482,10 +406,7 @@ function downloadsOf(page: Page): string[] {
   return names;
 }
 
-test("E2E-14: a member downloads every expense with who paid and who owes", async ({
-  page,
-  request,
-}) => {
+test("a member downloads every expense with who paid and who owes", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   const aisha = await join(request, trip, "Aisha");
   const ben = await join(request, trip, "Ben");
@@ -539,10 +460,7 @@ test("E2E-14: a member downloads every expense with who paid and who owes", asyn
   expect(lines[2]).toBe("2026-03-01,Transport,JPY,1200,Cash,Tokyo,,Cara JPY 1200,Cara JPY 1200");
 });
 
-test("E2E-15: text that a spreadsheet would run as a formula is guarded", async ({
-  page,
-  request,
-}) => {
+test("text that a spreadsheet would run as a formula is guarded", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   for (const [date, location] of [
     ["2026-03-04", "=SUM(A1:A9)"],
@@ -572,10 +490,7 @@ test("E2E-15: text that a spreadsheet would run as a formula is guarded", async 
   ]);
 });
 
-test("E2E-16: guarded names and categories and quoted text stay as typed", async ({
-  page,
-  request,
-}) => {
+test("guarded names and categories and quoted text stay as typed", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   const mei = await join(request, trip, "=Mei");
   const added = await request.post(`/api/trips/${trip.id}/categories`, {
@@ -605,21 +520,18 @@ test("E2E-16: guarded names and categories and quoted text stay as typed", async
   expect([row[7], row[8]]).toEqual(["'=Mei SGD 5.00", "'=Mei SGD 5.00"]);
 });
 
-test("E2E-17: a leading tab or line break is guarded and then quoted", async () => {
+test("a leading tab or line break is guarded and then quoted", async () => {
   // Loaded here so that only this test depends on the export existing.
   const { csvOf } = (await import("../lib/export")) as unknown as {
     csvOf: (header: string[], rows: string[][]) => string;
   };
 
   expect(csvOf(["A"], [["\tx"], ["\ny"], ["\rz"], ["a=b"]])).toBe(
-    "\uFEFFA\r\n'\tx\r\n\"'\ny\"\r\n\"'\rz\"\r\na=b"
+    '\uFEFFA\r\n\'\tx\r\n"\'\ny"\r\n"\'\rz"\r\na=b'
   );
 });
 
-test("E2E-18: a trip with no expenses says so and downloads nothing", async ({
-  page,
-  request,
-}) => {
+test("a trip with no expenses says so and downloads nothing", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await seedDevice(page, { createdTrips: [createdEntry(trip, S)] });
   await page.goto(`/trips/${trip.shareToken}`);
@@ -641,10 +553,7 @@ test("E2E-18: a trip with no expenses says so and downloads nothing", async ({
   expect(downloads).toEqual([]);
 });
 
-test("E2E-19: a failed download says so, and pressing again downloads", async ({
-  page,
-  request,
-}) => {
+test("a failed download says so, and pressing again downloads", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
   await openAsMember(page, request, trip);
@@ -665,7 +574,7 @@ test("E2E-19: a failed download says so, and pressing again downloads", async ({
   await expect(alert).toHaveCount(0);
 });
 
-test("E2E-20: the download reads the expenses again when pressed", async ({ page, request }) => {
+test("the download reads the expenses again when pressed", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
   await openAsMember(page, request, trip);
@@ -680,10 +589,7 @@ test("E2E-20: the download reads the expenses again when pressed", async ({ page
   ]);
 });
 
-test("E2E-22: a member removed while the page is open gets no file", async ({
-  page,
-  request,
-}) => {
+test("a member removed while the page is open gets no file", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
   const member = await asJoinedMember(page, request, trip);
@@ -700,10 +606,7 @@ test("E2E-22: a member removed while the page is open gets no file", async ({
   expect(downloads).toEqual([]);
 });
 
-test("E2E-23: rates read for another trip currency fail the load", async ({
-  page,
-  request,
-}) => {
+test("rates read for another trip currency fail the load", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await spend(request, trip, ["2026-03-01", "Food", "JPY", 1000]);
   await page.route("**/api/trips/*/exchange-rates", (route) =>
@@ -727,10 +630,7 @@ test("E2E-23: rates read for another trip currency fail the load", async ({
   await expect(heading(page, "Total spending")).toBeVisible();
 });
 
-test("E2E-24: amounts that round to zero are listed at 0% with no ring", async ({
-  page,
-  request,
-}) => {
+test("amounts that round to zero are listed at 0% with no ring", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await setRate(request, trip, "JPY", 0.001);
   await spend(request, trip, ["2026-03-01", "Food", "JPY", 1]);

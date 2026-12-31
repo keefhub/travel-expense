@@ -1,12 +1,8 @@
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Browser,
-  type Page,
-} from "@playwright/test";
+// The expense list, and editing and deleting an expense.
+import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { localDatabase, writeOldExpense } from "./support/database";
 import {
+  alertWith,
   asCreator,
   asMember,
   button,
@@ -86,7 +82,7 @@ async function seedMember(
   await seedDevice(page, { joinedTrips: [joinedEntry(trip, member, "Alex", data)] });
 }
 
-test("E2E-01: a member sees every expense, newest date and newest entry first", async ({
+test("a member sees every expense, newest date and newest entry first", async ({
   page,
   request,
 }) => {
@@ -122,7 +118,7 @@ test("E2E-01: a member sees every expense, newest date and newest entry first", 
   await expect(page.getByText("Transport", { exact: true })).toBeVisible();
 });
 
-test("E2E-02: an empty list says so and leads to the record screen", async ({ page, request }) => {
+test("an empty list says so and leads to the record screen", async ({ page, request }) => {
   const trip = await createTrip(request, U);
   const alex = await join(request, trip, "Alex");
   await seedMember(page, trip, alex, U);
@@ -134,65 +130,17 @@ test("E2E-02: an empty list says so and leads to the record screen", async ({ pa
   await expect(page).toHaveURL(`/trips/${trip.shareToken}/expenses/new`);
 });
 
-test("E2E-03: a list that cannot load says so and loads on Retry", async ({ page, request }) => {
-  const trip = await createTrip(request, U);
-  await makeExpense(request, trip, U, { amount: 10 });
-  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
-  const isList = (url: URL) => url.pathname === `/api/trips/${trip.id}/expenses`;
-  await page.route(isList, (route) => route.abort());
-
-  await page.goto(`/trips/${trip.shareToken}/expenses`);
-
-  await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: "This trip could not be loaded. Could not reach the server." })
-  ).toBeVisible();
-  const retry = page.getByRole("button", { name: "Retry" });
-  await expect(retry).toBeVisible();
-  await expect(page.getByText("No expenses yet.")).toHaveCount(0);
-
-  await page.unroute(isList);
-  await retry.click();
-
-  await expect(listItems(page)).toHaveCount(1);
-});
-
-test("E2E-04: someone who is not a member cannot list or read expenses", async ({
-  page,
-  request,
-}) => {
-  const trip = await createTrip(request, U);
-  const other = await createTrip(request, U);
-  const blair = await join(request, trip, "Blair");
-  const outsider = await join(request, other, "Casey");
-  const expenseId = await makeExpense(request, trip, U, { amount: 10 });
-  await removeMember(request, trip, blair);
-
-  const callers: Record<string, string>[] = [{}, asMember(blair), asMember(outsider)];
-  for (const headers of callers) {
-    for (const path of ["expenses", `expenses/${expenseId}`]) {
-      const response = await request.get(`/api/trips/${trip.id}/${path}`, { headers });
-      expect(response.status()).toBe(403);
-      const body = (await response.json()) as Record<string, unknown>;
-      expect(body.code).toBe("not-a-member");
-      expect(body).not.toHaveProperty("expenses");
-      expect(body).not.toHaveProperty("expense");
-    }
-  }
-
-  await page.goto(`/trips/${trip.shareToken}/expenses`);
-  await expect(page).toHaveURL("/");
-});
-
-test("E2E-05: an expense stored before the change reads the same", async ({ page, request }) => {
+test("an expense stored before the change reads the same", async ({ page, request }) => {
   const trip = await createTrip(request, U);
   const alex = await join(request, trip, "Alex");
-  await writeOldExpense(
+  const id = await writeOldExpense(
     trip,
     U.currency,
     30,
-    [[null, "Trip creator", 15], [alex, "Alex", 15]],
+    [
+      [null, "Trip creator", 15],
+      [alex, "Alex", 15],
+    ],
     { fromId: alex.participantId, amount: 5 }
   );
   await seedMember(page, trip, alex, U);
@@ -200,50 +148,34 @@ test("E2E-05: an expense stored before the change reads the same", async ({ page
   await page.goto(`/trips/${trip.shareToken}/expenses`);
   await expect(listItems(page)).toHaveCount(1);
   await expect(listItems(page)).toContainText("USD 30.00");
+  await expect(listItems(page)).toContainText("Paid by Trip creator");
   await listItems(page).getByRole("link").click();
 
   await expect(page.getByText("USD 30.00")).toBeVisible();
   await expect(splitRow(page, "Trip creator", "15.00")).toHaveCount(1);
   await expect(splitRow(page, "Alex", "15.00")).toHaveCount(1);
+  await expect(fieldRow(page, "Payer", "Trip creator")).toHaveCount(1);
+  await expect(page.getByText("Paid by", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Last edited by")).toHaveCount(0);
 
   await page.goto(`/trips/${trip.shareToken}/balances`);
   await expect(balanceLine(page, "Alex owes Trip creator USD 10.00")).toBeVisible();
+
+  const read = await request.get(`/api/trips/${trip.id}/expenses/${id}`, {
+    headers: asCreator(trip),
+  });
+  expect(await read.json()).toMatchObject({
+    expense: {
+      payerName: "Trip creator",
+      payers: [{ participantId: null, name: "Trip creator", amount: 30 }],
+    },
+  });
 });
 
-test("E2E-06: stored yen fractions read the same", async ({ page, request }) => {
+test("an old whole-yen expense is shown without decimals", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
-  const blair = await join(request, trip, "Blair");
-  await writeOldExpense(trip, Y.currency, 1000, [
-    [null, "Trip creator", 333.33],
-    [alex, "Alex", 333.33],
-    [blair, "Blair", 333.34],
-  ]);
-  await seedMember(page, trip, alex, Y);
-
-  await page.goto(`/trips/${trip.shareToken}/expenses`);
-  await expect(listItems(page)).toHaveCount(1);
-  await expect(listItems(page)).toContainText(/JPY 1000(?![\d.])/);
-  await expect(listItems(page)).not.toContainText("JPY 1000.00");
-  await listItems(page).getByRole("link").click();
-
-  await expect(page.getByText("JPY 1000", { exact: true })).toBeVisible();
-  await expect(splitRow(page, "Trip creator", "333.33")).toHaveCount(1);
-  await expect(splitRow(page, "Alex", "333.33")).toHaveCount(1);
-  await expect(splitRow(page, "Blair", "333.34")).toHaveCount(1);
-
-  await page.goto(`/trips/${trip.shareToken}/balances`);
-  await expect(balanceLine(page, "Alex owes Trip creator JPY 333.33")).toBeVisible();
-  await expect(balanceLine(page, "Blair owes Trip creator JPY 333.34")).toBeVisible();
-});
-
-test("E2E-07: an old whole-yen expense is shown without decimals", async ({ page, request }) => {
-  const trip = await createTrip(request, Y);
-  const alex = await join(request, trip, "Alex");
-  await writeOldExpense(trip, Y.currency, 1000, [
-    [alex, "Alex", 1000],
-  ]);
+  await writeOldExpense(trip, Y.currency, 1000, [[alex, "Alex", 1000]]);
   await seedMember(page, trip, alex, Y);
 
   await page.goto(`/trips/${trip.shareToken}/expenses`);
@@ -264,10 +196,7 @@ test("E2E-07: an old whole-yen expense is shown without decimals", async ({ page
   await expect(page.getByRole("dialog").getByLabel("Amount to settle")).toHaveValue("1000");
 });
 
-test("E2E-08: an unknown expense address says the expense was not found", async ({
-  page,
-  request,
-}) => {
+test("an unknown expense address says the expense was not found", async ({ page, request }) => {
   const trip = await createTrip(request, U);
   await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
 
@@ -281,7 +210,7 @@ test("E2E-08: an unknown expense address says the expense was not found", async 
 const splitAmongRow = (page: Page, name: string) =>
   page.getByRole("checkbox", { name, exact: true }).locator("..").locator("..");
 
-test("E2E-09: yen split three ways is recorded in whole yen", async ({ page, request }) => {
+test("yen split three ways is recorded in whole yen", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   await join(request, trip, "Alex");
   await join(request, trip, "Blair");
@@ -321,10 +250,7 @@ test("E2E-09: yen split three ways is recorded in whole yen", async ({ page, req
   }
 });
 
-test("E2E-10: the record screen refuses cents of yen and sends nothing", async ({
-  page,
-  request,
-}) => {
+test("the record screen refuses cents of yen and sends nothing", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
   const posts: string[] = [];
@@ -344,7 +270,7 @@ test("E2E-10: the record screen refuses cents of yen and sends nothing", async (
   expect(posts).toHaveLength(0);
 });
 
-test("E2E-11: the server refuses cents of a whole-unit currency", async ({ request }) => {
+test("the server refuses cents of a whole-unit currency", async ({ request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const post = (currency: string, amount: number, shares: number[]) =>
@@ -379,7 +305,7 @@ test("E2E-11: the server refuses cents of a whole-unit currency", async ({ reque
   expect((await post("USD", 10.5, [10.5])).status()).toBe(201);
 });
 
-test("E2E-12: an expense converted into yen is netted in whole yen", async ({ page, request }) => {
+test("an expense converted into yen is netted in whole yen", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
@@ -414,10 +340,7 @@ test("E2E-12: an expense converted into yen is netted in whole yen", async ({ pa
   await expect(balanceLine(page, "Blair owes Trip creator")).toContainText(/JPY 500(?![\d.])/);
 });
 
-test("E2E-13: a payment on a yen fraction is whole or exactly what is owed", async ({
-  page,
-  request,
-}) => {
+test("a payment on a yen fraction is whole or exactly what is owed", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
@@ -516,9 +439,6 @@ const sharesByName = (expense: { shares: { name: string; amount: number }[] }) =
 const fieldRow = (page: Page, label: string, value: string) =>
   page.getByRole("listitem").filter({ hasText: new RegExp(`^${label}\\s*${value}$`) });
 
-const alertWith = (page: Page, text: string) =>
-  page.getByRole("alert").filter({ hasText: text });
-
 const editorField = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 
 /** Another device: a second browser context with its own storage. */
@@ -532,7 +452,7 @@ async function otherDevice(
   return page;
 }
 
-test("E2E-14: a departed share with a fraction stays when the amount changes", async ({
+test("a departed share with a fraction stays when the amount changes", async ({
   page,
   request,
 }) => {
@@ -563,7 +483,7 @@ test("E2E-14: a departed share with a fraction stays when the amount changes", a
   await expect(splitRow(page, "Blair", "433.67")).toHaveCount(1);
 });
 
-test("E2E-16: another member corrects the amount, category and date", async ({
+test("another member corrects the amount, category and date", async ({
   page,
   browser,
   request,
@@ -625,10 +545,7 @@ test("E2E-16: another member corrects the amount, category and date", async ({
   await blairPage.context().close();
 });
 
-test("E2E-17: every field can change, and an unknown category stays offered", async ({
-  page,
-  request,
-}) => {
+test("every field can change, and an unknown category stays offered", async ({ page, request }) => {
   const trip = await createTrip(request, U);
   const expenseId = await makeSplitExpense(request, trip, U, {
     amount: 30,
@@ -655,7 +572,7 @@ test("E2E-17: every field can change, and an unknown category stays offered", as
   await expect(page.getByText("No description entered.")).toBeVisible();
 });
 
-test("E2E-18: shares that no longer add up are refused", async ({ page, request }) => {
+test("shares that no longer add up are refused", async ({ page, request }) => {
   const trip = await createTrip(request, U);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
@@ -678,7 +595,7 @@ test("E2E-18: shares that no longer add up are refused", async ({ page, request 
   expect((await storedExpense(trip)).amount).toBe(30);
 });
 
-test("E2E-19: an edit refuses cents of yen", async ({ page, request }) => {
+test("an edit refuses cents of yen", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const expenseId = await makeExpense(request, trip, Y, { amount: 1000 });
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
@@ -713,10 +630,7 @@ async function departedPayer(
   return { trip, expenseId };
 }
 
-test("E2E-20: a payer who has left stays when only the category changes", async ({
-  page,
-  request,
-}) => {
+test("a payer who has left stays when only the category changes", async ({ page, request }) => {
   const { trip, expenseId } = await departedPayer(page, request);
 
   await openEditor(page, trip, expenseId);
@@ -735,10 +649,7 @@ test("E2E-20: a payer who has left stays when only the category changes", async 
   await expect(balanceLine(page, "Blair owes Alex USD 15.00")).toBeVisible();
 });
 
-test("E2E-21: a new amount leaves the departed share and payer alone", async ({
-  page,
-  request,
-}) => {
+test("a new amount leaves the departed share and payer alone", async ({ page, request }) => {
   const { trip, expenseId } = await departedPayer(page, request);
 
   await openEditor(page, trip, expenseId);
@@ -754,9 +665,7 @@ test("E2E-21: a new amount leaves the departed share and payer alone", async ({
 });
 
 /** USD 30 paid by the creator, shared by Alex and Blair, then Alex removed. */
-async function departedSharer(
-  request: APIRequestContext
-): Promise<{
+async function departedSharer(request: APIRequestContext): Promise<{
   trip: CreatedSharedTrip;
   expenseId: string;
   alex: Participant;
@@ -776,7 +685,7 @@ async function departedSharer(
   return { trip, expenseId, alex, blair };
 }
 
-test("E2E-22: the currency cannot change under a departed share", async ({ page, request }) => {
+test("the currency cannot change under a departed share", async ({ page, request }) => {
   const { trip, expenseId } = await departedSharer(request);
   await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
 
@@ -799,7 +708,7 @@ test("E2E-22: the currency cannot change under a departed share", async ({ page,
   await expect(balanceLine(page, "Blair owes Trip creator USD 15.00")).toBeVisible();
 });
 
-test("E2E-23: the amount cannot go below the departed share, but can reach it", async ({
+test("the amount cannot go below the departed share, but can reach it", async ({
   page,
   request,
 }) => {
@@ -825,7 +734,7 @@ test("E2E-23: the amount cannot go below the departed share, but can reach it", 
   await expect(splitRow(page, "Blair", "0.00")).toHaveCount(1);
 });
 
-test("E2E-24: the server keeps a departed share", async ({ request }) => {
+test("the server keeps a departed share", async ({ request }) => {
   const { trip, expenseId, alex, blair } = await departedSharer(request);
 
   const bodies = [
@@ -852,7 +761,7 @@ test("E2E-24: the server keeps a departed share", async ({ request }) => {
   expect(sharesByName(stored)).toEqual({ Alex: 15, Blair: 15 });
 });
 
-test("E2E-25: the second of two editors is told the expense changed", async ({
+test("the second of two editors is told the expense changed", async ({
   page,
   browser,
   request,
@@ -881,7 +790,10 @@ test("E2E-25: the second of two editors is told the expense changed", async ({
   await second.context().close();
 });
 
-test("E2E-26: an edit whose reply was lost can be sent again", async ({ page, request }) => {
+test("an edit whose reply was lost keeps what was typed and can be sent again", async ({
+  page,
+  request,
+}) => {
   const trip = await createTrip(request, U);
   const expenseId = await makeExpense(request, trip, U, { amount: 30 });
   await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
@@ -905,6 +817,7 @@ test("E2E-26: an edit whose reply was lost can be sent again", async ({ page, re
   await expect(
     alertWith(page, "Your change was not saved. Could not reach the server.")
   ).toBeVisible();
+  await expect(editorField(page, "Location")).toHaveValue("Orchard");
 
   await saveChanges(page);
 
@@ -913,55 +826,7 @@ test("E2E-26: an edit whose reply was lost can be sent again", async ({ page, re
   expect((await storedExpense(trip)).version).toBe(1);
 });
 
-test("E2E-27: an edit that cannot reach the server keeps what was typed", async ({
-  page,
-  request,
-}) => {
-  const trip = await createTrip(request, U);
-  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
-  await seedDevice(page, { createdTrips: [createdEntry(trip, U)] });
-  await page.route(
-    (url) => url.pathname === `/api/trips/${trip.id}/expenses/${expenseId}`,
-    async (route) => {
-      if (route.request().method() === "PATCH") await route.abort();
-      else await route.fallback();
-    }
-  );
-
-  await openEditor(page, trip, expenseId);
-  await editorField(page, "Location").fill("Orchard");
-  await button(page, "Save changes").click();
-
-  await expect(
-    alertWith(page, "Your change was not saved. Could not reach the server.")
-  ).toBeVisible();
-  await expect(editorField(page, "Location")).toHaveValue("Orchard");
-  expect((await storedExpense(trip)).location).toBe("Bugis");
-});
-
-test("E2E-28 [guard]: someone who is not a member cannot edit an expense", async ({
-  request,
-}) => {
-  const trip = await createTrip(request, U);
-  const blair = await join(request, trip, "Blair");
-  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
-  await removeMember(request, trip, blair);
-  const before = await storedExpense(trip);
-
-  const callers: Record<string, string>[] = [{}, asMember(blair)];
-  for (const headers of callers) {
-    const response = await request.patch(`/api/trips/${trip.id}/expenses/${expenseId}`, {
-      headers,
-      data: { category: "Transport" },
-    });
-    expect(response.status()).toBe(403);
-    expect(((await response.json()) as { code: string }).code).toBe("not-a-member");
-  }
-
-  expect(await storedExpense(trip)).toEqual(before);
-});
-
-test("E2E-29: the server applies each rule to a partial edit", async ({ request }) => {
+test("the server applies each rule to a partial edit", async ({ request }) => {
   const trip = await createTrip(request, U);
   const alex = await join(request, trip, "Alex");
   const expenseId = await makeExpense(request, trip, U, { amount: 30 });
@@ -985,36 +850,47 @@ test("E2E-29: the server applies each rule to a partial edit", async ({ request 
   expect(await storedExpense(trip)).toMatchObject({ amount: 30, category: "Transport" });
 });
 
-test("E2E-30: a category edit leaves a fraction record's money as it was", async ({
+test("stored yen fractions read the same, also after a category edit", async ({
   page,
   request,
 }) => {
   const trip = await createTrip(request, Y);
   const alex = await join(request, trip, "Alex");
   const blair = await join(request, trip, "Blair");
-  await writeOldExpense(trip, Y.currency, 1000, [
+  const expenseId = await writeOldExpense(trip, Y.currency, 1000, [
     [null, "Trip creator", 333.33],
     [alex, "Alex", 333.33],
     [blair, "Blair", 333.34],
   ]);
-  const { id: expenseId } = await storedExpense(trip);
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
+  const expectSplit = async () => {
+    await expect(splitRow(page, "Trip creator", "333.33")).toHaveCount(1);
+    await expect(splitRow(page, "Alex", "333.33")).toHaveCount(1);
+    await expect(splitRow(page, "Blair", "333.34")).toHaveCount(1);
+  };
+  const expectBalances = async () => {
+    await page.goto(`/trips/${trip.shareToken}/balances`);
+    await expect(balanceLine(page, "Alex owes Trip creator JPY 333.33")).toBeVisible();
+    await expect(balanceLine(page, "Blair owes Trip creator JPY 333.34")).toBeVisible();
+  };
+
+  await page.goto(`/trips/${trip.shareToken}/expenses`);
+  await expect(listItems(page)).toHaveCount(1);
+  await expect(listItems(page)).toContainText(/JPY 1000(?![\d.])/);
+  await listItems(page).getByRole("link").click();
+  await expect(page.getByText("JPY 1000", { exact: true })).toBeVisible();
+  await expectSplit();
+  await expectBalances();
 
   await openEditor(page, trip, expenseId);
   await editorField(page, "Category").selectOption("Shopping");
   await saveChanges(page);
-
   await expect(fieldRow(page, "Category", "Shopping")).toHaveCount(1);
-  await expect(splitRow(page, "Trip creator", "333.33")).toHaveCount(1);
-  await expect(splitRow(page, "Alex", "333.33")).toHaveCount(1);
-  await expect(splitRow(page, "Blair", "333.34")).toHaveCount(1);
-
-  await page.goto(`/trips/${trip.shareToken}/balances`);
-  await expect(balanceLine(page, "Alex owes Trip creator JPY 333.33")).toBeVisible();
-  await expect(balanceLine(page, "Blair owes Trip creator JPY 333.34")).toBeVisible();
+  await expectSplit();
+  await expectBalances();
 });
 
-test("E2E-31: an old record moves to whole units only when its money changes", async ({
+test("an old record moves to whole units only when its money changes", async ({
   page,
   request,
 }) => {
@@ -1076,7 +952,7 @@ async function owedByAlex(
 const deletePanelTitle = (page: Page) =>
   page.getByRole("heading", { name: "Delete this expense?", exact: true });
 
-test("E2E-32: a member deletes an expense and it leaves the list and balances", async ({
+test("a member deletes an expense and it leaves the list and balances", async ({
   page,
   request,
 }) => {
@@ -1101,7 +977,7 @@ test("E2E-32: a member deletes an expense and it leaves the list and balances", 
   await expect(page.getByText("Everyone is settled up.")).toBeVisible();
 });
 
-test("E2E-33: cancelling a delete keeps the expense", async ({ page, request }) => {
+test("cancelling a delete keeps the expense", async ({ page, request }) => {
   const { trip, expenseId } = await owedByAlex(page, request);
 
   await page.goto(`/trips/${trip.shareToken}/expenses/${expenseId}`);
@@ -1120,7 +996,7 @@ test("E2E-33: cancelling a delete keeps the expense", async ({ page, request }) 
   await expect(balanceLine(page, "Alex owes Trip creator USD 30.00")).toBeVisible();
 });
 
-test("E2E-34: a delete whose reply was lost can be sent again", async ({ page, request }) => {
+test("a delete whose reply was lost can be sent again", async ({ page, request }) => {
   const { trip, expenseId } = await owedByAlex(page, request);
   let deletes = 0;
   await page.route(
@@ -1150,7 +1026,7 @@ test("E2E-34: a delete whose reply was lost can be sent again", async ({ page, r
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
 });
 
-test("E2E-35: an expense deleted by someone else says so and offers no action", async ({
+test("an expense deleted by someone else says so and offers no action", async ({
   page,
   request,
 }) => {
@@ -1197,46 +1073,17 @@ test("E2E-35: an expense deleted by someone else says so and offers no action", 
   expect(patched.status()).toBe(404);
   expect(((await patched.json()) as { code: string }).code).toBe("expense-deleted");
 
-  await page.goto(`/trips/${trip.shareToken}/expenses`);
-  await expect(page.getByText("No expenses yet.")).toBeVisible();
-});
-
-test("E2E-36: someone who is not a member cannot delete an expense", async ({ request }) => {
-  const trip = await createTrip(request, U);
-  const other = await createTrip(request, U);
-  const blair = await join(request, trip, "Blair");
-  const outsider = await join(request, other, "Casey");
-  const expenseId = await makeExpense(request, trip, U, { amount: 30 });
-  await removeMember(request, trip, blair);
-
-  const callers: Record<string, string>[] = [{}, asMember(blair), asMember(outsider)];
-  for (const headers of callers) {
-    const response = await request.delete(`/api/trips/${trip.id}/expenses/${expenseId}`, {
-      headers,
-    });
-    expect(response.status()).toBe(403);
-    expect(((await response.json()) as { code: string }).code).toBe("not-a-member");
-  }
-
-  const listed = await request.get(`/api/trips/${trip.id}/expenses`, {
-    headers: asCreator(trip),
-  });
-  expect(listed.status()).toBe(200);
-  expect(((await listed.json()) as { expenses: { id: string }[] }).expenses).toMatchObject([
-    { id: expenseId },
-  ]);
-
   const unknown = await request.delete(`/api/trips/${trip.id}/expenses/nope`, {
     headers: asCreator(trip),
   });
   expect(unknown.status()).toBe(404);
   expect(((await unknown.json()) as { code: string }).code).toBe("expense-not-found");
+
+  await page.goto(`/trips/${trip.shareToken}/expenses`);
+  await expect(page.getByText("No expenses yet.")).toBeVisible();
 });
 
-test("E2E-37: a deleted expense needs no rate but still fixes the currency", async ({
-  page,
-  request,
-}) => {
+test("a deleted expense needs no rate but still fixes the currency", async ({ page, request }) => {
   const trip = await createTrip(request, Y);
   const expenseId = await makeExpense(request, trip, { ...Y, currency: "USD" }, { amount: 10 });
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
@@ -1268,7 +1115,7 @@ test("E2E-37: a deleted expense needs no rate but still fixes the currency", asy
   expect(((await changed.json()) as { code: string }).code).toBe("trip-currency-fixed");
 });
 
-test("E2E-38: deleting after a settlement shows money owed back", async ({ page, request }) => {
+test("deleting after a settlement shows money owed back", async ({ page, request }) => {
   const trip = await createTrip(request, U);
   const alex = await join(request, trip, "Alex");
   const expenseId = await makeSplitExpense(request, trip, U, {
@@ -1302,7 +1149,11 @@ test("ticking a person again previews the split that is saved", async ({ page, r
   });
   await seedDevice(page, { createdTrips: [createdEntry(trip, Y)] });
   const expectPreview = async () => {
-    for (const [name, amount] of [["Trip creator", "333"], ["Alex", "333"], ["Blair", "334"]]) {
+    for (const [name, amount] of [
+      ["Trip creator", "333"],
+      ["Alex", "333"],
+      ["Blair", "334"],
+    ]) {
       await expect(splitAmongRow(page, name).getByText(amount, { exact: true })).toBeVisible();
     }
   };
