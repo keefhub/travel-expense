@@ -72,8 +72,15 @@ export default function SharedExpenseDetail({
     },
     [expenseId]
   );
-  const { state, reload, reloadStale, isStale, setData, reportFailure } =
-    useSharedTrip(token, load);
+  const {
+    state,
+    reload,
+    reloadStale,
+    isStale,
+    setData,
+    reportFailure,
+    pageReadMark,
+  } = useSharedTrip(token, load);
   if (state.status === "ready") {
     return (
       <ExpenseView
@@ -86,6 +93,7 @@ export default function SharedExpenseDetail({
         reloadStale={reloadStale}
         setData={setData}
         reportFailure={reportFailure}
+        pageReadMark={pageReadMark}
       />
     );
   }
@@ -104,6 +112,7 @@ type ExpenseViewProps = {
   reloadStale(): void;
   setData(next: DetailData | ((previous: DetailData) => DetailData)): void;
   reportFailure(failure: TripFailure): boolean;
+  pageReadMark(): number;
 };
 
 // Which of the editor and the delete panel is open, and what the screen says.
@@ -250,6 +259,7 @@ function ExpenseView(props: ExpenseViewProps): JSX.Element {
       props.setData((previous) => ({ ...previous, categories })),
     reload: props.reload,
     reportFailure: props.reportFailure,
+    pageReadMark: props.pageReadMark,
   });
   const save = useExpenseSave({
     ...props,

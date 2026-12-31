@@ -62,6 +62,13 @@ export async function PUT(
 
       // Already as asked: a request sent again writes nothing.
       if (exchangeRate === null || exchangeRate.rate !== rate) {
+        // Someone saved another rate since the page showed `previousRate`.
+        if (
+          body.previousRate !== undefined &&
+          body.previousRate !== (exchangeRate?.rate ?? null)
+        ) {
+          return refuse("rate-changed");
+        }
         if (body.confirmed !== true && (await hasSettlement(tx, id))) {
           return refuse("rate-needs-confirmation");
         }

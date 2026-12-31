@@ -105,3 +105,12 @@ test("when every share is departed the payer is credited their sum", async ({ pa
     "Chen owes Trip creator SGD 4.51",
   ]);
 });
+
+test("someone with a share of nothing owes nothing after conversion", async ({ page, request }) => {
+  const { trip, ana, ben, chen } = await group(request);
+  await setRate(request, trip, "USD", 1.006);
+  await spend(request, trip, "USD", null, [part(ana, 1), part(ben, 1), part(chen, 0)]);
+  await openBalances(page, trip);
+
+  await expectBalances(page, ["Ana owes Trip creator SGD 1.01", "Ben owes Trip creator SGD 1.00"]);
+});

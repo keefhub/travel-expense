@@ -616,3 +616,39 @@ test("the record screen drops a person removed meanwhile and saves on the second
   expect(saved[0].shares).toHaveLength(2);
   expect(saved[0].shares.map((s) => s.participantId)).not.toContain(ben.participantId);
 });
+
+test("the record screen keeps what was typed when the members cannot be re-read", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, SG);
+  const ana = await join(request, trip, "Ana");
+  const ben = await join(request, trip, "Ben");
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, ana, "Ana", SG)] });
+  await page.goto(`/trips/${trip.shareToken}/expenses/new`);
+  const benBox = page.getByRole("checkbox", { name: "Ben", exact: true });
+  await expect(benBox).toBeChecked({ timeout: 30_000 });
+  await fillRecordForm(page, "30");
+  await removeMember(request, trip, ben);
+  let failing = true;
+  let failed = 0;
+  await page.route("**/api/trips/*/participants", (route) => {
+    if (!failing) return route.continue();
+    failed += 1;
+    return route.abort();
+  });
+
+  await button(page, "Save expense").click();
+  await expect(alertWith(page, MEMBERS_CHANGED)).toBeVisible();
+  await expect.poll(() => failed).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("30");
+  await expect(page.getByLabel("Location")).toHaveValue("Bugis");
+
+  failing = false;
+  await button(page, "Save expense").click();
+  await expect(benBox).toHaveCount(0);
+  await button(page, "Save expense").click();
+  await expect(page).not.toHaveURL(/\/expenses\/new$/);
+  expect(await storedExpenses(request, trip)).toHaveLength(1);
+});

@@ -62,16 +62,20 @@ export function maySettle(
 
 type Converted = { shareCents: number[]; creditCents: number };
 
-// With every share departed, nobody can take a remainder, so the payer is
-// credited only what those shares add up to.
+// A share that takes no rounding remainder: a departed one, or one of nothing.
+const takesNoRemainder = (share: BalanceExpenseInput["shares"][number]) =>
+  share.departed === true || Math.round(share.amount * 100) === 0;
+
+// With no share able to take a remainder, the payer is credited only what the
+// shares add up to.
 function withCredit(
   expense: BalanceExpenseInput,
   shareCents: number[],
   convertedTotalCents: number
 ): Converted {
-  const allDeparted =
-    expense.shares.length > 0 && expense.shares.every((s) => s.departed);
-  const creditCents = allDeparted
+  const noTaker =
+    expense.shares.length > 0 && expense.shares.every(takesNoRemainder);
+  const creditCents = noTaker
     ? shareCents.reduce((sum, cents) => sum + cents, 0)
     : convertedTotalCents;
   return { shareCents, creditCents };
@@ -84,7 +88,10 @@ function convertInWholeUnits(
 ): Converted {
   const total = Math.round(expense.amount * rate);
   const units = apportion(
-    expense.shares.map((s) => ({ amount: s.amount, fixed: s.departed })),
+    expense.shares.map((s) => ({
+      amount: s.amount,
+      fixed: takesNoRemainder(s),
+    })),
     expense.amount,
     total
   );
@@ -105,8 +112,8 @@ function convertExpense(
   const originalTotalCents = Math.round(expense.amount * 100);
 
   // A departed share converts on its own rounding, so what that person owes
-  // does not depend on the other shares. The last current share takes what
-  // is left of the converted total.
+  // does not depend on the other shares. The last current share that owes
+  // something takes what is left of the converted total.
   const shareCents = expense.shares.map((share) =>
     originalTotalCents === 0
       ? 0
@@ -116,7 +123,7 @@ function convertExpense(
         )
   );
   const remainderIndex = expense.shares.findLastIndex(
-    (share) => !share.departed
+    (share) => !takesNoRemainder(share)
   );
   if (remainderIndex !== -1) {
     const othersCents = shareCents.reduce(
@@ -418,10 +425,12 @@ export async function settleBalance(
   input: SettleBalanceInput,
   auth: ParticipantAuth
 ): Promise<TripResult<TripBalancesData>> {
+  // Time limited: sent again under its retry key, it is recorded once.
   return tripRequest<TripBalancesData>(`/api/trips/${tripId}/settlements`, {
     method: "POST",
     auth,
     body: input,
+    timeoutMs: REPLY_TIMEOUT_MS,
   });
 }
 

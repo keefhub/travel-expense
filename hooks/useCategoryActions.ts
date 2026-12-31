@@ -20,12 +20,15 @@ export function useCategoryActions({
   setCategories,
   reload,
   reportFailure,
+  pageReadMark = () => 0,
 }: {
   viewer: TripViewer;
   setCategories: (categories: Category[]) => void;
   reload: () => void;
   // True when the screen has dealt with the failure.
   reportFailure: (failure: TripFailure) => boolean;
+  // A re-read older than the screen's own read is ignored.
+  pageReadMark?: () => number;
 }): {
   add(name: string): Promise<SaveOutcome>;
   rename(from: string, to: string): Promise<SaveOutcome>;
@@ -38,6 +41,16 @@ export function useCategoryActions({
   // Bumped by each re-read and stored change: an older re-read is ignored.
   const newestRef = useRef(0);
 
+  async function refresh(): Promise<void> {
+    const current = ++newestRef.current;
+    const mark = pageReadMark();
+    const result = await fetchTripCategories(viewer);
+    if (current !== newestRef.current || mark !== pageReadMark()) return;
+    if (result.ok) setCategories(result.data);
+    // Acts on a confirmed refusal only; any other failure changes nothing.
+    else reportFailure(result.failure);
+  }
+
   function outcomeOf(result: TripResult<Category[]>): SaveOutcome {
     if (result.ok) {
       newestRef.current += 1;
@@ -47,6 +60,8 @@ export function useCategoryActions({
     const { failure } = result;
     const handled = reportFailure(failure);
     if (failure.kind === "category-changed") reload();
+    // Someone else added the name: show it.
+    if (failure.kind === "category-exists") void refresh();
     return { saved: false, message: handled ? null : failure.message };
   }
 
@@ -74,13 +89,6 @@ export function useCategoryActions({
     async remove(name) {
       return afterChange(await deleteTripCategory(viewer, name));
     },
-    async refresh() {
-      const current = ++newestRef.current;
-      const result = await fetchTripCategories(viewer);
-      if (current !== newestRef.current) return;
-      if (result.ok) setCategories(result.data);
-      // Acts on a confirmed refusal only; any other failure changes nothing.
-      else reportFailure(result.failure);
-    },
+    refresh,
   };
 }

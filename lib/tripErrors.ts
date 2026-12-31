@@ -13,9 +13,11 @@ export type TripErrorCode =
   | "trip-currency-fixed"
   | "trip-currency-changed"
   | "rate-needs-confirmation"
+  | "rate-changed"
   | "expense-not-found"
   | "expense-deleted"
   | "expense-changed"
+  | "expense-already-saved"
   | "not-your-settlement"
   | "owner-only"
   | "owner-stays"
@@ -98,6 +100,12 @@ export const TRIP_ERRORS: Record<
       "A payment has been settled on this trip. Confirm the new rate to save it.",
     leaves: null,
   },
+  "rate-changed": {
+    status: 409,
+    error: "This rate has changed. Nothing was saved.",
+    message: "This rate has changed. Nothing was saved.",
+    leaves: null,
+  },
   "expense-not-found": {
     status: 404,
     error: "Expense not found.",
@@ -114,6 +122,14 @@ export const TRIP_ERRORS: Record<
     status: 409,
     error: "This expense has changed. Nothing was saved.",
     message: "This expense has changed. Nothing was saved.",
+    leaves: null,
+  },
+  "expense-already-saved": {
+    status: 409,
+    error:
+      "This expense was already saved, so your changes were not. Check it under Expenses.",
+    message:
+      "This expense was already saved, so your changes were not. Check it under Expenses.",
     leaves: null,
   },
   "not-your-settlement": {

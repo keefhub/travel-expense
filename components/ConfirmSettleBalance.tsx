@@ -4,7 +4,7 @@ import type { JSX } from "react";
 import type { BalanceLine } from "@/lib/types";
 import { owesText, validateSettlementAmount } from "@/lib/balances";
 import { formatAmount, formatMoney } from "@/lib/money";
-import Dialog from "@/components/Dialog";
+import Dialog, { useBlockEscape } from "@/components/Dialog";
 import Field from "@/components/Field";
 
 export default function ConfirmSettleBalance({
@@ -22,6 +22,8 @@ export default function ConfirmSettleBalance({
 }): JSX.Element {
   const [amountInput, setAmountInput] = useState(() => formatAmount(line.amount, tripCurrency));
   const [error, setError] = useState<string | null>(null);
+  // The payment's reply closes this window, so it stays until then.
+  useBlockEscape(pending);
 
   function handleSettle() {
     const result = validateSettlementAmount(
@@ -37,7 +39,12 @@ export default function ConfirmSettleBalance({
   }
 
   return (
-    <Dialog title="Settle a balance" onClose={onCancel}>
+    <Dialog
+      title="Settle a balance"
+      onClose={() => {
+        if (!pending) onCancel();
+      }}
+    >
       <p>
         {owesText(line)}
         <span className="font-mono font-medium">{formatMoney(line.amount, tripCurrency)}</span>
@@ -59,7 +66,12 @@ export default function ConfirmSettleBalance({
         <button type="button" className="btn-primary" disabled={pending} onClick={handleSettle}>
           Settle
         </button>
-        <button type="button" className="btn-secondary" onClick={onCancel}>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={pending}
+          onClick={onCancel}
+        >
           Cancel
         </button>
       </div>

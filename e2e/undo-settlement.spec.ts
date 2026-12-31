@@ -886,13 +886,13 @@ test("an undo cannot be confirmed while a settlement is being sent", async ({ pa
   await lineSettle(page).click();
   await settleDialogButton(page, "Settle").click();
   await expect.poll(settlement.held).toBe(1);
-  await settleDialogButton(page, "Cancel").click();
-  await expect(page.getByRole("dialog")).toBeHidden();
-
+  // The payment's window stays until the reply, and the undo waits behind it.
+  await expect(settleDialogButton(page, "Cancel")).toBeDisabled();
   await expect(confirmUndo(page)).toBeDisabled();
   await expect(historyRows(page).getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
 
   settlement.release();
+  await expect(page.getByRole("dialog")).toBeHidden();
   await expect(historyRows(page)).toHaveCount(3);
   expect(undoSent).toEqual([]);
 });

@@ -87,8 +87,10 @@ model Expense {
   version            Int            @default(0) // raised by each edit
   wholeUnits         Boolean        @default(false) // netted in whole units of the trip currency
   evenSplit          Boolean        @default(false) // the current shares were divided evenly
+  retryKey           String?        // of the request that recorded it; null = sent without one
   createdAt          DateTime @default(now())
   @@index([tripId])
+  @@unique([tripId, retryKey])
 }
 
 model ExpenseShare {

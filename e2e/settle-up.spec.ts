@@ -442,3 +442,25 @@ test("a payment that cannot reach the server says so and the balance stays", asy
   await expectOwed(page, "20.00");
   expect(await balanceLines(request, debt.trip)).toHaveLength(1);
 });
+
+test("the payment window stays while a payment is sent, and gives up on one that never answers", async ({
+  page,
+  request,
+}) => {
+  const debt = await createDebt(request);
+  await openBalances(page, debt, debt.ben);
+  // Never answered.
+  await page.route("**/api/trips/*/settlements", () => {});
+
+  await openDialog(page);
+  await dialogSettle(page).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+
+  await expect(dialog).toBeHidden({ timeout: 20_000 });
+  await expect(balancesScreen(page).getByRole("alert")).toContainText("Could not reach the server");
+  await expectOwed(page, "20.00");
+});

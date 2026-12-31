@@ -14,9 +14,12 @@ const EXPENSE_HEADER = [
 ];
 
 // The only place a cell is guarded and quoted. The apostrophe stops a
-// spreadsheet from running typed text as a formula.
+// spreadsheet from running typed text as a formula. One that separates cells with
+// ";" also starts a cell after each ";" and line break inside a value, where a
+// quote would hide the formula from the guard.
 function csvCell(value: string): string {
-  const guarded = /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
+  const inner = value.replace(/(;|\r\n?|\n)( *)(?=[=+\-@\t"])/g, "$1$2'");
+  const guarded = /^[=+\-@\t\r\n]/.test(value) ? `'${inner}` : inner;
   return /[",\r\n]/.test(guarded)
     ? `"${guarded.replace(/"/g, '""')}"`
     : guarded;

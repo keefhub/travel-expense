@@ -44,10 +44,8 @@ export default function SharedExpenseForm({
 }: {
   token: string;
 }): JSX.Element | null {
-  const { state, reload, reloadStale, setData, reportFailure } = useSharedTrip(
-    token,
-    loadEntry
-  );
+  const { state, reload, setData, reportFailure, pageReadMark } =
+    useSharedTrip(token, loadEntry);
 
   if (state.status === "ready") {
     const [trip, members, categories] = state.data;
@@ -62,9 +60,12 @@ export default function SharedExpenseForm({
         setCategories={(next) =>
           setData(([trip, members]) => [trip, members, next])
         }
+        setMembers={(next) =>
+          setData(([trip, , categories]) => [trip, next, categories])
+        }
         reload={reload}
         reportFailure={reportFailure}
-        reloadMembers={reloadStale}
+        pageReadMark={pageReadMark}
       />
     );
   }
@@ -81,9 +82,10 @@ type ExpenseEntryProps = {
   members: TripMembers;
   categories: Category[];
   setCategories(categories: Category[]): void;
+  setMembers(members: TripMembers): void;
   reload(): void;
   reportFailure(failure: TripFailure): boolean;
-  reloadMembers(): void;
+  pageReadMark(): number;
 };
 
 // Sends a new expense, then opens it or says what stopped it.
@@ -92,25 +94,34 @@ function useRecordSave({
   viewer,
   refreshCategories,
   reportFailure,
-  reloadMembers,
+  setMembers,
 }: Pick<
   ExpenseEntryProps,
-  "token" | "viewer" | "reportFailure" | "reloadMembers"
+  "token" | "viewer" | "reportFailure" | "setMembers"
 > & { refreshCategories(): Promise<void> }) {
   const router = useRouter();
+  // One form records one expense, however often it has to be sent.
+  const [retryKey] = useState(() => crypto.randomUUID());
+
+  // Only the people are read again, so that a failed read keeps what was typed.
+  async function refreshMembers(): Promise<void> {
+    const result = await loadParticipants(viewer);
+    if (result.ok) setMembers(result.data);
+    else reportFailure(result.failure);
+  }
 
   return async function save(
     payload: CreateSharedExpensePayload
   ): Promise<SaveOutcome> {
     const result = await createSharedExpense(
       viewer.tripId,
-      payload,
+      { ...payload, retryKey },
       viewer.auth
     );
 
     if (!result.ok) {
       const handled = reportFailure(result.failure);
-      if (result.failure.kind === "members-changed") reloadMembers();
+      if (result.failure.kind === "members-changed") void refreshMembers();
       if (result.failure.kind === "expense-category-changed") {
         void refreshCategories();
       }
@@ -132,7 +143,8 @@ function ExpenseEntry({
   setCategories,
   reload,
   reportFailure,
-  reloadMembers,
+  setMembers,
+  pageReadMark,
 }: ExpenseEntryProps): JSX.Element {
   // From the members as they are now: a reload may have taken someone off.
   const options = buildAttributionOptions(members);
@@ -144,6 +156,7 @@ function ExpenseEntry({
     setCategories,
     reload,
     reportFailure,
+    pageReadMark,
   });
 
   const save = useRecordSave({
@@ -151,7 +164,7 @@ function ExpenseEntry({
     viewer,
     refreshCategories: actions.refresh,
     reportFailure,
-    reloadMembers,
+    setMembers,
   });
 
   return (

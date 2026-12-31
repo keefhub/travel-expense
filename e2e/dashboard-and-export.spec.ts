@@ -531,6 +531,19 @@ test("a leading tab or line break is guarded and then quoted", async () => {
   );
 });
 
+test("text after a semicolon or line break cannot start a formula", async () => {
+  const { csvOf } = (await import("../lib/export")) as unknown as {
+    csvOf: (header: string[], rows: string[][]) => string;
+  };
+
+  // A spreadsheet that separates cells with ";" starts a new cell there.
+  expect(
+    csvOf(["A"], [["Tokyo;=1+1"], ["a; +2;@b"], ["x\n-1"], ['y;"=1'], ["fish; chips"]])
+  ).toBe(
+    '\uFEFFA\r\nTokyo;\'=1+1\r\na; \'+2;\'@b\r\n"x\n\'-1"\r\n"y;\'""=1"\r\nfish; chips'
+  );
+});
+
 test("a trip with no expenses says so and downloads nothing", async ({ page, request }) => {
   const trip = await createTrip(request, S);
   await seedDevice(page, { createdTrips: [createdEntry(trip, S)] });

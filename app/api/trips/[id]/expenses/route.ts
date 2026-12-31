@@ -5,7 +5,9 @@ import {
 import { db } from "@/lib/db";
 import {
   createExpense,
+  findExpenseByRetryKey,
   findExpenses,
+  toExpenseInput,
   toSharedExpense,
 } from "@/lib/expenseRecord";
 import {
@@ -13,13 +15,16 @@ import {
   moneyRefusal,
   parseExpenseInput,
   parseRefusal,
+  sameExpenseInput,
+  type ExpenseInput,
 } from "@/lib/expenseInput";
-import { readBody } from "@/lib/requestBody";
+import { isRetryKey, readBody } from "@/lib/requestBody";
 import { checkExpenseMoney } from "@/lib/sharedExpenses";
 import { requireTripMember } from "@/lib/tripAccess";
 import { refuse } from "@/lib/tripErrors";
 import { withTripLock } from "@/lib/tripLock";
 import { loadTripPeople } from "@/lib/tripPeople";
+import type { Prisma, Trip } from "@prisma/client";
 
 export async function GET(
   request: Request,
@@ -51,6 +56,27 @@ export async function GET(
   }
 }
 
+// The reply to a request whose key has recorded an expense already, else null.
+// Looked up before anything is checked: the trip may have changed since.
+async function repeatReply(
+  tx: Prisma.TransactionClient,
+  trip: Trip,
+  input: ExpenseInput,
+  retryKey: string
+): Promise<Response | null> {
+  const row = await findExpenseByRetryKey(tx, trip.id, retryKey);
+  if (row === null) return null;
+  if (row.deletedBy !== null) return refuse("expense-deleted");
+  if (!sameExpenseInput(input, toExpenseInput(row))) {
+    return refuse("expense-already-saved");
+  }
+  const people = await loadTripPeople(tx, trip);
+  return Response.json(
+    { expense: toSharedExpense(row, people) },
+    { status: 201 }
+  );
+}
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -68,6 +94,15 @@ export async function POST(
       const parsed = parseExpenseInput(body);
       if (!parsed.ok) return parseRefusal(parsed.reason);
       const { amount, currency, shares, payers } = parsed.input;
+
+      const { retryKey } = body;
+      if (retryKey !== undefined && !isRetryKey(retryKey)) {
+        return invalidExpense();
+      }
+      if (retryKey !== undefined) {
+        const repeat = await repeatReply(tx, access.trip, parsed.input, retryKey);
+        if (repeat !== null) return repeat;
+      }
 
       const money = checkExpenseMoney(
         { amount, currency, shares, payers },
@@ -97,7 +132,13 @@ export async function POST(
       );
       if (!category.ok) return refuse(category.reason);
 
-      const expense = await createExpense(tx, id, parsed.input, people);
+      const expense = await createExpense(
+        tx,
+        id,
+        parsed.input,
+        people,
+        retryKey
+      );
 
       return Response.json(
         { expense: toSharedExpense(expense, people) },

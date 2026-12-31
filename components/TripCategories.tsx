@@ -16,6 +16,7 @@ type CategoryListProps = {
   setCategories: (categories: Category[]) => void;
   reload: () => void;
   reportFailure: (failure: TripFailure) => boolean;
+  pageReadMark: () => number;
   notice: string | null;
   showNotice: (notice: string | null) => void;
 };
@@ -26,6 +27,7 @@ function CategoryList({
   setCategories,
   reload,
   reportFailure,
+  pageReadMark,
   notice,
   showNotice,
 }: CategoryListProps) {
@@ -33,6 +35,7 @@ function CategoryList({
     viewer,
     setCategories,
     reload,
+    pageReadMark,
     reportFailure: (failure) => {
       if (failure.kind !== "category-changed") return reportFailure(failure);
       showNotice(failure.message);
@@ -67,7 +70,7 @@ function CategoryList({
 
 // The screen where any member of a shared trip manages its categories.
 export default function TripCategories({ token }: { token: string }) {
-  const { state, reload, setData, reportFailure } = useSharedTrip(
+  const { state, reload, setData, reportFailure, pageReadMark } = useSharedTrip(
     token,
     fetchTripCategories
   );
@@ -84,6 +87,7 @@ export default function TripCategories({ token }: { token: string }) {
       setCategories={setData}
       reload={reload}
       reportFailure={reportFailure}
+      pageReadMark={pageReadMark}
       notice={notice}
       showNotice={setNotice}
     />

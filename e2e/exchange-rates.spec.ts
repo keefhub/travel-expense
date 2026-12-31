@@ -314,6 +314,26 @@ test("a rate save that fails keeps the typed value", async ({ page, request }) =
   expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
 });
 
+test("a rate someone else saved meanwhile is not silently replaced", async ({ page, request }) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  await openRates(page, trip, sam);
+  await expect(rateField(page)).toHaveValue("");
+  await saveUsdRate(request, trip);
+
+  await rateField(page).fill("140");
+  await saveRateButton(page).click();
+
+  await expect(
+    alertWith(page, "This rate has changed to 1 USD = 150 JPY. Nothing was saved.")
+  ).toBeVisible();
+  await expect(rateField(page)).toHaveValue("140");
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 150 }]);
+
+  await saveRateButton(page).click();
+  await expect(page.getByText(RATE_SAVED)).toBeVisible();
+  expect(await storedRates(trip)).toStrictEqual([{ currency: "USD", rate: 140 }]);
+});
+
 test("a rate save in flight locks the currency and the rate", async ({ page, request }) => {
   const { trip, sam } = await tripWithUsdDinner(request);
   await openRates(page, trip, sam);

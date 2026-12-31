@@ -20,10 +20,28 @@ function loadRates(viewer: TripViewer): Promise<TripResult<TripRates>> {
 // What a save needs from the screen showing it.
 type RatesScreen = {
   setData: (rates: TripRates) => void;
+  shownRate: (currency: string) => number | null;
   reportFailure: (failure: TripFailure) => boolean;
   reloadStale: () => void;
   showChanged: (notice: string | null) => void;
 };
+
+// Reads the rates again, keeping what was typed, and says what is saved now.
+async function showNewerRate(
+  viewer: TripViewer,
+  currency: string,
+  fallback: string,
+  screen: RatesScreen
+): Promise<string> {
+  const fresh = await fetchTripRates(viewer.tripId, viewer.auth);
+  if (!fresh.ok) return fallback;
+  screen.setData(fresh.data);
+  const { tripCurrency, rates } = fresh.data;
+  const rate = rates.find((r) => r.currency === currency)?.rate;
+  return rate === undefined || rate === null
+    ? fallback
+    : `This rate has changed to 1 ${currency} = ${rate} ${tripCurrency}. Nothing was saved.`;
+}
 
 async function saveSharedRate(
   viewer: TripViewer,
@@ -40,6 +58,7 @@ async function saveSharedRate(
     currency,
     rate: Number(rateInput.trim()),
     tripCurrency,
+    previousRate: screen.shownRate(currency),
     confirmed,
   });
   if (result.ok) {
@@ -54,6 +73,12 @@ async function saveSharedRate(
   if (screen.reportFailure(failure)) return { status: "refused", message: null };
   if (failure.kind === "rate-needs-confirmation") {
     return { status: "needs-confirmation" };
+  }
+  if (failure.kind === "rate-changed") {
+    return {
+      status: "refused",
+      message: await showNewerRate(viewer, currency, failure.message, screen),
+    };
   }
   if (failure.kind === "trip-currency-changed") {
     screen.showChanged(TRIP_ERRORS[failure.kind].message);
@@ -103,7 +128,13 @@ export default function SharedExchangeRates({ token }: { token: string }) {
             viewer,
             tripCurrency,
             { currency, rateInput, confirmed },
-            { setData, reportFailure, reloadStale, showChanged: setChangedNotice }
+            {
+              setData,
+              shownRate: (of) => rateOf(of)?.rate ?? null,
+              reportFailure,
+              reloadStale,
+              showChanged: setChangedNotice,
+            }
           )
         }
         disabled={isStale}

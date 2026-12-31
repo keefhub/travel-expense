@@ -150,6 +150,18 @@ export async function findExpense(
   return { status: expense.deletedBy === null ? "live" : "deleted", expense };
 }
 
+/** The expense a retry key recorded, deleted or not. */
+export function findExpenseByRetryKey(
+  client: Prisma.TransactionClient,
+  tripId: string,
+  retryKey: string
+): Promise<ExpenseRow | null> {
+  return client.expense.findUnique({
+    where: { tripId_retryKey: { tripId, retryKey } },
+    include: EXPENSE_PEOPLE,
+  });
+}
+
 /** A stored row in the shape a request body is read into. */
 export function toExpenseInput(row: ExpenseRow): ExpenseInput {
   return {
@@ -210,13 +222,15 @@ export function createExpense(
   tx: Prisma.TransactionClient,
   tripId: string,
   input: ExpenseInput,
-  people: TripPeople
+  people: TripPeople,
+  retryKey?: string
 ): Promise<ExpenseRow> {
   const { description, shares, payers, ...fields } = input;
   const paid = toPayerWrite(payers, people);
   return tx.expense.create({
     data: {
       tripId,
+      retryKey,
       ...fields,
       ...(description !== "" ? { description } : {}),
       ...paid.columns,

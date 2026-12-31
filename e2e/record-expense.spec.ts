@@ -287,3 +287,43 @@ test("tapping Save expense twice on the shared form records one expense", async 
     balances: { lines: [{ toName: "Ana", amount: 15 }] },
   });
 });
+
+test("an expense sent again after a lost reply is recorded once", async ({ page, request }) => {
+  const trip = await createSharedTripWithAna(request);
+  const path = await seedAnaDevice(page, trip);
+  let sent = 0;
+  await page.route(`**/api/trips/${trip.id}/expenses`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    sent += 1;
+    if (sent > 1) return route.continue();
+    // Saved, but the reply never reaches the page.
+    expect((await route.fetch()).status()).toBe(201);
+    await route.abort();
+  });
+  const headers = { "x-creator-token": trip.creatorToken };
+  const storedCount = async () => {
+    const response = await request.get(`/api/trips/${trip.id}/expenses`, { headers });
+    return ((await response.json()) as { expenses: unknown[] }).expenses.length;
+  };
+
+  await openForm(page, path);
+  await fillThirty(page);
+  const save = page.getByRole("button", { name: "Save expense" });
+  await save.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not reach" })).toBeVisible();
+
+  // Changed before being sent again: it is neither recorded twice nor silently dropped.
+  await page.getByLabel("Location").fill("Hue");
+  await save.click();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "This expense was already saved, so your changes were not." })
+  ).toBeVisible();
+  expect(await storedCount()).toBe(1);
+
+  await page.getByLabel("Location").fill("Hanoi");
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible();
+  expect(await storedCount()).toBe(1);
+});

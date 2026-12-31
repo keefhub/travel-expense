@@ -411,6 +411,8 @@ export interface CreateSharedExpensePayload {
   payers?: PayerInput[];
   shares: ShareInput[];
   evenSplit?: boolean;
+  // Sent again under the same key, the expense is recorded once.
+  retryKey?: string;
 }
 
 async function expenseRequest(
@@ -427,10 +429,12 @@ export async function createSharedExpense(
   payload: CreateSharedExpensePayload,
   auth: ParticipantAuth
 ): Promise<TripResult<SharedExpense>> {
+  // Time limited: sent again under its retry key, it is recorded once.
   return expenseRequest(`/api/trips/${tripId}/expenses`, {
     method: "POST",
     auth,
     body: payload,
+    timeoutMs: REPLY_TIMEOUT_MS,
   });
 }
 

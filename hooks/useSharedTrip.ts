@@ -159,11 +159,15 @@ export function useSharedTrip<T>(
   isStale: boolean;
   setData(next: DataUpdate<T>): void;
   reportFailure(failure: TripFailure): boolean;
+  // Changes each time a read of the screen starts or answers.
+  pageReadMark(): number;
 } {
   const router = useRouter();
   const { state, show, replaceData } = useTokenState<T>(token);
   const viewerRef = useRef<KnownViewer | null>(null);
   const { isStale, staleRef, markStale } = useStaleFlag();
+  const readMarkRef = useRef(0);
+  const pageReadMark = useCallback(() => readMarkRef.current, []);
 
   const read = useCallback(
     async (isNewest: () => boolean) => {
@@ -174,8 +178,10 @@ export function useSharedTrip<T>(
       }
       viewerRef.current = { token, viewer };
 
+      readMarkRef.current += 1;
       const result = await load(viewer);
       if (!isNewest()) return;
+      readMarkRef.current += 1;
       markStale(false);
 
       if (result.ok) {
@@ -207,5 +213,13 @@ export function useSharedTrip<T>(
 
   const reportFailure = useReportFailure(token, viewerRef, show, overtake);
 
-  return { state, reload, reloadStale, isStale, setData, reportFailure };
+  return {
+    state,
+    reload,
+    reloadStale,
+    isStale,
+    setData,
+    reportFailure,
+    pageReadMark,
+  };
 }

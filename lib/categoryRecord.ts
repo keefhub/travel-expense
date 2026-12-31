@@ -2,7 +2,11 @@
 // trip's lock, after `storeCategoryNames`.
 import type { Prisma } from "@prisma/client";
 import { findCategoryUses, rewriteCategory } from "@/lib/expenseRecord";
-import { categoryKey, isDefaultCategoryName } from "@/lib/tripCategories";
+import {
+  MAX_CATEGORY_LENGTH,
+  categoryKey,
+  isDefaultCategoryName,
+} from "@/lib/tripCategories";
 
 export type CategoryWrite =
   | { ok: true }
@@ -27,7 +31,8 @@ function findRow(
 }
 
 // The names on the trip's expenses that have no row and are no default, each
-// under its oldest spelling.
+// under its oldest spelling. One over the length limit is left out: it could be
+// too long to index.
 function rowlessNames(
   uses: { category: string }[],
   rows: { key: string }[]
@@ -37,7 +42,8 @@ function rowlessNames(
   for (const { category } of uses) {
     const name = category.trim();
     const key = categoryKey(category);
-    if (key === "" || known.has(key) || isDefaultCategoryName(name)) continue;
+    if (key === "" || name.length > MAX_CATEGORY_LENGTH) continue;
+    if (known.has(key) || isDefaultCategoryName(name)) continue;
     known.add(key);
     found.push({ name, key });
   }

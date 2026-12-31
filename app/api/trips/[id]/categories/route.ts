@@ -76,7 +76,10 @@ export async function GET(
     const access = await requireTripMember(db, request, id);
     if (!access.ok) return access.response;
 
-    return await listReply(db, id);
+    // One snapshot: a rename landing between the reads would list both names.
+    return await db.$transaction((tx) => listReply(tx, id), {
+      isolationLevel: "RepeatableRead",
+    });
   } catch (error) {
     console.error("GET /api/trips/[id]/categories failed:", error);
     return Response.json(

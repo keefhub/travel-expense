@@ -564,6 +564,28 @@ test("someone who is no longer the owner is refused at the confirmation", async 
   await expect(button(page, "Delete trip")).toHaveCount(0);
 });
 
+test("a refused delete is still acted on when the next try gets no reply", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, J_BY_ANA);
+  const ben = await join(request, trip, "Ben");
+  await openTripPage(page, trip, { createdTrips: [createdEntry(trip)] });
+  await openReadWarning(page);
+  await handOver(request, trip, ben);
+  await confirmDelete(page).click();
+  await expect(warning(page)).toContainText("Only the trip owner can do this.");
+
+  await page.route(`**/api/trips/${trip.id}`, (route) =>
+    route.request().method() === "DELETE" ? route.abort() : route.fallback()
+  );
+  await confirmDelete(page).click();
+  await expect(warning(page)).toContainText(UNREACHABLE);
+  await cancel(page).click();
+
+  await expect(button(page, "Delete trip")).toHaveCount(0);
+});
+
 test("the server cannot be reached, and the owner tries again", async ({ page, request }) => {
   const trip = await createTrip(request, J_BY_ANA);
   let mode: "abort" | "error" | "pass" = "abort";

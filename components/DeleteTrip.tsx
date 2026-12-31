@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useNewestRead } from "@/hooks/useSharedTrip";
@@ -95,19 +95,25 @@ function DeleteWarning({
   onClose: (refused: boolean) => void;
 }) {
   const router = useRouter();
-  const { result, retry } = useUnsettled(viewer, reportFailure);
+  // Kept once seen: a later try that gets no reply does not undo a refusal.
+  const refusedRef = useRef(false);
+  const report = useCallback(
+    (failure: TripFailure) => {
+      if (failure.kind === "owner-only") refusedRef.current = true;
+      return reportFailure(failure);
+    },
+    [reportFailure]
+  );
+  const { result, retry } = useUnsettled(viewer, report);
   const { pending, run } = useSubmitOnce();
   const [failure, setFailure] = useState<TripFailure | null>(null);
-  const refused =
-    failure?.kind === "owner-only" ||
-    (result?.ok === false && result.failure.kind === "owner-only");
 
   function confirm() {
     run(async () => {
       setFailure(null);
       const reply = await deleteTrip(viewer);
       if (!reply.ok) {
-        if (!reportFailure(reply.failure)) setFailure(reply.failure);
+        if (!report(reply.failure)) setFailure(reply.failure);
         return "again";
       }
       forgetAfterExit(viewer);
@@ -125,7 +131,7 @@ function DeleteWarning({
       confirmDisabled={result?.ok !== true}
       error={failure?.message ?? null}
       onConfirm={confirm}
-      onCancel={() => onClose(refused)}
+      onCancel={() => onClose(refusedRef.current)}
     >
       <p>
         Deleting is permanent. The trip, its expenses and its balances are

@@ -12,6 +12,7 @@ import {
   type PayerInput,
   type ShareInput,
 } from "@/lib/sharedExpenses";
+import { MAX_CATEGORY_LENGTH, categoryKey } from "@/lib/tripCategories";
 import { refuse } from "@/lib/tripErrors";
 
 export interface ExpenseInput {
@@ -64,6 +65,14 @@ export function moneyRefusal(reason: MoneyFailure, currency: string): Response {
     default:
       return invalidExpense();
   }
+}
+
+// Too long to be a new name. One already stored on the expense may stay.
+function isOverLong(category: string, stored: string | undefined): boolean {
+  return (
+    category.trim().length > MAX_CATEGORY_LENGTH &&
+    (stored === undefined || categoryKey(category) !== categoryKey(stored))
+  );
 }
 
 // A list of people and amounts, each person once. Shares and payers are read
@@ -148,6 +157,7 @@ export function parseExpenseInput(
   if (!currency || !category || !date || !paymentMethod || !location || !shares) {
     return INVALID;
   }
+  if (isOverLong(category, stored?.category)) return INVALID;
 
   const description =
     body.description === undefined

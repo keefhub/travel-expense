@@ -7,6 +7,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { localDatabase } from "./support/database";
 import {
   REMOVED,
@@ -1031,4 +1032,136 @@ test("a category retry key longer than 100 characters is refused", async ({ requ
 
   expect((await add("k".repeat(100))).status()).toBe(200);
   expect(await listCategories(request, trip)).toEqual(["Ski pass"]);
+});
+
+// Random, so that the database cannot compress it into an index entry that fits.
+const overLong = () => randomBytes(2000).toString("hex");
+
+test("a category longer than the limit is refused on an expense, and a stored one stops nothing", async ({
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ana = categoriesOf(request, trip);
+  const expenseId = await spendOn(request, trip, "Food");
+
+  const refused = { status: 400, body: { error: "Invalid expense data." } };
+  expect(await reply(await postExpense(request, trip, overLong()))).toEqual(refused);
+  expect(await patchExpense(request, trip, expenseId, { category: overLong() })).toEqual(refused);
+
+  // One stored before there was a limit.
+  const stored = overLong();
+  const database = await localDatabase();
+  try {
+    await database.expense.update({ where: { id: expenseId }, data: { category: stored } });
+  } finally {
+    await database.$disconnect();
+  }
+
+  expect(await ana.add("Ski pass", "k1")).toEqual(listed("Ski pass"));
+  await spendOn(request, trip, "Boat");
+  expect(await ana.list()).toEqual(listed("Boat", "Ski pass"));
+  const kept = await patchExpense(request, trip, expenseId, {
+    category: stored,
+    location: "Osaka",
+  });
+  expect(kept.status).toBe(200);
+});
+
+test("an older category read that answers late does not replace a newer list", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  await addSkiPass(request, trip);
+  const expenseId = await addExpense(request, trip);
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await openEditor(page, trip, expenseId);
+  await category(page).selectOption("Ski pass");
+  await deleteSkiPass(request, trip);
+
+  // The re-read after the refusal answers with the list of this moment, but late.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let held = false;
+  let answered = false;
+  await page.route(`**/api/trips/${trip.id}/categories`, async (route) => {
+    if (held) return route.continue();
+    held = true;
+    const response = await route.fetch();
+    await released;
+    await route.fulfill({ response });
+    answered = true;
+  });
+  await button(page, "Save changes").click();
+  await expect.poll(() => held).toBe(true);
+
+  expect((await categoriesOf(request, trip).add("Gifts", "k9")).status).toBe(200);
+  // Someone else edits the expense, so the next save makes the screen read again.
+  expect((await patchExpense(request, trip, expenseId, { location: "Osaka" })).status).toBe(200);
+  await category(page).selectOption("Food");
+  await page.getByLabel("Location").fill("Hanoi");
+  await button(page, "Save changes").click();
+  await expect(page.getByText("This expense has changed. Nothing was saved.")).toBeVisible();
+  await expect(button(page, "Edit expense")).toBeEnabled();
+
+  release();
+  await expect.poll(() => answered).toBe(true);
+  await page.waitForTimeout(500);
+  await button(page, "Edit expense").click();
+  await expect(category(page).locator("option", { hasText: "Gifts" })).toHaveCount(1);
+});
+
+test("a name someone else added meanwhile is listed when it is refused as taken", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, BY_ANA);
+  await openAsAna(page, trip);
+  await expect(categoryNames(page)).toHaveText(DEFAULTS);
+  expect(await categoriesOf(request, trip).add("Ski pass", "k1")).toEqual(listed("Ski pass"));
+
+  await addOnScreen(page, "ski pass");
+
+  await expect(
+    page.getByRole("dialog").getByText("This category already exists.")
+  ).toBeVisible();
+  await expect(categoryNames(page)).toHaveText([...DEFAULTS, "Ski pass"]);
+});
+
+test("a list read while a category is renamed does not hold both names", async ({ request }) => {
+  const trip = await createTrip(request, BY_ANA);
+  const ana = categoriesOf(request, trip);
+  expect(await ana.add("Snacks", "k1")).toEqual(listed("Snacks"));
+  await spendOn(request, trip, "Snacks");
+
+  const database = await localDatabase();
+  let pending: ReturnType<typeof ana.list> | undefined;
+  try {
+    // The read stops between the categories and the expenses; the rename lands there.
+    await database.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe('LOCK TABLE "Expense" IN ACCESS EXCLUSIVE MODE');
+        pending = ana.list();
+        await expect
+          .poll(async () => {
+            const rows = await database.$queryRawUnsafe<{ waiting: number }[]>(
+              `SELECT count(*)::int AS waiting FROM pg_locks
+               WHERE NOT granted AND relation = '"Expense"'::regclass`
+            );
+            return rows[0].waiting;
+          })
+          .toBeGreaterThan(0);
+        await tx.tripCategory.updateMany({
+          where: { tripId: trip.id, key: "snacks" },
+          data: { name: "Treats", key: "treats" },
+        });
+        await tx.expense.updateMany({ where: { tripId: trip.id }, data: { category: "Treats" } });
+      },
+      { timeout: 8_000 }
+    );
+  } finally {
+    await database.$disconnect();
+  }
+
+  expect([listed("Snacks"), listed("Treats")]).toContainEqual(await pending);
 });
