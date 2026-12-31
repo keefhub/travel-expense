@@ -36,6 +36,22 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 2026-12-30T13:28:46.798Z | completion | 3 | - | - | e2e-pass | - | - | - |
 | 2026-12-30T13:29:57.932Z | dispatch | - | feature-review | 1 | pass | claude-sonnet-5-6 | 12/10118/298006/92046 | 70.2s |
 | 2026-12-30T13:29:57.937Z | completion | 3 | - | - | review-pass | - | - | - |
+| 2026-12-30T19:27:45.292Z | dispatch | - | spec-revise | 2 | done | claude-sonnet-5-6 | 26/14700/1084697/122233 | 98.0s |
+| 2026-12-30T19:30:58.626Z | dispatch | 4 | tests | 1 | done | claude-sonnet-5-6 | 34/11091/1305775/108627 | 190.1s |
+| 2026-12-30T19:41:03.640Z | red | 4 | - | - | fail | - | - | - |
+| 2026-12-30T19:42:06.796Z | dispatch | 4 | tests | 2 | blocked | claude-sonnet-5-6 | 16/3528/400328/48695 | 62.1s |
+| 2026-12-30T19:42:06.818Z | stop | - | - | - | thermos-fix-refused | - | - | - |
+| 2026-12-31T00:32:22.275Z | dispatch | 4 | tests | 1 | done | claude-sonnet-5-6 | 18/9089/551168/94523 | 110.9s |
+| 2026-12-31T00:42:39.242Z | red | 4 | - | - | pass | - | - | - |
+| 2026-12-31T00:54:18.688Z | dispatch | 4 | implement | 1 | blocked | claude-sonnet-5-6 | 18/9774/503649/79922 | 698.4s |
+| 2026-12-31T01:04:26.747Z | gate | 4 | - | - | fail | - | - | - |
+| 2026-12-31T01:04:42.244Z | dispatch | 4 | diagnose | 1 | done | claude-sonnet-5-6 | 6/2045/57811/48370 | 14.5s |
+| 2026-12-31T01:04:42.251Z | diagnosis | 4 | diagnose | 1 | repair-test | - | - | - |
+| 2026-12-31T01:05:01.339Z | dispatch | 4 | test-update | 1 | done | claude-sonnet-5-6 | 8/1189/141599/27687 | 18.4s |
+| 2026-12-31T01:14:29.064Z | gate | 4 | - | - | pass | - | - | - |
+| 2026-12-31T01:15:33.721Z | dispatch | 4 | risk-review | 1 | pass | claude-sonnet-5-6 | 18/9603/449648/83507 | 63.9s |
+| 2026-12-31T01:15:33.951Z | commit | 4 | - | 1 | committed | - | - | - |
+| 2026-12-31T01:31:10.775Z | completion | 4 | - | - | e2e-pass | - | - | - |
 
 ## Steps
 
@@ -44,6 +60,9 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 | 1 | 1 | committed |
 | 2 | 1 | committed |
 | 3 | 2 | committed |
+| 4 | 2 | committed |
+
+Stops: thermos-fix-refused
 
 ## Decisions and deviations
 
@@ -72,12 +91,12 @@ Rendered by `npm run factory -- close` (or `log`) from events.jsonl, the DONE wo
 
 ## Totals
 
-- Events: 30
-- Wall time: 11h 36m 18s (first to last event)
+- Events: 46
+- Wall time: 23h 37m 30s (first to last event)
 
 | Model | In | Out | Cache read | Cache write |
 | --- | --- | --- | --- | --- |
-| claude-sonnet-5-6 | 288 | 159361 | 7892727 | 1186031 |
+| claude-sonnet-5-6 | 432 | 220380 | 12387402 | 1799595 |
 
 ## Completion
 
