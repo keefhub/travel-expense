@@ -606,7 +606,10 @@ test("a member removed while the page is open gets no file", async ({ page, requ
   const trip = await createTrip(request, S);
   await spend(request, trip, ["2026-03-01", "Food", "SGD", 5]);
   const member = await asJoinedMember(page, request, trip);
+  // The page also reads its invite link: a late one would show the removal before the click.
+  const invited = page.waitForResponse((response) => /\/invite\b/.test(response.url()));
   await page.goto(`/trips/${trip.shareToken}`);
+  await invited;
   await expect(total(page, "SGD 5.00")).toBeVisible();
   await expect(button(page, "Export expenses")).toBeVisible();
   const downloads = downloadsOf(page);

@@ -564,6 +564,56 @@ for (const { when, leave } of [
   });
 }
 
+test("a save answered while the page the person left for is still loading does not pull them back", async ({
+  page,
+  request,
+}) => {
+  const trip = await createSharedTripWithAna(request);
+  const path = await seedAnaDevice(page, trip);
+  let answer = (): void => {};
+  const mayAnswer = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(`**/api/trips/${trip.id}/expenses`, async (route) => {
+    if (route.request().method() === "POST") await mayAnswer;
+    await route.continue();
+  });
+  await openForm(page, path);
+  await fillRecordForm(page, "12");
+  let release = (): void => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let documentAsked = false;
+  await page.route("**/settings", async (route) => {
+    if (!route.request().isNavigationRequest()) return route.continue();
+    documentAsked = true;
+    await released;
+    await route.continue();
+  });
+  const opened: string[] = [];
+  page.on("request", (outgoing) => {
+    const { pathname } = new URL(outgoing.url());
+    if (/^\/trips\/[^/]+\/expenses\/(?!new)/.test(pathname)) opened.push(pathname);
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+  const sent = page.waitForRequest((outgoing) => outgoing.method() === "POST");
+  await page.getByRole("button", { name: "Save expense" }).click();
+  await sent;
+
+  await bottomBarLink(page, "Settings").click({ noWaitAfter: true });
+  await expect.poll(() => documentAsked).toBe(true);
+  const answered = page.waitForResponse((response) => response.request().method() === "POST");
+  answer();
+  expect((await answered).status()).toBe(201);
+  // Long enough for the page to have handled the reply.
+  await page.waitForTimeout(1500);
+  expect(opened).toEqual([]);
+
+  release();
+  await expect(page).toHaveURL("/settings");
+});
+
 test("declining to leave returns to the form in a browser without the Navigation API", async ({
   page,
   request,

@@ -1,2 +1,6 @@
 // Runs before the router exists: see lib/historyGuard.ts.
-import "@/lib/historyGuard";
+import { noteMoveStart } from "@/lib/historyGuard";
+
+export function onRouterTransitionStart(url: string): void {
+  noteMoveStart(url);
+}

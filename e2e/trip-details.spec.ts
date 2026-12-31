@@ -467,6 +467,55 @@ test("a details save that fails keeps the typed values", async ({ page, request 
   await expect(page.getByText("Budget: JPY 5000")).toBeVisible();
 });
 
+test("a details save answered while Settings is still loading does not pull the person back", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request, T_WITH_MEI);
+  let release = (): void => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let settingsAsked = 0;
+  await page.route(
+    (url) => url.pathname.startsWith("/settings"),
+    async (route) => {
+      settingsAsked += 1;
+      await released;
+      await route.continue();
+    }
+  );
+  let answer = (): void => {};
+  const mayAnswer = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(`**/api/trips/${trip.id}`, async (route) => {
+    if (route.request().method() === "PATCH") await mayAnswer;
+    await route.continue();
+  });
+  await openEdit(page, trip);
+  await budgetField(page).fill("5000");
+  const sent = page.waitForRequest((outgoing) => outgoing.method() === "PATCH");
+  await saveButton(page).click();
+  await sent;
+
+  await page
+    .getByRole("navigation", { name: "Primary" })
+    .getByRole("link", { name: "Settings" })
+    .click();
+  await expect.poll(() => settingsAsked).toBeGreaterThan(0);
+  const answered = page.waitForResponse((response) => response.request().method() === "PATCH");
+  answer();
+  expect((await answered).status()).toBe(200);
+  // Long enough for the page to have handled the reply.
+  await page.waitForTimeout(1500);
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}/edit`);
+
+  release();
+  await expect(page).toHaveURL("/settings");
+  await expect(settingsHeading(page)).toHaveCount(0);
+});
+
 test("editing through the old creator link leaves the solo trip as it was", async ({
   page,
   request,
