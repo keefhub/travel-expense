@@ -8,7 +8,11 @@ import {
   type TripResult,
 } from "@/lib/tripApi";
 import { creatorAccesses, updateCreatorAccess } from "@/lib/deviceTrips";
-import { isMembership, updateJoinedEntry } from "@/lib/membership";
+import {
+  isMembership,
+  noteReplacedLink,
+  updateJoinedEntry,
+} from "@/lib/membership";
 import {
   SAVE_ERROR_MESSAGE,
   getJoinedTrips,
@@ -41,16 +45,19 @@ function storeShareToken(
   { tripId, auth }: InviteViewer,
   shareToken: string
 ): SaveResult | null {
-  if (auth.role === "creator") {
-    const isHeld = creatorAccesses().some((access) => access.tripId === tripId);
-    return isHeld ? updateCreatorAccess(tripId, { shareToken }) : null;
-  }
-  const isHeld = getJoinedTrips().some((entry) =>
-    isMembership(entry, tripId, auth.token)
-  );
-  return isHeld
-    ? updateJoinedEntry(tripId, auth.token, { shareToken })
-    : null;
+  const held =
+    auth.role === "creator"
+      ? creatorAccesses().find((access) => access.tripId === tripId)
+      : getJoinedTrips().find((entry) =>
+          isMembership(entry, tripId, auth.token)
+        );
+  if (held === undefined) return null;
+  const saved =
+    auth.role === "creator"
+      ? updateCreatorAccess(tripId, { shareToken })
+      : updateJoinedEntry(tripId, auth.token, { shareToken });
+  if (saved.ok) noteReplacedLink(held.shareToken, shareToken);
+  return saved;
 }
 
 export async function replaceInvite(
@@ -58,7 +65,8 @@ export async function replaceInvite(
 ): Promise<ReplaceInviteResult> {
   const result = await tripRequest<{ shareToken: string }>(
     `/api/trips/${viewer.tripId}/regenerate`,
-    { method: "POST", auth: viewer.auth }
+    // Time limited: asking again only makes another link.
+    { method: "POST", auth: viewer.auth, timeoutMs: REPLY_TIMEOUT_MS }
   );
   if (!result.ok) {
     const { failure } = result;
@@ -116,15 +124,17 @@ export function canShareInvite(): boolean {
   return typeof navigator.share === "function";
 }
 
-// Hands the join address, and nothing else, to the phone's share menu.
+// Hands the join address, and nothing else, to the phone's share menu. "refused"
+// is what a phone answers when too long has passed since the tap.
 export async function shareInvite(
   shareToken: string
-): Promise<"shared" | "closed" | "failed"> {
+): Promise<"shared" | "closed" | "refused" | "failed"> {
   try {
     await navigator.share({ url: buildShareUrl(shareToken) });
     return "shared";
   } catch (error) {
-    const closed = error instanceof DOMException && error.name === "AbortError";
-    return closed ? "closed" : "failed";
+    const name = error instanceof DOMException ? error.name : null;
+    if (name === "AbortError") return "closed";
+    return name === "NotAllowedError" ? "refused" : "failed";
   }
 }

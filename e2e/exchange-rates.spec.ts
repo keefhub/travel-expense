@@ -369,3 +369,42 @@ test("a member removed while on the rates screen saves nothing", async ({ page, 
   await expect.poll(() => storedJoined(page)).toStrictEqual([]);
   expect(await storedRates(trip)).toStrictEqual([]);
 });
+
+test("a member's saved rate is what the API reports and completes the balances", async ({
+  request,
+}) => {
+  const { trip, sam } = await tripWithUsdDinner(request);
+  const rates = [{ currency: "USD", rate: 150, setByName: "Sam" }];
+
+  expect(
+    await putRate(request, trip, asMember(sam), {
+      currency: "USD",
+      rate: 150,
+      tripCurrency: "JPY",
+    })
+  ).toMatchObject({
+    status: 200,
+    body: {
+      exchangeRate: { tripId: trip.id, currency: "USD", rate: 150 },
+      tripCurrency: "JPY",
+      rates,
+    },
+  });
+  expect(await send(request, "GET", trip, asCreator(trip), undefined, RATES)).toStrictEqual({
+    status: 200,
+    body: { tripCurrency: "JPY", rates },
+  });
+  expect(
+    await send(request, "GET", trip, asCreator(trip), undefined, "/balances")
+  ).toMatchObject({
+    status: 200,
+    body: {
+      tripCurrency: "JPY",
+      balances: {
+        isComplete: true,
+        missingCurrencies: [],
+        lines: [{ fromName: "Sam", toName: "Mei", amount: 2250 }],
+      },
+    },
+  });
+});

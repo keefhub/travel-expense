@@ -20,6 +20,7 @@ import {
   type ParticipantAuth,
   type TripResult,
 } from "@/lib/tripApi";
+import { leavesTrip } from "@/lib/tripErrors";
 import type {
   JoinedTrip,
   SharedTripDetails,
@@ -41,7 +42,24 @@ export type TripViewer =
       joined: JoinedTrip;
     };
 
-export function resolveViewer(token: string): TripViewer | null {
+// The links replaced on this device since the page was loaded, so that a screen
+// still at an old address keeps working.
+const replacedLinks = new Map<string, string>();
+
+export function noteReplacedLink(oldToken: string, newToken: string): void {
+  replacedLinks.set(oldToken, newToken);
+}
+
+export function currentToken(shareToken: string): string {
+  let token = shareToken;
+  for (let next = replacedLinks.get(token); next; next = replacedLinks.get(token)) {
+    token = next;
+  }
+  return token;
+}
+
+export function resolveViewer(shareToken: string): TripViewer | null {
+  const token = currentToken(shareToken);
   const access = findCreatorAccess(token);
   if (access !== null) {
     return {
@@ -113,6 +131,22 @@ export async function loadTrip(
     updateJoinedEntry(viewer.tripId, viewer.auth.token, { trip });
   }
   return result;
+}
+
+// Whether this device is still on the trip behind a link it holds. Only a
+// confirmed refusal says it is not, and then the access is forgotten.
+export async function isStillOn(shareToken: string): Promise<boolean> {
+  const viewer = resolveViewer(shareToken);
+  if (viewer === null) return false;
+  const result = await loadTrip(viewer);
+  if (result.ok || leavesTrip(result.failure) === null) return true;
+  // A creator who left is refused as `creator-left`, so `not-a-member` for one
+  // is a server fault.
+  if (viewer.role === "creator" && result.failure.kind === "not-a-member") {
+    return true;
+  }
+  forgetAfterExit(viewer);
+  return false;
 }
 
 // The one place that changes a joined entry's name. Nothing is written unless

@@ -88,11 +88,17 @@ function useTokenState<T>(token: string) {
 }
 
 // Runs `read` at first, when it changes and on reload. `isNewest` turns false
-// once a later read, or `overtake`, has made this one's answer stale. `read` must
-// be stable.
+// once a later read, or `overtake`, has made this one's answer stale, or the
+// screen is gone. `overtake` and `watch` answer the same question for the
+// caller's own read; `watch` leaves earlier reads standing. `read` must be
+// stable.
 export function useNewestRead(
   read: (isNewest: () => boolean) => Promise<void>
-): { reload(): void; overtake(): void } {
+): {
+  reload(): void;
+  overtake(): () => boolean;
+  watch(): () => boolean;
+} {
   // Bumped to read again.
   const [attempt, setAttempt] = useState(0);
   // Counts reads and write answers: only the newest read may change anything.
@@ -107,11 +113,16 @@ export function useNewestRead(
   }, [read, attempt]);
 
   const reload = useCallback(() => setAttempt((count) => count + 1), []);
+  const watch = useCallback(() => {
+    const current = latestRef.current;
+    return () => current === latestRef.current;
+  }, []);
   const overtake = useCallback(() => {
     latestRef.current += 1;
-  }, []);
+    return watch();
+  }, [watch]);
 
-  return { reload, overtake };
+  return { reload, overtake, watch };
 }
 
 // True from a refused write until a read answers. The ref is for replies held by
@@ -148,10 +159,44 @@ function useReportFailure(
   );
 }
 
+// Reads a ready screen again each time the person comes back to it, since
+// someone else may have changed what they are allowed to do. A read that fails
+// leaves the screen as it is.
+function useRereadOnReturn<T>(
+  state: SharedTripState<T>,
+  load: (viewer: TripViewer) => Promise<TripResult<T>>,
+  screen: {
+    enabled: boolean;
+    watch: () => () => boolean;
+    show: (state: SharedTripState<never>) => void;
+    replaceData: (next: T) => void;
+  }
+): void {
+  const { enabled, watch, show, replaceData } = screen;
+  const viewer = state.status === "ready" ? state.viewer : null;
+
+  useEffect(() => {
+    if (!enabled || viewer === null) return;
+    async function reread(known: TripViewer) {
+      if (document.visibilityState !== "visible") return;
+      const isNewest = watch();
+      const result = await load(known);
+      if (!isNewest()) return;
+      if (result.ok) replaceData(result.data);
+      else actOnRefusal(known, result.failure, show);
+    }
+    const onReturn = () => void reread(viewer);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => document.removeEventListener("visibilitychange", onReturn);
+  }, [enabled, viewer, load, watch, show, replaceData]);
+}
+
 // The state of one screen of a shared trip. `load` must be stable.
 export function useSharedTrip<T>(
   token: string,
-  load: (viewer: TripViewer) => Promise<TripResult<T>>
+  load: (viewer: TripViewer) => Promise<TripResult<T>>,
+  // For a screen with controls only the owner has.
+  { rereadOnReturn = false }: { rereadOnReturn?: boolean } = {}
 ): {
   state: SharedTripState<T>;
   reload(): void;
@@ -192,7 +237,13 @@ export function useSharedTrip<T>(
     },
     [token, load, router, show, markStale]
   );
-  const { reload, overtake } = useNewestRead(read);
+  const { reload, overtake, watch } = useNewestRead(read);
+  useRereadOnReturn(state, load, {
+    enabled: rereadOnReturn,
+    watch,
+    show,
+    replaceData,
+  });
 
   // Nothing is written from what is on screen: the reload's answer replaces it.
   const reloadStale = useCallback(() => {

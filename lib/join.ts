@@ -36,7 +36,8 @@ export async function resolveTripByToken(
 
 export async function joinTrip(
   token: string,
-  name: string
+  name: string,
+  retryKey: string
 ): Promise<
   TripResult<{
     joined: JoinedTrip;
@@ -48,7 +49,12 @@ export async function joinTrip(
     participantId: string;
     participantToken: string;
     trip: SharedTripDetails;
-  }>(`/api/join/${token}`, { method: "POST", body: { name } });
+  }>(`/api/join/${token}`, {
+    method: "POST",
+    body: { name, retryKey },
+    // Time limited: the same key sent again makes no second member.
+    timeoutMs: REPLY_TIMEOUT_MS,
+  });
   if (!result.ok) return result;
 
   const { data } = result;

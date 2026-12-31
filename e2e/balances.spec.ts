@@ -2,6 +2,7 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import {
   SG,
+  asCreator,
   balancesScreen,
   createTrip,
   createdEntry,
@@ -113,4 +114,24 @@ test("someone with a share of nothing owes nothing after conversion", async ({ p
   await openBalances(page, trip);
 
   await expectBalances(page, ["Ana owes Trip creator SGD 1.01", "Ben owes Trip creator SGD 1.00"]);
+});
+
+test("balances with a rate missing show no lines at all", async ({ page, request }) => {
+  const { trip, ana, ben } = await group(request);
+  // A debt in the trip currency, which needs no rate, and one that does.
+  await spend(request, trip, "SGD", null, [part(ana, 10)]);
+  await spend(request, trip, "USD", null, [part(ben, 5)]);
+  const response = await request.get(`/api/trips/${trip.id}/balances`, {
+    headers: asCreator(trip),
+  });
+  expect(await response.json()).toMatchObject({
+    balances: { isComplete: false, missingCurrencies: ["USD"], lines: [] },
+  });
+
+  await openBalances(page, trip);
+
+  await expect(balancesScreen(page).getByText("Missing a rate for USD.")).toBeVisible();
+  await expect(balancesScreen(page).getByRole("listitem")).toHaveCount(0);
+  await expect(balancesScreen(page).getByRole("button", { name: "Settle" })).toHaveCount(0);
+  await expect(page.getByText("Everyone is settled up.")).toHaveCount(0);
 });

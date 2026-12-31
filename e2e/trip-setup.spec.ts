@@ -171,7 +171,13 @@ test("a trip set up without a budget has none", async ({ page, request }) => {
     headers: { "x-creator-token": entry.creatorToken },
   });
   expect(server.status()).toBe(200);
-  expect(await server.json()).not.toHaveProperty("budget");
+  expect(await server.json()).toStrictEqual({
+    id: entry.tripId,
+    destinationCountry: "Japan",
+    currency: "JPY",
+    startDate: "2026-10-01",
+    endDate: "2026-10-10",
+  });
 });
 
 test("a one-day trip, the largest budget and dates far from today are accepted", async ({
@@ -474,5 +480,10 @@ test("a second trip with the same destination and dates is its own trip", async 
   await expect(page).not.toHaveURL(`/trips/${first.shareToken}`);
   await expect(tripHeading(page)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   expect(await createdTripsOf(page)).toHaveLength(2);
+  await page.getByRole("button", { name: "Switch trip" }).click();
+  const rows = page.getByRole("dialog").getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "Japan — Created" })).toHaveCount(2);
 });

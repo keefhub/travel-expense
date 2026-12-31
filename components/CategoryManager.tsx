@@ -348,7 +348,7 @@ export default function CategoryManager({
       <CategoryList categories={categories} editing={editing} />
       {customCategoryCount === 0 && (
         <p className="empty-state">
-          No custom categories yet. Add one from the record-expense page.
+          No custom categories yet.
         </p>
       )}
       <AddCategory

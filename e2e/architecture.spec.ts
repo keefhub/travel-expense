@@ -384,10 +384,14 @@ test("the storage keys of data already on people's devices do not change", () =>
 });
 
 test("migrations only add, so the code already live keeps working", () => {
-  // An early migration fills its own new columns with UPDATE; the rule holds from here on.
-  const since = "20261229000000";
+  // One early migration filled its own new columns. It is merged, so it stays as it is.
+  const backfill = "20260918160954_add_participant_id_snapshots";
+  const allowed = [
+    `${backfill}: UPDATE "Expense" SET "payerParticipantIdSnapshot" = "payerParticipantId" WHERE "payerParticipantId" IS NOT NULL`,
+    `${backfill}: UPDATE "ExpenseShare" SET "participantIdSnapshot" = "participantId" WHERE "participantId" IS NOT NULL`,
+  ];
   const folders = readdirSync(path.join(ROOT, MIGRATIONS), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name >= since)
+    .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
   expect(folders.length).toBeGreaterThan(0);
 
@@ -405,7 +409,7 @@ test("migrations only add, so the code already live keeps working", () => {
       )
       .map((statement) => `${folder}: ${statement}`)
   );
-  expect(offenders).toEqual([]);
+  expect(offenders).toEqual(allowed);
 });
 
 test("the app has only the approved dependencies, and Next.js and its lint rules share one exact version", () => {
@@ -424,6 +428,7 @@ test("the app has only the approved dependencies, and Next.js and its lint rules
     "uqr",
   ]);
   for (const name of ["next", "uqr"]) expect(dependencies[name], name).toMatch(/^\d+\.\d+\.\d+$/);
+  expect(dependencies.next).toBe("16.5.3");
   expect(devDependencies["eslint-config-next"]).toBe(dependencies.next);
 });
 

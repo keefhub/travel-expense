@@ -12,6 +12,7 @@ import {
   joinedEntry,
   linkOf,
   seedDevice,
+  storedJson,
 } from "./support/sharedTrips";
 
 // O: the old solo trip and everything stored with it.
@@ -675,4 +676,36 @@ test("the old app's data is offered on / and Settings and left unchanged", async
   await page.getByRole("dialog").getByRole("link", { name: "South Korea — Joined" }).click();
   await expect(page.getByText("Joined as Sam.")).toBeVisible();
   expect(await strings()).toEqual(seeded);
+});
+
+test("erasing the old trip keeps what was typed in the setup form", async ({ page }) => {
+  await seedDevice(page, O);
+  await page.goto("/");
+  await expectHomeWithCard(page);
+  await page.getByLabel("Your name").fill("Amira");
+  await page.getByLabel("Destination country").selectOption("Japan");
+
+  // The form warns before a reload, not before this.
+  await openDialog(page);
+  await confirmErase(page);
+  await expectCardGone(page);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(["Set up your trip"]);
+  await expect(page.getByLabel("Your name")).toHaveValue("Amira");
+  await expect(page.getByLabel("Destination country")).toHaveValue("Japan");
+});
+
+test("erasing the old trip keeps the trips created on this device", async ({ page, request }) => {
+  const trip = await createTrip(request, THAILAND);
+  const createdTrips = [createdEntry(trip, THAILAND)];
+  await page.route("**/api/**", (route) => route.abort());
+  await seedDevice(page, { ...O, createdTrips });
+  await page.goto("/settings");
+
+  await openDialog(page);
+  await confirmErase(page);
+  await expectCardGone(page);
+
+  expect(await soloStrings(page)).toEqual(ABSENT);
+  expect(await storedJson(page, "createdTrips")).toEqual(createdTrips);
 });

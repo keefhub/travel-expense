@@ -321,19 +321,13 @@ function useRemoval({
   onFailed: (message: string) => void;
 }) {
   const router = useRouter();
-  // Ids with a removal in flight: a second tap must not send another DELETE,
-  // which would answer "not-a-member" to someone who has just left.
-  const pendingRef = useRef(new Set<string>());
 
   return async function remove(removedId: string, close: () => void) {
-    if (pendingRef.current.has(removedId)) return;
-    pendingRef.current.add(removedId);
     const result = await removeParticipant(
       viewer.tripId,
       removedId,
       viewer.auth
     );
-    pendingRef.current.delete(removedId);
     close();
 
     if (!result.ok) {
@@ -351,6 +345,7 @@ function useRemoval({
   };
 }
 
+// Stays until the reply, so nothing else is started meanwhile.
 function RemovalDialog({
   action,
   person,
@@ -359,9 +354,11 @@ function RemovalDialog({
 }: {
   action: "remove" | "leave";
   person: AttributionOption;
-  onConfirm: () => void;
+  onConfirm: () => Promise<void>;
   onCancel: () => void;
 }) {
+  const { pending, run } = useSubmitOnce();
+
   return (
     <ConfirmDialog
       title={
@@ -371,9 +368,14 @@ function RemovalDialog({
       }
       confirmLabel={ACTION_LABELS[action]}
       tone="danger"
-      pending={false}
+      pending={pending}
       error={null}
-      onConfirm={onConfirm}
+      onConfirm={() =>
+        run(async (): Promise<"done"> => {
+          await onConfirm();
+          return "done";
+        })
+      }
       onCancel={onCancel}
     />
   );
@@ -393,14 +395,6 @@ function useRowActions({
   const [actionError, setActionError] = useState<string | null>(null);
   const list = useListChanges(viewer, setData);
   const close = () => setTarget(null);
-  // A removal's reply can arrive late, over a window opened since: only the
-  // removal's own window closes.
-  const closeRemoval = (id: string) =>
-    setTarget((current) =>
-      current?.action !== "make-owner" && current?.person.id === id
-        ? null
-        : current
-    );
 
   // The caller closes its own window.
   function showOutdated(message: string) {
@@ -431,7 +425,7 @@ function useRowActions({
       setActionError(null);
       list.showReply(reply);
     },
-    remove: (id: string) => void remove(id, () => closeRemoval(id)),
+    remove: (id: string) => remove(id, close),
   };
 }
 
@@ -532,7 +526,7 @@ export default function ManageParticipants({
   token: string;
 }): JSX.Element | null {
   const { state, reload, reloadStale, isStale, setData, reportFailure } =
-    useSharedTrip(token, loadParticipants);
+    useSharedTrip(token, loadParticipants, { rereadOnReturn: true });
 
   if (state.status !== "ready") {
     return (

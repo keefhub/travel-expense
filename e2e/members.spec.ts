@@ -1105,3 +1105,52 @@ test("a removal that is cancelled sends nothing, and one that is lost says so", 
   );
   await expect(rowOf(page, "Alex")).toBeVisible();
 });
+
+test("a removal keeps its window while it is sent, and an unanswered one ends", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  const trip = await createTrip(request);
+  await join(request, trip, "Alex");
+  await creatorDevice(page, trip);
+  await page.route(`**/api/trips/${trip.id}/participants/*`, () => {});
+  await openParticipants(page, trip);
+
+  await askToRemove(page, rowOf(page, "Alex"));
+  await dialogButton(page, "Remove").click();
+
+  await expect(dialogButton(page, "Cancel")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeVisible();
+
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "Could not reach the server",
+    { timeout: 20_000 }
+  );
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(rowOf(page, "Alex").getByRole("button", { name: "Remove" })).toBeEnabled();
+});
+
+test("removing someone who has already gone takes their row away", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  const alex = await join(request, trip, "Alex");
+  const cass = await join(request, trip, "Cass");
+  await creatorDevice(page, trip);
+  await openParticipants(page, trip);
+  await removeMember(request, trip, alex);
+
+  // Only the owner, or the person, is told that someone is already gone.
+  const byCass = await request.delete(
+    `/api/trips/${trip.id}/participants/${alex.participantId}`,
+    { headers: asMember(cass) }
+  );
+  expect(byCass.status()).toBe(403);
+
+  await askToRemove(page, rowOf(page, "Alex"));
+  await dialogButton(page, "Remove").click();
+
+  await expect(rowOf(page, "Alex")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});

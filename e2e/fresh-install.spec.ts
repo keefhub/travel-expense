@@ -136,6 +136,11 @@ test("a fresh copy installs, refuses a database change without an address, build
     expect(install.code, install.output).toBe(0);
   });
 
+  await test.step("typechecks with no database address", async () => {
+    const typecheck = await run(copy, "npm", ["run", "typecheck"]);
+    expect(typecheck.code, typecheck.output).toBe(0);
+  });
+
   await test.step("refuses a database change with no address or a blank one", async () => {
     for (const address of [undefined, "   "]) {
       const refused = await migrate(copy, address);

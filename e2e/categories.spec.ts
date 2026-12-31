@@ -321,7 +321,7 @@ test("an edit keeps a name that was only on the edited expense", async ({ reques
 
 const DEFAULTS = ["Food", "Transport", "Accommodation", "Shopping", "Activities", "Others"];
 
-const NONE_OF_ITS_OWN = "No custom categories yet. Add one from the record-expense page.";
+const NONE_OF_ITS_OWN = "No custom categories yet.";
 
 const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
 
@@ -394,7 +394,7 @@ test("the owner and a member open the trip's Categories screen", async ({
     await expect(categoryNames(device)).toHaveText(DEFAULTS);
     await expect(button(device, "Rename")).toHaveCount(0);
     await expect(button(device, "Delete")).toHaveCount(0);
-    await expect(device.getByText(NONE_OF_ITS_OWN)).toBeVisible();
+    await expect(device.getByText(NONE_OF_ITS_OWN, { exact: true })).toBeVisible();
   }
   await context.close();
 });

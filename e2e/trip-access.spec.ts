@@ -16,6 +16,7 @@ import {
   join,
   joinedEntry,
   linkOf,
+  newDevice,
   newLink,
   part,
   participantNames,
@@ -303,9 +304,17 @@ test("a screen that cannot load keeps the trip, and Retry loads it", async ({ pa
   const expenseId = await spend(request, trip, "JPY", null, [part(null, 1200)]);
   await seedDevice(page, { joinedTrips: [entry] });
 
-  for (const [index, [screen, title, loads]] of SCREENS.entries()) {
-    // Every other screen gets an error, the rest no answer at all.
-    const lost = index % 2 === 1;
+  // Every other screen gets an error, the rest no answer at all; balances and
+  // participants get both.
+  const cases = SCREENS.flatMap((screen, index) =>
+    ["Balances", "Participants"].includes(screen[1])
+      ? [
+          [screen, false],
+          [screen, true],
+        ] as const
+      : [[screen, index % 2 === 1] as const]
+  );
+  for (const [[screen, title, loads], lost] of cases) {
     const url = `**/api/trips/${trip.id}${loads}`;
     await page.route(url, (route) =>
       lost ? route.abort() : route.fulfill({ status: 500, json: { error: "x" } })
@@ -526,45 +535,55 @@ test("a trip is kept when the server never answers, and the wait ends", async ({
 test("a 404 or 403 without a code does not make the device forget the trip", async ({
   page,
   request,
+  browser,
 }) => {
+  test.slow();
   const { entry } = await alexTrip(request);
+  const created = await createTrip(request);
+  const linked = await createTrip(request);
+  const createdTrips = [createdEntry(created)];
+  const sharedTripLink = linkOf(linked);
   await seedDevice(page, { joinedTrips: [entry] });
+  const creator = await newDevice(browser, { createdTrips, sharedTripLink });
   let mode: "html404" | "bare403" | "pass" = "html404";
-  let bare403Served = 0;
-  await page.route("**/api/join/**", (route) => {
-    if (mode === "html404") {
-      return route.fulfill({
-        status: 404,
-        contentType: "text/html",
-        body: "<!doctype html><h1>Not found</h1>",
-      });
+  let served = 0;
+  const answer = (route: Route) => {
+    if (mode === "pass") return route.continue();
+    served += 1;
+    return mode === "html404"
+      ? route.fulfill({
+          status: 404,
+          contentType: "text/html",
+          body: "<!doctype html><h1>Not found</h1>",
+        })
+      : route.fulfill({ status: 403, json: { error: "Not authorized." } });
+  };
+  for (const device of [page, creator]) {
+    await device.route(/\/api\/(join|trips)\//, answer);
+  }
+
+  for (const reply of ["html404", "bare403"] as const) {
+    mode = reply;
+    const before = served;
+    await page.goto(`/trips/${entry.shareToken}`);
+    await expect(alertWith(page, SERVER_TEXT), reply).toHaveText(SERVER_TEXT);
+    await expect(retryButton(page)).toBeVisible();
+    expect(await storedJson(page, "joinedTrips"), reply).toEqual([entry]);
+
+    for (const trip of [created, linked]) {
+      await creator.goto(`/trips/${trip.shareToken}`);
+      await expect(alertWith(creator, SERVER_TEXT), reply).toHaveText(SERVER_TEXT);
+      expect(await storedJson(creator, "createdTrips"), reply).toEqual(createdTrips);
+      expect(await storedJson(creator, "sharedTripLink"), reply).toEqual(sharedTripLink);
     }
-    if (mode === "bare403") {
-      bare403Served += 1;
-      return route.fulfill({ status: 403, json: { error: "Not authorized." } });
-    }
-    return route.continue();
-  });
-
-  await page.goto(`/trips/${entry.shareToken}`);
-
-  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
-  expect(await storedJoined(page)).toHaveLength(1);
-
-  mode = "bare403";
-  const answered = page.waitForResponse((response) => response.status() === 403);
-  await retryButton(page).click();
-  await (await answered).finished();
-  expect(bare403Served).toBeGreaterThan(0);
-
-  await expect(alertWith(page, SERVER_TEXT)).toHaveText(SERVER_TEXT);
-  await expect(retryButton(page)).toBeVisible();
-  expect(await storedJoined(page)).toHaveLength(1);
+    expect(served, reply).toBeGreaterThan(before);
+  }
 
   mode = "pass";
   await retryButton(page).click();
 
   await expect(page.getByText("Joined as Alex.")).toBeVisible();
+  await creator.context().close();
 });
 
 test("a removed member is told, and the device forgets the trip", async ({ page, request }) => {

@@ -34,19 +34,18 @@ export default function Home() {
     return <PageSkeleton />;
   }
 
-  if (!hasOldTrip) {
-    if (homeEntry() !== null) {
-      return null;
-    }
-    return <TripSetupForm onSaved={openTrip} />;
+  if (!hasOldTrip && homeEntry() !== null) {
+    return null;
   }
 
-  const entries = deviceEntries();
+  const entries = hasOldTrip ? deviceEntries() : [];
 
+  // The form keeps its place when the old trip is erased, so what was typed in
+  // it stays.
   return (
-    <div className="page">
-      <h1 className="page-title">Home</h1>
-      <OldTripCard onGone={() => setOldTripGone(true)} />
+    <div className={hasOldTrip ? "page" : undefined}>
+      {hasOldTrip && <h1 className="page-title">Home</h1>}
+      {hasOldTrip && <OldTripCard onGone={() => setOldTripGone(true)} />}
       {entries.length > 0 ? (
         <>
           <TripEntryList entries={entries} />
@@ -55,7 +54,7 @@ export default function Home() {
           </Link>
         </>
       ) : (
-        <TripSetupForm embedded onSaved={openTrip} />
+        <TripSetupForm embedded={hasOldTrip} onSaved={openTrip} />
       )}
     </div>
   );

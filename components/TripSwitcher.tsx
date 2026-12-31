@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 // React 19's types no longer declare a global JSX namespace, so the return type
 // below is imported from "react" rather than referenced bare.
 import type { JSX } from "react";
+import { currentToken } from "@/lib/membership";
 import { deviceEntries, homeEntry } from "@/lib/deviceTrips";
 import { viewedTripToken } from "@/lib/tripSwitcher";
 import { useStoredOnce } from "@/hooks/useStoredOnce";
@@ -34,7 +35,8 @@ export default function TripSwitcher(): JSX.Element | null {
   if (entries.length < 2) return null;
 
   // The trip on screen; on any other address, the one the app opens on.
-  const token = viewedTripToken(pathname);
+  const viewed = viewedTripToken(pathname);
+  const token = viewed === null ? null : currentToken(viewed);
   const homeHref = homeEntry()?.href;
   const activeEntry =
     entries.find((e) => token !== null && e.shareToken === token) ??

@@ -8,7 +8,9 @@ import {
   deleteTrip,
   join,
   joinedEntry,
+  newLink,
   participantNames,
+  removeMember,
   seedDevice,
   storedJson,
   type CreatedSharedTrip,
@@ -171,4 +173,81 @@ test("two friends who join at the same time are two people", async ({ request })
 
   expect(alex.participantId).not.toBe(jordan.participantId);
   expect((await participantNames(request, trip)).sort()).toEqual(["Alex", "Jordan"]);
+});
+
+test("a removed member invited again gets the name form at the first try", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const sam = await join(request, trip, "Sam");
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, sam, "Sam")] });
+  await removeMember(request, trip, sam);
+
+  await openForm(page, trip);
+
+  expect(await storedJson(page, "joinedTrips")).toEqual([]);
+});
+
+test("a removed member gets the name form from a link made since", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  const sam = await join(request, trip, "Sam");
+  await seedDevice(page, { joinedTrips: [joinedEntry(trip, sam, "Sam")] });
+  await removeMember(request, trip, sam);
+  const shareToken = await newLink(request, trip);
+
+  await openForm(page, { ...trip, shareToken });
+
+  expect(await storedJson(page, "joinedTrips")).toEqual([]);
+});
+
+test("a membership that cannot be checked is kept when the link is opened", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const sam = await join(request, trip, "Sam");
+  const entry = joinedEntry(trip, sam, "Sam");
+  await seedDevice(page, { joinedTrips: [entry] });
+  await page.route("**/api/**", (route) => route.abort());
+
+  await page.goto(`/join/${trip.shareToken}`);
+
+  await expect(page).toHaveURL(`/trips/${trip.shareToken}`, { timeout: 20_000 });
+  expect(await storedJson(page, "joinedTrips")).toEqual([entry]);
+});
+
+test("a join whose reply was lost makes one person when sent again", async ({ page, request }) => {
+  const trip = await createTrip(request);
+  await openForm(page, trip);
+  let lose = true;
+  await page.route("**/api/join/*", async (route) => {
+    if (route.request().method() !== "POST" || !lose) return route.continue();
+    lose = false;
+    await route.fetch();
+    await route.abort();
+  });
+  await nameField(page).fill("Sam");
+  await button(page, "Join").click();
+  await expect(formAlert(page)).toBeVisible();
+
+  // The name put right before trying again.
+  await nameField(page).fill("Samir");
+  await button(page, "Join").click();
+
+  await expect(page.getByText("Joined as Samir.")).toBeVisible();
+  expect(await participantNames(request, trip)).toEqual(["Samir"]);
+});
+
+test("a join that is never answered ends, and can be sent again", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const trip = await createTrip(request);
+  await openForm(page, trip);
+  await page.route("**/api/join/*", () => {});
+  await nameField(page).fill("Sam");
+
+  await button(page, "Join").click();
+
+  await expect(formAlert(page)).toBeVisible({ timeout: 20_000 });
+  await expect(button(page, "Join")).toBeEnabled();
 });

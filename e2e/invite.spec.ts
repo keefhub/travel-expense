@@ -7,6 +7,7 @@ import {
   button,
   createTrip,
   createdEntry,
+  fillRecordForm,
   join,
   joinedEntry,
   removeMember,
@@ -19,6 +20,10 @@ import {
 const NOT_LOADED = "The invite link could not be loaded.";
 
 const NO_SHARE_MENU = "Could not open the share menu. Copy the link instead.";
+
+const TAP_AGAIN = 'The link is ready. Tap "Share invite" again.';
+
+const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
 
 type ShareData = { url?: string; title?: string; text?: string };
 
@@ -301,6 +306,10 @@ test("a share menu that does not open says to copy the link", async ({
   await stubShareMenu(page, "NotAllowedError");
   await openBen(page, t, url);
 
+  // The first refusal may be the wait for the check, so it asks for one more tap.
+  await button(page, "Share invite").click();
+  await expect(mainAlerts(page).filter({ hasText: TAP_AGAIN })).toHaveText(TAP_AGAIN);
+
   await button(page, "Share invite").click();
 
   await expect(mainAlerts(page).filter({ hasText: NO_SHARE_MENU })).toHaveText(NO_SHARE_MENU);
@@ -550,4 +559,167 @@ test("an older reply arriving after a copy never brings back a stale link", asyn
   expect(await clipboardText(page)).toBe(url);
   await expect(linkText(page, url)).toBeVisible();
   await expect(page.getByText(/stale-token/)).toHaveCount(0);
+});
+
+test("the share menu still opens when checking the invite took long", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.setTimeout(60_000);
+  const t = await createT(request);
+  const url = joinUrl(baseURL, t.trip.shareToken);
+  // As a browser does: the menu opens only shortly after a tap. Timed here, as
+  // Playwright's own look-ups count as taps to `navigator.userActivation`.
+  await page.addInitScript(() => {
+    const probe = window as Probe;
+    probe.e2eShares = [];
+    let tappedAt = -Infinity;
+    document.addEventListener("click", () => (tappedAt = performance.now()), true);
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: (data: ShareData) => {
+        if (performance.now() - tappedAt > 5_000) {
+          return Promise.reject(new DOMException("e2e", "NotAllowedError"));
+        }
+        probe.e2eShares?.push({ ...data });
+        return Promise.resolve();
+      },
+    });
+  });
+  await openBen(page, t, url);
+  const held = await holdInvite(page, t.trip);
+  await button(page, "Share invite").click();
+  await expect.poll(() => held.sent.length).toBe(1);
+  await page.waitForTimeout(5_500);
+  held.release();
+  await expect(mainAlerts(page).filter({ hasText: TAP_AGAIN })).toHaveText(TAP_AGAIN);
+  expect(await shares(page)).toEqual([]);
+
+  await button(page, "Share invite").click();
+
+  await expect.poll(() => shares(page)).toStrictEqual([{ url }]);
+  await expect(mainAlerts(page)).toHaveCount(0);
+});
+
+test("the share menu does not open after the person has left the page", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const t = await createT(request);
+  await stubShareMenu(page);
+  await openBen(page, t, joinUrl(baseURL, t.trip.shareToken));
+  const held = await holdInvite(page, t.trip);
+  await button(page, "Share invite").click();
+  await expect.poll(() => held.sent.length).toBe(1);
+  await page.getByRole("link", { name: "View participants", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Participants" })).toBeVisible();
+
+  const answered = page.waitForResponse(`**/api/trips/${t.trip.id}/invite`);
+  held.release();
+  await (await answered).finished();
+  await page.waitForTimeout(500);
+
+  expect(await shares(page)).toEqual([]);
+});
+
+/** The owner's trip page with the invite shown. */
+async function openOwner(page: Page, trip: CreatedSharedTrip, url: string): Promise<void> {
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(linkText(page, url)).toBeVisible({ timeout: 30_000 });
+}
+
+test("replacing the link without a connection says so and keeps the invite", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const trip = await createTrip(request);
+  const url = joinUrl(baseURL, trip.shareToken);
+  await openOwner(page, trip, url);
+  await page.route("**/api/**", (route) => route.abort());
+
+  const reread = page.waitForEvent("requestfailed", (sent) => sent.url().endsWith("/invite"));
+  await button(page, "Generate new link").click();
+  await reread;
+  await page.waitForTimeout(500);
+
+  await expect(mainAlerts(page)).toHaveText([UNREACHABLE]);
+  await expect(linkText(page, url)).toBeVisible();
+  await expect(button(page, "Generate new link")).toBeEnabled();
+});
+
+test("a new link that is never answered gives the buttons back", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.setTimeout(60_000);
+  const trip = await createTrip(request);
+  await openOwner(page, trip, joinUrl(baseURL, trip.shareToken));
+  await page.route(`**/api/trips/${trip.id}/regenerate`, () => {});
+
+  await button(page, "Generate new link").click();
+  await expect(button(page, "Copy link")).toBeDisabled();
+
+  await expect(mainAlerts(page)).toHaveText([UNREACHABLE], { timeout: 20_000 });
+  await expect(button(page, "Copy link")).toBeEnabled();
+});
+
+test("a late new link leaves the screen the owner moved on to, and what they typed", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const trip = await createTrip(request);
+  await openOwner(page, trip, joinUrl(baseURL, trip.shareToken));
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/api/trips/${trip.id}/regenerate`, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await button(page, "Generate new link").click();
+  await page.getByRole("link", { name: "Add expense", exact: true }).click();
+  await fillRecordForm(page, "1200");
+
+  const answered = page.waitForResponse(`**/api/trips/${trip.id}/regenerate`);
+  release();
+  await (await answered).finished();
+  await page.waitForTimeout(1_000);
+
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("1200");
+  expect(new URL(page.url()).pathname).toBe(`/trips/${trip.shareToken}/expenses/new`);
+  // The screens still at the old address keep working.
+  await button(page, "Save expense").click();
+  await expect(page.getByRole("heading", { name: "Expense details" })).toBeVisible({
+    timeout: 30_000,
+  });
+});
+
+test("loading, sharing and copying the invite ask nothing of another site", async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  const t = await createT(request);
+  const url = joinUrl(baseURL, t.trip.shareToken);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await stubShareMenu(page);
+  const origins: string[] = [];
+  page.on("request", (sent) => origins.push(new URL(sent.url()).origin));
+
+  await openBen(page, t, url);
+  await button(page, "Share invite").click();
+  await expect.poll(() => shares(page)).toHaveLength(1);
+  await button(page, "Copy link").click();
+  await expect(page.getByText("Link copied.", { exact: true })).toBeVisible();
+
+  expect(origins.length).toBeGreaterThan(0);
+  expect(origins.filter((origin) => origin !== new URL(url).origin)).toEqual([]);
 });

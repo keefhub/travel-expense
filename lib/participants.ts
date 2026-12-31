@@ -69,7 +69,8 @@ export async function removeParticipant(
 ): Promise<TripResult<null>> {
   const result = await tripRequest<unknown>(
     `/api/trips/${tripId}/participants/${participantId}`,
-    { method: "DELETE", auth }
+    // Time limited: removing someone already gone succeeds.
+    { method: "DELETE", auth, timeoutMs: REPLY_TIMEOUT_MS }
   );
   if (!result.ok) return result;
   return { ok: true, data: null };

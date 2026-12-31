@@ -48,7 +48,9 @@ async function loadPage(viewer: TripViewer): Promise<TripResult<PageData>> {
 
 export default function SharedTripView({ token }: { token: string }) {
   const router = useRouter();
-  const { state, reload, reportFailure } = useSharedTrip(token, loadPage);
+  const { state, reload, reportFailure } = useSharedTrip(token, loadPage, {
+    rereadOnReturn: true,
+  });
   // Refused as not the owner: the page is read again, to drop the owner's
   // controls. Stable, or the invite would be read in a loop.
   const reportInviteFailure = useCallback(

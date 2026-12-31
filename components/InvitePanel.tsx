@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ShareLinkPanel from "@/components/ShareLinkPanel";
 import { useNewestRead } from "@/hooks/useSharedTrip";
 import {
@@ -21,6 +21,9 @@ type InviteState =
 
 const SHARE_MENU_FAILED_MESSAGE =
   "Could not open the share menu. Copy the link instead.";
+const TAP_AGAIN_MESSAGE = 'The link is ready. Tap "Share invite" again.';
+// How long a checked link may be shared without another check.
+const CHECKED_FOR_MS = 60_000;
 
 // The invite as last read, and the ways to read it again.
 function useCheckedInvite(
@@ -50,13 +53,68 @@ function useCheckedInvite(
   );
   const { reload, overtake } = useNewestRead(read);
 
-  // Reads again before a use. An older read still waiting is ignored.
+  // Reads again before a use. An older read still waiting is ignored, and so is
+  // this one after a later read or once the panel is gone.
   async function check(): Promise<string | null> {
-    overtake();
-    return settle(await fetchInvite(viewer));
+    const isNewest = overtake();
+    const result = await fetchInvite(viewer);
+    return isNewest() ? settle(result) : null;
   }
 
-  return { invite, setInvite, check, reload, overtake };
+  // Reads again behind the panel: a failure leaves the link shown as it is.
+  async function recheck() {
+    const isNewest = overtake();
+    const result = await fetchInvite(viewer);
+    if (!isNewest()) return;
+    if (result.ok) settle(result);
+    else reportFailure?.(result.failure);
+  }
+
+  return { invite, setInvite, check, recheck, overtake, reload };
+}
+
+// The share menu, opened inside the tap when the link was checked just before: a
+// phone refuses to open it after a slow check.
+function useShareMenu(check: () => Promise<string | null>) {
+  const checkedRef = useRef<{ shareToken: string; at: number } | null>(null);
+
+  async function share(): Promise<string | null> {
+    const checked = checkedRef.current;
+    checkedRef.current = null;
+    if (checked !== null && Date.now() - checked.at < CHECKED_FOR_MS) {
+      const outcome = await shareInvite(checked.shareToken);
+      return outcome === "refused" || outcome === "failed"
+        ? SHARE_MENU_FAILED_MESSAGE
+        : null;
+    }
+    const shareToken = await check();
+    if (shareToken === null) return null;
+    const outcome = await shareInvite(shareToken);
+    if (outcome === "refused") {
+      checkedRef.current = { shareToken, at: Date.now() };
+      return TAP_AGAIN_MESSAGE;
+    }
+    return outcome === "failed" ? SHARE_MENU_FAILED_MESSAGE : null;
+  }
+
+  // Any other action may change the link.
+  const forget = useCallback(() => {
+    checkedRef.current = null;
+  }, []);
+
+  return { share, forget };
+}
+
+// Whether the panel is still on screen.
+function useIsShown() {
+  const shownRef = useRef(false);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
+  return shownRef;
 }
 
 // The invite, and what a person can do about it.
@@ -65,34 +123,32 @@ function useInvite(
   onReplaced: (shareToken: string) => void,
   reportFailure?: (failure: TripFailure) => boolean
 ) {
-  const { invite, setInvite, check, reload, overtake } = useCheckedInvite(
-    viewer,
-    reportFailure
-  );
-
-  async function share(): Promise<string | null> {
-    const shareToken = await check();
-    if (shareToken === null) return null;
-    const outcome = await shareInvite(shareToken);
-    return outcome === "failed" ? SHARE_MENU_FAILED_MESSAGE : null;
-  }
+  const { invite, setInvite, check, recheck, overtake, reload } =
+    useCheckedInvite(viewer, reportFailure);
+  const { share, forget } = useShareMenu(check);
+  const shownRef = useIsShown();
 
   // A failed check takes the whole panel away, so there is nothing to say.
   async function showCode(): Promise<null> {
+    forget();
     await check();
     return null;
   }
 
   async function replace(): Promise<string | null> {
+    forget();
     const result = await replaceInvite(viewer);
     if (result.ok) {
       overtake();
       setInvite({ status: "ready", shareToken: result.shareToken });
-      onReplaced(result.shareToken);
+      // A late reply must not move someone who has gone to another screen.
+      if (shownRef.current) onReplaced(result.shareToken);
       return null;
     }
-    if (result.failure !== null && reportFailure?.(result.failure)) return null;
-    reload();
+    const { failure } = result;
+    if (failure !== null && reportFailure?.(failure)) return null;
+    // The link may have been replaced all the same.
+    void recheck();
     return result.error;
   }
 
@@ -101,7 +157,12 @@ function useInvite(
     reload();
   }
 
-  return { invite, check, share, showCode, replace, retry };
+  function copy() {
+    forget();
+    return copyInviteLink(check());
+  }
+
+  return { invite, copy, share, showCode, replace, retry };
 }
 
 // The current invite link of a shared trip, checked again before each use. Only
@@ -117,7 +178,7 @@ export default function InvitePanel({
   onReplaced: (shareToken: string) => void;
   reportFailure?: (failure: TripFailure) => boolean;
 }) {
-  const { invite, check, share, showCode, replace, retry } = useInvite(
+  const { invite, copy, share, showCode, replace, retry } = useInvite(
     viewer,
     onReplaced,
     reportFailure
@@ -127,7 +188,7 @@ export default function InvitePanel({
     return (
       <ShareLinkPanel
         url={buildShareUrl(invite.shareToken)}
-        onCopy={() => copyInviteLink(check())}
+        onCopy={copy}
         onShare={canShareInvite() ? share : undefined}
         onShowCode={showCode}
         onReplace={isOwner ? replace : undefined}

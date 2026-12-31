@@ -458,7 +458,8 @@ test("the server shuts out a former owner who leaves, and their records keep the
   expect(after.balances).toEqual(before.balances);
 
   const again = await call(request, trip, "DELETE", creatorPath, asMember(ben));
-  expect(again).toEqual({ status: 404, body: { error: "Participant not found." } });
+  // Removing someone already gone succeeds, so a lost reply can be sent again.
+  expect(again).toEqual({ status: 200, body: { ok: true } });
 });
 
 test("the removed founder's device is told so and forgets only that trip", async ({
@@ -893,4 +894,52 @@ test("a former owner's open trip page drops the owner controls after a refusal",
   await expect(button(page, "Generate new link")).toHaveCount(0);
   await expect(button(page, "Delete trip")).toHaveCount(0);
   await expect(button(page, "Copy link")).toBeVisible();
+});
+
+test("a former owner's open page drops the owner controls when they come back to it", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const ben = await join(request, trip, "Ben");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  const comeBack = () =>
+    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const deleteButton = page.getByRole("button", { name: "Delete trip" });
+  const newLinkButton = page.getByRole("button", { name: "Generate new link" });
+  await page.goto(`/trips/${trip.shareToken}`);
+  await expect(deleteButton).toBeVisible({ timeout: 30_000 });
+  await expect(newLinkButton).toBeVisible();
+
+  // Coming back without a connection leaves the page as it was.
+  await page.route("**/api/**", (route) => route.abort());
+  const failed = page.waitForEvent("requestfailed");
+  await comeBack();
+  await failed;
+  await page.waitForTimeout(500);
+  await expect(deleteButton).toBeVisible();
+  await page.unroute("**/api/**");
+
+  await handOver(request, trip, ben);
+  await comeBack();
+
+  await expect(deleteButton).toHaveCount(0);
+  await expect(newLinkButton).toHaveCount(0);
+});
+
+test("a former owner's open participants screen drops its owner actions", async ({
+  page,
+  request,
+}) => {
+  const trip = await createTrip(request);
+  const ben = await join(request, trip, "Ben");
+  await seedDevice(page, { createdTrips: [createdEntry(trip)] });
+  await page.goto(`/trips/${trip.shareToken}/participants`);
+  const actions = page.getByRole("button", { name: /^(Make owner|Remove)$/ });
+  await expect(actions).toHaveCount(2, { timeout: 30_000 });
+
+  await handOver(request, trip, ben);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+  await expect(actions).toHaveCount(0);
 });

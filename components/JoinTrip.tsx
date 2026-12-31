@@ -13,8 +13,9 @@ import type {
   SharedTripSummary,
 } from "@/lib/types";
 import { heldTrip } from "@/lib/deviceTrips";
+import { createRetryKeys } from "@/lib/paymentRetry";
 import { validateJoinName, resolveTripByToken, joinTrip } from "@/lib/join";
-import { resolveViewer } from "@/lib/membership";
+import { isStillOn } from "@/lib/membership";
 import { useNewestRead, type SharedTripState } from "@/hooks/useSharedTrip";
 import { useSubmitOnce } from "@/hooks/useSubmitOnce";
 import { TRIP_ERRORS } from "@/lib/tripErrors";
@@ -39,11 +40,14 @@ export default function JoinTrip({ token }: { token: string }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const { pending, run } = useSubmitOnce();
+  const [retryKeys] = useState(createRetryKeys);
   const resolveLink = useCallback(
     async (isNewest: () => boolean) => {
-      // A device that already holds this trip is sent to it, never joined again.
-      const viewer = resolveViewer(token);
-      if (viewer !== null) {
+      // A device that already holds this trip is sent to it, never joined again,
+      // unless the server says it is no longer on it.
+      const holds = await isStillOn(token);
+      if (!isNewest()) return;
+      if (holds) {
         router.replace(`/trips/${token}`);
         return;
       }
@@ -65,8 +69,12 @@ export default function JoinTrip({ token }: { token: string }) {
       const trip = result.data;
       const held = heldTrip(trip.id);
       if (held !== null) {
-        router.replace(`/trips/${held.shareToken}`);
-        return;
+        const stillHeld = await isStillOn(held.shareToken);
+        if (!isNewest()) return;
+        if (stillHeld) {
+          router.replace(`/trips/${held.shareToken}`);
+          return;
+        }
       }
 
       setView({ status: "ready", trip });
@@ -87,7 +95,9 @@ export default function JoinTrip({ token }: { token: string }) {
       }
 
       setNameError(null);
-      const result = await joinTrip(token, name);
+      // One key for this screen: a join sent again, whatever the name by then,
+      // is the same person.
+      const result = await joinTrip(token, name, retryKeys.keyFor(token));
       if (!result.ok) {
         setSubmitError(result.failure.message);
         return "again";

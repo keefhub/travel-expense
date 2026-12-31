@@ -47,6 +47,19 @@ async function findTarget(
   return !row || row.tripId !== trip.id || row.isCreator ? null : row;
 }
 
+// Whether this person was on the trip and has left it.
+async function hasGone(
+  tx: Prisma.TransactionClient,
+  trip: Trip,
+  participantId: string
+): Promise<boolean> {
+  if (participantId === TRIP_CREATOR_ID) return trip.founderLeft;
+  const former = await tx.formerMember.findFirst({
+    where: { participantId, tripId: trip.id },
+  });
+  return former !== null;
+}
+
 // The creator's record stays, so what they are on can still name them.
 async function removeCreator(tx: Prisma.TransactionClient, tripId: string) {
   await tx.trip.update({
@@ -127,15 +140,19 @@ export async function DELETE(
       if (!access.ok) return access.response;
 
       const target = await findTarget(tx, access.trip, participantId);
-      if (target === null) {
+      const gone =
+        target === null && (await hasGone(tx, access.trip, participantId));
+      if (target === null && !gone) {
         return Response.json({ error: "Participant not found." }, { status: 404 });
       }
 
       // Only the person themselves or the owner may remove them.
       const actor = actorOf(access.member);
-      if (actor !== target.id && !isOwner(actor, access.trip)) {
+      if (actor !== participantId && !isOwner(actor, access.trip)) {
         return refuse("owner-only");
       }
+      // A request sent again, or someone removed since the list was read.
+      if (target === null) return Response.json({ ok: true }, { status: 200 });
       if (isOwner(target.id, access.trip)) return refuse("owner-stays");
 
       if ("name" in target) {

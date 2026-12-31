@@ -34,8 +34,10 @@ model Participant {
   name             String
   participantToken String   @unique
   isCreator        Boolean  @default(false) // the creator's record: it only holds a name
+  joinKey          String?  // the retry key of the join that made them
   createdAt        DateTime @default(now())
   @@index([tripId])
+  @@unique([tripId, joinKey])
   expensesPaid     Expense[]      @relation("ExpensePayer")
   expenseShares    ExpenseShare[] @relation("ExpenseShareParticipant")
   expensePayments  ExpensePayer[] @relation("ExpensePayerRow")
