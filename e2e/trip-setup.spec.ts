@@ -97,6 +97,8 @@ test("the server refuses a new trip with an unsupported country, dates or budget
     { budget: 0 },
     { budget: -5 },
     { budget: 0.4 },
+    { budget: 0.99 },
+    { destinationCountry: "Singapore", budget: 0.009 },
     { budget: 1000000000001 },
     { budget: 1e308 },
     { destinationCountry: "Atlantis" },
@@ -224,6 +226,7 @@ test("invalid input shows a field message and creates nothing", async ({ page })
     ["0x10", "Use only digits and a point. Write the number like 1000 or 1.5."],
     ["1e3", "Use only digits and a point. Write the number like 1000 or 1.5."],
     ["0.4", "Enter a budget of at least 1."],
+    ["0.99", "Enter a budget of at least 1."],
     ["1000000000001", "Enter a budget of 1,000,000,000,000 or less."],
     ["9".repeat(400), "Enter a budget of 1,000,000,000,000 or less."],
   ]) {

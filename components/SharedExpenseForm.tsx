@@ -115,7 +115,7 @@ function useRecordSave({
   return async function save(
     payload: CreateSharedExpensePayload
   ): Promise<SaveOutcome> {
-    const stillHere = watchPlace();
+    const ifStillHere = watchPlace();
     const result = await createSharedExpense(
       viewer.tripId,
       { ...payload, retryKey },
@@ -131,7 +131,9 @@ function useRecordSave({
       return { saved: false, message: handled ? null : result.failure.message };
     }
 
-    if (stillHere()) router.push(`/trips/${token}/expenses/${result.data.id}`);
+    ifStillHere(() =>
+      router.push(`/trips/${token}/expenses/${result.data.id}`)
+    );
     return { saved: true };
   };
 }

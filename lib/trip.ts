@@ -2,9 +2,8 @@ import type { Trip, SharedTripSummary } from "@/lib/types";
 import { getCurrencyForCountry, isSupportedCountry } from "@/lib/countries";
 import {
   decimalText,
-  isWholeUnitCurrency,
+  fromUnits,
   readDecimal,
-  toUnits,
   writingProblem,
 } from "@/lib/money";
 
@@ -45,9 +44,8 @@ export function budgetProblem(
   if (budget > MAX_BUDGET) {
     return `Enter a budget of ${MAX_BUDGET.toLocaleString("en-US")} or less.`;
   }
-  return toUnits(budget, currency) === 0
-    ? `Enter a budget of at least ${isWholeUnitCurrency(currency) ? 1 : 0.01}.`
-    : null;
+  const smallest = fromUnits(1, currency);
+  return budget < smallest ? `Enter a budget of at least ${smallest}.` : null;
 }
 
 // `stored` is the trip being edited, if there is one.

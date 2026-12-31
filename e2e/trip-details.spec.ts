@@ -594,7 +594,7 @@ test("the rates and edit screens work on a phone by keyboard", async ({ page, re
   expect(await pageWidth()).toBeLessThanOrEqual(360);
 });
 
-test("a stored budget above the limit is shown in digits and does not block other changes", async ({
+test("a stored budget outside the limits is shown in digits and does not block other changes", async ({
   page,
   request,
 }) => {
@@ -618,6 +618,14 @@ test("a stored budget above the limit is shown in digits and does not block othe
     await expect(page.getByText("2027-03-01 to 2027-03-08")).toBeVisible();
     await expect(page.getByText(`Budget: JPY 1${"0".repeat(21)}`, { exact: true })).toBeVisible();
     await expect(page.getByText(/^Remaining: JPY \d+$/)).toBeVisible();
+
+    await store(0.7);
+    await page.goto(`/trips/${trip.shareToken}/edit`);
+    await expect(budgetField(page)).toHaveValue("0.7");
+    await endDateField(page).fill("2027-03-09");
+    await saveButton(page).click();
+    await expect(page.getByText("2027-03-01 to 2027-03-09")).toBeVisible();
+    expect(await details(request, trip)).toMatchObject({ budget: 0.7 });
   } finally {
     await database.$disconnect();
   }

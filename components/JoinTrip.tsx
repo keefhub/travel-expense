@@ -143,8 +143,9 @@ export default function JoinTrip({ token }: { token: string }) {
   }
 
   function startNewList() {
-    if (setAsideTripList("joinedTrips").ok) return join();
+    const { ok } = setAsideTripList("joinedTrips");
     setListDamaged(false);
+    if (ok) return join();
     setSubmitError(SAVE_ERROR_MESSAGE);
   }
 

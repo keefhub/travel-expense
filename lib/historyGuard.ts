@@ -39,9 +39,24 @@ export function historyIndex(): number | undefined {
   return navigation?.currentEntry?.index ?? placeOf(window.history.state);
 }
 
+const afterStep = new Set<() => void>();
+
 if (typeof window !== "undefined") {
   numberEntries(window.history);
-  window.addEventListener("popstate", (event) => guard?.(event));
+  window.addEventListener("popstate", (event) => {
+    guard?.(event);
+    // Not before the router has seen the step.
+    window.setTimeout(() => afterStep.forEach((listener) => listener()));
+  });
+}
+
+// Runs `listener` after each Back or Forward, one that the guard stopped too.
+// Returns what ends that.
+export function afterHistoryStep(listener: () => void): () => void {
+  afterStep.add(listener);
+  return () => {
+    afterStep.delete(listener);
+  };
 }
 
 // One screen guards at a time. Returns what takes the guard away again.

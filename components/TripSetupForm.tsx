@@ -51,7 +51,7 @@ function useTripSetup(
     run(async () => {
       setSaveError(null);
       setListDamaged(false);
-      const stillHere = watchPlace();
+      const ifStillHere = watchPlace();
       const result = await submit(values);
       switch (result.status) {
         case "invalid":
@@ -68,7 +68,7 @@ function useTripSetup(
           return "again";
         case "saved":
           setErrors({});
-          if (stillHere()) onSaved(result.access);
+          ifStillHere(() => onSaved(result.access));
           return "done";
       }
     });

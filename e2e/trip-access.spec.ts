@@ -949,7 +949,16 @@ test("a friend with a damaged list of joined trips is told before joining", asyn
   expect(await participantNames(request, trip)).toEqual([]);
   expect(await stored(page, "joinedTrips")).toBe(damaged);
 
+  // Without a name nobody joins, but the list is started afresh all the same.
+  await page.getByLabel("Your name").fill("");
   await page.getByRole("button", { name: "Start a new list" }).click();
+  await expect(page.getByLabel("Your name")).toHaveAttribute("aria-invalid", "true");
+  expect(await setAside(page, "joinedTrips")).toEqual([damaged]);
+  await expect(alertWith(page, DAMAGED_LIST)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start a new list" })).toHaveCount(0);
+
+  await page.getByLabel("Your name").fill("Sam");
+  await page.getByRole("button", { name: "Join" }).click();
   await expect(page.getByText("Joined as Sam.")).toBeVisible();
   expect(await participantNames(request, trip)).toEqual(["Sam"]);
   expect(await storedJoined(page)).toHaveLength(1);

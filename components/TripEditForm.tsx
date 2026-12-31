@@ -54,7 +54,7 @@ function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string
   function save(confirmed: CurrencyChange | null) {
     run(async () => {
       setSaveError(null);
-      const stillHere = watchPlace();
+      const ifStillHere = watchPlace();
       const result = await submit(values, confirmed);
       switch (result.status) {
         case "invalid":
@@ -77,7 +77,7 @@ function useTripEdit(trip: Trip, submit: SubmitTripEditValues, savedHref: string
           return "again";
         case "saved":
           setErrors({});
-          if (stillHere()) router.push(savedHref);
+          ifStillHere(() => router.push(savedHref));
           return "done";
       }
     });

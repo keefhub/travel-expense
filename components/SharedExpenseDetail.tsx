@@ -168,14 +168,14 @@ function useExpenseDelete({
   // What the panel is to show; null when the screen has dealt with it.
   return async function remove(): Promise<string | null> {
     setNotice(null);
-    const stillHere = watchPlace();
+    const ifStillHere = watchPlace();
     const result = await deleteSharedExpense(
       viewer.tripId,
       expenseId,
       viewer.auth
     );
     if (result.ok) {
-      if (stillHere()) router.replace(`/trips/${token}/expenses`);
+      ifStillHere(() => router.replace(`/trips/${token}/expenses`));
       return null;
     }
     if (reportFailure(result.failure)) return null;

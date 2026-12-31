@@ -497,6 +497,73 @@ test("leaving while an expense is being saved says so, and the late reply moves 
   await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("34");
 });
 
+for (const { when, leave } of [
+  { when: "before the question is answered", leave: false },
+  { when: "right after the person chose to stay", leave: false },
+  { when: "before the question is answered", leave: true },
+]) {
+  test(`a save answered ${when} ${leave ? "does not pull back someone who leaves" : "still opens the expense"}`, async ({
+    page,
+    request,
+  }) => {
+    const trip = await createSharedTripWithAna(request);
+    const path = await seedAnaDevice(page, trip);
+    const tripPath = path.replace("/expenses/new", "");
+    // Returning to the form after "Cancel" waits for the test, so that the reply
+    // is always handled while the address is still the previous page's.
+    await page.addInitScript(() => {
+      const go = window.history.go.bind(window.history);
+      window.history.go = (delta) =>
+        window.addEventListener("test:return", () => go(delta), { once: true });
+    });
+    await page.goto(tripPath);
+    await page.getByRole("link", { name: "Add expense", exact: true }).click();
+    await fillRecordForm(page, "12");
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // The page reports no response while a question is open, so the route does.
+    let replied: (status: number) => void = () => {};
+    const answered = new Promise<number>((resolve) => {
+      replied = resolve;
+    });
+    await page.route(`**/api/trips/${trip.id}/expenses`, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await released;
+      const response = await route.fetch();
+      await route.fulfill({ response });
+      replied(response.status());
+    });
+    const sent = page.waitForRequest((outgoing) => outgoing.method() === "POST");
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await sent;
+
+    const asked = page.waitForEvent("dialog");
+    await page.evaluate(() => window.setTimeout(() => window.history.back()));
+    const question = await asked;
+    expect(question.message()).toContain("Your expense is still being saved");
+    const reply = async () => {
+      release();
+      expect(await answered).toBe(201);
+    };
+    if (when === "before the question is answered") await reply();
+    await (leave ? question.accept() : question.dismiss());
+    if (when !== "before the question is answered") await reply();
+    // Long enough for the page to have handled the reply.
+    await page.waitForTimeout(1500);
+    await expect(page).toHaveURL(tripPath);
+
+    if (leave) {
+      await expect(page.getByRole("link", { name: "Add expense", exact: true })).toBeVisible();
+      return;
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event("test:return")));
+    await expect(page).toHaveURL(new RegExp(`${tripPath}/expenses/(?!new$)[^/]+$`));
+    await expect(page.getByRole("button", { name: "Edit expense" })).toBeVisible();
+  });
+}
+
 test("declining to leave returns to the form in a browser without the Navigation API", async ({
   page,
   request,
